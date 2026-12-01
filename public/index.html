@@ -92,10 +92,16 @@ nav{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 .row{flex-wrap:wrap}
 .scroll{max-width:100%;overflow-x:auto}
 }
+
+body.nx-session-locked .layout,
+body.nx-session-locked #modal {
+  display: none !important;
+}
 </style>
 <link rel="stylesheet" href="professional.css?v=uniform-rules-1">
+<!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
-<body>
+<body class="nx-session-locked">
 
 <header>
   <div class="nx-brand">
@@ -137,6 +143,7 @@ nav{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   </div>
   <div class="nx-account">
     <span id="nx-auth-email" aria-live="polite">Loading account...</span>
+<span id="nx-sync-review" role="status">Task sync: paused</span>
     <button id="nx-logout" type="button">Logout</button>
   </div>
 </header>
@@ -158,84 +165,214 @@ nav{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   <div class="inside" id="modalBody"></div>
 </div>
 
-<script src="app.js?v=task-search-20261108"></script>
-<script src="task-sync.js?v=2"></script>
-<script src="policy-records-stage2.js?v=fix-20261107b"></script>
+<script src="account-storage.js?v=nx-16b"></script>
+<script src="app.js?v=nx-16b"></script>
+<script src="task-sync.js?v=nx-16b"></script>
+<script src="policy-records-stage2.js?v=nx-account-13"></script>
 <script src="promotion-review.js?v=1"></script>
 <script src="promotion-integration.js?v=2"></script>
 <script src="local-login-trial.js?v=1"></script>
-<script src="tile1-diary-premiums.js?v=task-title-20261108"></script>
-<script src="reports-upgrade.js?v=fix-20261107b"></script>
+<script src="tile1-diary-premiums.js?v=nx-account-13"></script>
+<script src="reports-upgrade.js?v=nx-account-13"></script>
 <script src="staff-enhancements.js?v=task-search-20261108"></script>
 <script src="criteria-history-trial.js?v=1"></script>
 
+
+<!-- NEXURA_STAGE16_REVIEW -->
+<script src="task-sync-v2.js?v=16"></script>
+<script src="task-sync-review.js?v=nx-16b"></script>
 <script>
+// NEXURA Security Patch 05
 (function () {
   "use strict";
 
-  const emailElement =
-    document.getElementById("nx-auth-email");
+  const email = document.getElementById("nx-auth-email");
+  const logout = document.getElementById("nx-logout");
+  const eventKey = "nexura_session_logout_event";
 
-  const logoutButton =
-    document.getElementById("nx-logout");
+  let checking = false;
+  let pageActive = true;
+  let ending = false;
+  let userId = null;
 
-  async function loadAuthenticatedUser() {
+  try {
+    const meta = document.querySelector(
+      'meta[name="nx-account-id"]'
+    );
+
+    if (meta?.content)
+      userId = decodeURIComponent(meta.content);
+  } catch {}
+
+  let accountChanged = !userId;
+
+  function lock(message) {
+    document.body.classList.add("nx-session-locked");
+    email.textContent = message;
+    window.NexuraTaskReview?.clear();
+  }
+
+  if (accountChanged)
+    lock("Account verification unavailable");
+
+  function goLogin() {
+    ending = true;
+    lock("Session ended");
+    window.location.replace("/");
+  }
+
+  async function checkSession(lockFirst = false) {
+    if (ending || accountChanged) return;
+
+    if (!navigator.onLine || !pageActive) {
+      lock("Workspace locked");
+      return;
+    }
+
+    if (lockFirst) lock("Verifying session...");
+
+    if (checking) return;
+    checking = true;
+
     try {
       const response = await fetch("/api/auth/me", {
         credentials: "same-origin",
-        cache: "no-store"
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000)
       });
 
-      if (response.status === 401) {
-        window.location.replace("/");
+      if (ending) return;
+
+      if ([401, 403].includes(response.status)) {
+        goLogin();
         return;
       }
 
-      if (!response.ok) {
-        throw new Error("Authentication check failed");
-      }
+      if (!response.ok)
+        throw Error("Session check failed");
 
       const data = await response.json();
 
-      if (!data.authenticated || !data.user?.email) {
-        window.location.replace("/");
+      if (ending) return;
+
+      if (!data.authenticated ||
+          data.user?.id == null ||
+          !data.user?.email) {
+        goLogin();
         return;
       }
 
-      emailElement.textContent = data.user.email;
+      const currentId = String(data.user.id);
+
+      if (userId !== null && userId !== currentId) {
+        accountChanged = true;
+        lock("Account changed. Please log out.");
+        return;
+      }
+
+      userId = currentId;
+
+      if (window.NexuraScopedReady !== true) {
+        lock("Workspace storage unavailable");
+        return;
+      }
+
+      email.textContent = data.user.email;
+
+      if (!document.hidden &&
+          navigator.onLine && pageActive) {
+        document.body.classList.remove(
+          "nx-session-locked"
+        );
+        window.NexuraTaskReview?.refresh();
+      }
 
     } catch (error) {
-      console.error("Account loading failed:", error);
-      emailElement.textContent = "Account unavailable";
+      if (!ending) {
+        lock("Session unavailable. Reconnecting...");
+      }
+    } finally {
+      checking = false;
     }
   }
 
-  logoutButton.addEventListener("click", async () => {
-    logoutButton.disabled = true;
+  logout.addEventListener("click", async () => {
+    if (ending) return;
+
+    ending = true;
+    logout.disabled = true;
+    lock("Signing out...");
 
     try {
       const response = await fetch("/api/auth/logout", {
         method: "POST",
         credentials: "same-origin",
-        cache: "no-store"
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000)
       });
 
-      if (!response.ok) {
-        throw new Error("Logout failed");
-      }
+      if (!response.ok)
+        throw Error("Logout failed");
 
-      window.location.replace("/");
+      try {
+        localStorage.setItem(
+          eventKey,
+          String(Date.now()) + Math.random()
+        );
+      } catch {}
+
+      goLogin();
 
     } catch (error) {
-      console.error(error);
-      logoutButton.disabled = false;
-      alert("Logout failed. Please try again.");
+      ending = false;
+      logout.disabled = false;
+      lock("Logout failed. Please retry.");
+      checkSession(true);
     }
   });
 
-  loadAuthenticatedUser();
+  window.addEventListener("storage", event => {
+    if (event.key === eventKey && event.newValue) {
+      goLogin();
+    }
+  });
+
+  window.addEventListener("focus", () => {
+    checkSession(true);
+  });
+
+  window.addEventListener("online", () => {
+    checkSession(true);
+  });
+
+  window.addEventListener("offline", () => {
+    lock("Offline. Workspace locked.");
+  });
+
+  window.addEventListener("pageshow", () => {
+    pageActive = true;
+    checkSession(true);
+  });
+
+  window.addEventListener("pagehide", () => {
+    pageActive = false;
+    lock("Workspace locked");
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      lock("Workspace locked");
+    } else {
+      checkSession(true);
+    }
+  });
+
+  setInterval(() => checkSession(), 60000);
+
+  checkSession(true);
 })();
 </script>
+
 
 </body>
 </html>

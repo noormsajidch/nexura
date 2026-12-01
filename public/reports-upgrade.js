@@ -9,7 +9,7 @@
   if (!app) return;
 
   const installed = new WeakSet();
-  const STORE = "nexura_v2_unified_reports";
+  const STORE = nxAccount.key('reportSettings');
 
   const style = document.createElement("style");
   style.textContent = `
@@ -842,8 +842,7 @@ ${htmlTable()}
       const d = data();
 
       if (type === "csv") {
-        const quote = value =>
-          '"' + String(value).replace(/"/g, '""') + '"';
+        const quote = nxCsvCell;
 
         const content = "\ufeff" +
           [d.headers, ...d.rows]

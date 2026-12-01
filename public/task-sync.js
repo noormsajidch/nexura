@@ -1,113 +1,155 @@
-'use strict';
 
-// NEXURA Tasks: offline-first synchronization.
-(() => {
-  const QUEUE_KEY = 'nexura_tasks_pending_sync_v1';
-  let syncing = false;
+"use strict";
 
-  function readQueue() {
-    try {
-      const value = JSON.parse(
-        localStorage.getItem(QUEUE_KEY) || '{}'
+// NEXURA Stage 16B: revision queue
+(function(){
+
+  const own=(o,k)=>Object.hasOwn(o,k);
+
+  const valid=id=>typeof id==='string' &&
+    /^[A-Za-z0-9_-]{8,100}$/.test(id) &&
+    !['constructor','prototype','__proto__']
+      .includes(id);
+
+  function canonical(v){
+    if(Array.isArray(v))
+      return v.map(canonical);
+
+    if(v && typeof v==='object')
+      return Object.fromEntries(
+        Object.keys(v).sort()
+          .map(k=>[k,canonical(v[k])])
       );
-      return value && typeof value === 'object' &&
-        !Array.isArray(value) ? value : {};
-    } catch {
-      return {};
-    }
+
+    return v;
   }
 
-  function queueTask(task) {
-    if (!task || !task.id) return false;
+  const equal=(a,b)=>
+    JSON.stringify(canonical(a))===
+    JSON.stringify(canonical(b));
 
-    const queue = readQueue();
-    queue[task.id] = {
-      id: task.id,
-      title: task.title || 'Untitled Task',
-      description: task.note || '',
-      status: task.status || 'Planned',
-      due_date: task.due || null,
-      task_data: { ...task }
-    };
+  function map(slot){
+    const v=nxAccount.read(slot,{});
+
+    if(!v || typeof v!=='object' ||
+        Array.isArray(v))
+      throw Error('Invalid '+slot);
+
+    return v;
+  }
+
+  function observe(local,rows){
+    const byId=new Map(
+      local.map(t=>[t.id,t])
+    );
+
+    const bases=Object.create(null);
+
+    for(const row of rows){
+      if(!valid(row.id) ||
+          !Number.isSafeInteger(row.revision) ||
+          row.revision<1 ||
+          !byId.has(row.id))
+        continue;
+
+      let task;
+
+      try {
+        task=JSON.parse(row.task_data);
+      } catch {
+        continue;
+      }
+
+      if(task?.id===row.id &&
+          equal(task,byId.get(row.id)))
+        bases[row.id]={
+          revision:row.revision,
+          task
+        };
+    }
+
+    nxAccount.write('taskRevisions',bases);
+  }
+
+  function queueTask(task,{
+    previous=null,
+    creating=false
+  }={}){
+    if(!task || !valid(task.id))
+      return false;
 
     try {
-      localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
-    } catch (error) {
-      console.error('NEXURA: Cannot save sync queue', error);
+      const queue=map('taskQueue');
+      const bases=map('taskRevisions');
+
+      const id=task.id;
+      const old=own(queue,id)?queue[id]:null;
+
+      let baseRevision=null;
+
+      if(old){
+        if(old.conflict) return false;
+
+        if(equal(old.task_data,task))
+          return true;
+
+        if(!previous ||
+            !equal(old.task_data,previous)){
+          queue[id]={
+            ...old,
+            baseRevision:null,
+            conflict:true
+          };
+
+          nxAccount.write('taskQueue',queue);
+
+          return false;
+        }
+
+        if(Number.isSafeInteger(old.baseRevision)
+            && old.baseRevision>=0)
+          baseRevision=old.baseRevision;
+
+      }else if(
+        creating && !previous && !own(bases,id)
+      ){
+        baseRevision=0;
+
+      }else if(
+        previous && own(bases,id) &&
+        equal(bases[id].task,previous) &&
+        Number.isSafeInteger(bases[id].revision) &&
+        bases[id].revision>0
+      ){
+        baseRevision=bases[id].revision;
+      }
+
+      queue[id]={
+        id,
+        title:task.title || 'Untitled Task',
+        description:task.note || '',
+        status:task.status || 'Planned',
+        due_date:task.due || null,
+        task_data:task,
+        baseRevision
+      };
+
+      nxAccount.write('taskQueue',queue);
+
+      return true;
+
+    }catch(e){
+      console.error('NEXURA: Queue save failed');
       return false;
     }
-
-    if (navigator.onLine) syncTasks();
-    return true;
   }
 
-  async function syncTasks() {
-    if (syncing || !navigator.onLine) return;
-    syncing = true;
-
-    try {
-      const queue = readQueue();
-
-      for (const [id, task] of Object.entries(queue)) {
-        const checkResponse = await fetch('/api/tasks', {
-        method: 'GET',
-        credentials: 'same-origin',
-        cache: 'no-store'
-        });
-
-        if (!checkResponse.ok) {
-        console.warn('NEXURA: Could not check existing tasks');
-        break;
-        }
-
-        const checkData = await checkResponse.json();
-
-        if (!checkData.ok || !Array.isArray(checkData.tasks)) {
-        console.warn('NEXURA: Invalid tasks response');
-        break;
-        }
-
-        const alreadyExists = checkData.tasks.some(
-        existing => existing.id === id
-        );
-
-        const response = await fetch('/api/tasks', {
-        method: alreadyExists ? 'PUT' : 'POST',
-        credentials: 'same-origin',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(task)
-        });
-
-        if (!response.ok) {
-          console.warn('NEXURA: Sync pending', response.status);
-          break;
-        }
-
-        // Remove only the version successfully uploaded.
-        const latest = readQueue();
-
-        if (JSON.stringify(latest[id]) === JSON.stringify(task)) {
-          delete latest[id];
-          localStorage.setItem(
-            QUEUE_KEY,
-            JSON.stringify(latest)
-          );
-        }
-      }
-    } catch (error) {
-      console.warn('NEXURA: Will retry sync', error);
-    } finally {
-      syncing = false;
-    }
+  async function syncTasks(){
+    return false;
   }
 
-  window.NexuraTasksSync = {
-    queueTask,
-    syncTasks
+  window.NexuraTasksSync={
+    queueTask,syncTasks,observe
   };
 
-  window.addEventListener('online', syncTasks);
-  window.addEventListener('focus', syncTasks);
 })();

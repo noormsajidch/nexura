@@ -5,7 +5,7 @@ const today=()=>new Date().toISOString().slice(0,10);
 const plusDays=n=>{let d=new Date(today()+'T12:00:00');d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)};
 const money2=v=>Number(v||0).toLocaleString('en-PK');
 const oldCustomers=customers,oldRenderCustomers=renderCustomers,oldDiary=diary,oldTaskFilter=renderTaskFilter;
-let premiumWindow='7',premiumEnabled=localStorage.getItem('nx_premium_reminders_enabled')!=='false';
+let premiumWindow='7',premiumEnabled=localStorage.getItem(nxAccount.key('premiumSettings'))!=='false';
 const category=p=>p.premiumCategory||'first';
 const normalizePhone=v=>{let z=String(v||'').replace(/[\s().-]/g,'');if(!z)return '';if(/^03\d{9}$/.test(z))return '+92'+z.slice(1);if(/^923\d{9}$/.test(z))return '+'+z;if(/^3\d{9}$/.test(z))return '+92'+z;return z};
 const csvParse=t=>{const out=[];let row=[],field='',q=false;for(let i=0;i<t.length;i++){let c=t[i];if(c==='"'){if(q&&t[i+1]==='"'){field+='"';i++}else q=!q}else if(c===','&&!q){row.push(field);field=''}else if((c==='\n'||c==='\r')&&!q){if(c==='\r'&&t[i+1]==='\n')i++;row.push(field);if(row.some(z=>z.trim()))out.push(row);row=[];field=''}else field+=c}row.push(field);if(row.some(z=>z.trim()))out.push(row);return out};

@@ -1,6 +1,9 @@
 'use strict';
 /* NEXURA v2 CLEAN: no v1 scripts, no v1 storage keys, no cloud credentials. */
-const KEY='nexura_v2_clean_test_20261105';
+// NEXURA Frontend Stage 13
+const nxAccount =
+  window.NexuraAccountStorage.fromPage();
+const KEY = nxAccount.key('records');
 const tiles=['To-Do\'s/Dairy/Task','Staff / Team','Customers / Clients','Finance','File Management','Admin'];
 const designations=['Sales Representative','Sales Manager','Senior Sales Manager','Area Manager'];
 const stages=['Expected Client/ Customer','Proposal Discussed / Submission','Policy Issued','Policy Records'];
@@ -10,7 +13,22 @@ const badgeColorSelect=()=>select('color','Completion Tick Color',badgeColors.ma
 const tickHTML=(r)=>`<span title="${esc(r.title||'Completed')}" style="color:${badgeColors.some(([c])=>c===r.color)?r.color:'#14834b'};font-weight:900;font-size:18px;margin-left:5px">✔</span>`;
 function expirySync(staff){if(!staff?.id)return;const taskKey='staff-expiry-'+staff.id;db.tasks=db.tasks.filter(t=>!(t.autoKey||'').startsWith(taskKey));if(!staff.expiryDate){save();return}const due=staff.expiryDate;const d=new Date(due+'T12:00:00');if(Number.isNaN(d.getTime()))return;d.setDate(d.getDate()-7);const prior=d.toISOString().slice(0,10);for(const [suffix,date,title] of [['-warning',prior,`Code / designation expiry in 7 days · ${staff.name} (${staff.code})`],['-due',due,`Renew staff code / designation · ${staff.name} (${staff.code})`]]){const key=taskKey+suffix;if(!db.tasks.some(t=>t.autoKey===key)){db.tasks.push({id:id(),autoKey:key,title,due:date,reminder:date+'T09:00',staff:staff.id,status:'Planned',note:`Expiry: ${due}. Verify renewal and update staff profile.`})}}save()}
 const initial=()=>({tasks:[],staff:[],customers:[],policies:[],criteria:[],targets:[],cashbooks:[],transactions:[],files:[],movements:[],renewals:[],events:[],attachments:[],performanceEntries:[]});
-let db;try{db={...initial(),...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch{db=initial()}
+const nxStored=nxAccount.read('records',{});
+
+if (!nxStored || typeof nxStored!=='object' ||
+    Array.isArray(nxStored))
+  throw Error('Invalid account storage');
+
+for(const key of Object.keys(initial())){
+  if(Object.hasOwn(nxStored,key) &&
+      !Array.isArray(nxStored[key]))
+    throw Error('Invalid stored collection');
+}
+
+let db={...initial(),...nxStored};
+const nxTaskBefore=new Map(
+  db.tasks.map(t=>[t.id,JSON.stringify(t)])
+);
 let tile=0,tab='To-Do\'s',subtab='',selectedStaff='',selectedBook='',selectedClientStaff='';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const id=()=>crypto.randomUUID?crypto.randomUUID():'nx'+Date.now()+Math.random().toString(36).slice(2);
@@ -31,44 +49,49 @@ function cleanupCompletedTasks(){
  });
  return changed;
 }
-function save() {
+function save(createdTaskId=null) {
   cleanupCompletedTasks();
 
   try {
-    localStorage.setItem(KEY, JSON.stringify(db));
-  } catch (error) {
+    localStorage.setItem(KEY,JSON.stringify(db));
+  }catch(error){
     alert('Local storage full. Export your backup.');
-    return;
+    return false;
   }
 
-  // Queue only new or modified tasks, not all old records.
-  if (!window.NexuraTasksSync?.queueTask) return;
+  if(!window.NexuraTasksSync?.queueTask)
+    return true;
 
-  const previous = JSON.parse(
-    localStorage.getItem('nexura_tasks_sync_snapshot_v1') || '{}'
-  );
+  let failures=0;
+  const seen=new Set();
 
-  const next = { ...previous };
+  for(const task of db.tasks){
+    seen.add(task.id);
 
-  for (const task of db.tasks) {
-    const current = JSON.stringify(task);
+    const previous=nxTaskBefore.get(task.id);
+    const current=JSON.stringify(task);
 
-    if (!(task.id in previous)) {
-      // Remember existing tasks without uploading them.
-      next[task.id] = current;
-      continue;
-    }
+    if(previous===current) continue;
 
-    if (previous[task.id] !== current) {
-      window.NexuraTasksSync.queueTask(task);
-      next[task.id] = current;
-    }
+    if(window.NexuraTasksSync.queueTask(task,{
+      previous:previous===undefined
+        ? null : JSON.parse(previous),
+
+      creating:previous===undefined &&
+        task.id===createdTaskId
+
+    })) nxTaskBefore.set(task.id,current);
+
+    else failures++;
   }
 
-  localStorage.setItem(
-    'nexura_tasks_sync_snapshot_v1',
-    JSON.stringify(next)
-  );
+  for(const id of nxTaskBefore.keys())
+    if(!seen.has(id)) nxTaskBefore.delete(id);
+
+  if(failures)
+    alert('Task saved locally. Sync queue needs review. Export a backup.');
+
+  return true;
 }
 if(cleanupCompletedTasks())save();
 function add(collection, fields) {
@@ -79,11 +102,7 @@ function add(collection, fields) {
   };
 
   db[collection].push(r);
-  save();
-
-  if (collection === 'tasks' && window.NexuraTasksSync) {
-    window.NexuraTasksSync.queueTask(r);
-  }
+  save(collection === 'tasks' ? r.id : null);
 
   return r;
 }
@@ -105,10 +124,6 @@ function update(collection, recordId, fields) {
 
     save();
 
-    // Sync only task updates to Cloudflare D1.
-    if (collection === 'tasks' && window.NexuraTasksSync) {
-      window.NexuraTasksSync.queueTask(r);
-    }
   }
 
   return r;
@@ -124,18 +139,93 @@ function select(name,label,options,extra=''){return `<div><label>${esc(label)}</
 function note(name='note',label='NOTE'){return `<div class="wide"><label>${esc(label)}</label><textarea name="${esc(name)}" rows="2"></textarea></div>`}
 function formData(f){return Object.fromEntries(new FormData(f).entries())}
 // Binary attachments are stored in this browser's IndexedDB, not localStorage.
-const fileDB=()=>new Promise((resolve,reject)=>{const req=indexedDB.open('nexura_v2_binary_attachments',1);req.onupgradeneeded=()=>req.result.createObjectStore('blobs',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+const fileDB=()=>new Promise((resolve,reject)=>{const req=indexedDB.open(nxAccount.attachmentDBName,1);req.onupgradeneeded=()=>req.result.createObjectStore('blobs',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
 async function fileOperation(mode,id,record){const dbx=await fileDB();return new Promise((resolve,reject)=>{const tx=dbx.transaction('blobs',mode);const store=tx.objectStore('blobs');const req=mode==='readonly'?store.get(id):record===null?store.delete(id):store.put(record);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);tx.oncomplete=()=>dbx.close()})}
 async function storeAttachment(file){if(!file)return null;const fid=id();await fileOperation('readwrite',fid,{id:fid,name:file.name,type:file.type||'application/octet-stream',blob:file,createdAt:new Date().toISOString()});return fid}
 async function readAttachment(fid){return fid?fileOperation('readonly',fid):null}
 async function removeAttachment(fid){if(fid)await fileOperation('readwrite',fid,null)}
-function attachmentControls(record,kind){const name=record.attachmentName||record.attachment||'';return `<div class="wide"><label>Attachment ${kind==='staff'?'(PDF only)':'(PDF or image)'}</label><input type="file" id="recordFile" accept="${kind==='staff'?'.pdf,application/pdf':'.pdf,application/pdf,image/*'}"><div class="muted" style="margin:7px 0">Existing: ${esc(name||'None')} · Files are stored locally in this browser.</div>${record.attachmentId?`<div class="row start"><button type="button" class="secondary small" data-file-action="preview">Preview</button><button type="button" class="secondary small" data-file-action="download">Download</button><button type="button" class="secondary small" data-file-action="share">Share</button><button type="button" class="secondary small" data-file-action="delete">Delete</button></div>`:''}<small class="muted">To replace, browse for a new file and save the record. Old file is deleted only after the new one is saved.</small></div>`}
-function attachFileButtons(collection,recordId){document.querySelectorAll('[data-file-action]').forEach(b=>b.onclick=async()=>{const record=get(collection,recordId);if(!record?.attachmentId){alert('Save the record first.');return}const action=b.dataset.fileAction;try{if(action==='delete'){if(!confirm('Delete this attachment permanently from this browser?'))return;await removeAttachment(record.attachmentId);update(collection,recordId,{attachmentId:'',attachmentName:'',attachment:''});if(collection==='tasks')taskView(recordId);else if(collection==='customers')clientProfile(recordId);else staffProfile(recordId);return}const data=await readAttachment(record.attachmentId);if(!data?.blob){alert('Attachment file not found in this browser. A filename-only attachment from an older version must be uploaded again.');return}const blob=data.blob;if(action==='share'){const file=new File([blob],data.name,{type:data.type});if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:data.name})}else{alert('Direct file sharing is unavailable in this browser. Download the file, then share it manually.')}return}const url=URL.createObjectURL(blob);if(action==='preview'){const w=window.open(url,'_blank');if(!w)alert('Allow pop-ups to preview this attachment.');setTimeout(()=>URL.revokeObjectURL(url),60000)}else{const a=document.createElement('a');a.href=url;a.download=data.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}}catch(e){if(e.name!=='AbortError')alert('Attachment error: '+e.message)}})}
-async function saveRecordAttachment(collection,recordId,file){if(!file)return true;const old=get(collection,recordId);if(!old)return false;if(collection==='staff'&&file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf')){alert('Staff attachments must be PDF files.');return false}if((collection==='tasks'||collection==='customers')&&file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf')&&!file.type.startsWith('image/')){alert('Choose a PDF or image.');return false}try{const fid=await storeAttachment(file);const previous=old.attachmentId;update(collection,recordId,{attachmentId:fid,attachmentName:file.name,attachment:file.name});if(previous){try{await removeAttachment(previous)}catch(e){console.warn('Old attachment cleanup failed',e)}}return true}catch(e){alert('File could not be stored: '+e.message);return false}}
+
+// NEXURA Security Patch 02
+async function attachmentType(file) {
+  if (!file || !file.size || file.size > 20 * 1024 * 1024)
+    return null;
+
+  const b = new Uint8Array(
+    await file.slice(0, 16).arrayBuffer()
+  );
+  const starts = (...bytes) =>
+    bytes.every((v,i) => b[i] === v);
+  const text = (a,z) =>
+    String.fromCharCode(...b.slice(a,z));
+
+  let type = null;
+
+  if (text(0,5) === '%PDF-')
+    type = 'application/pdf';
+  else if (starts(255,216,255))
+    type = 'image/jpeg';
+  else if (starts(137,80,78,71,13,10,26,10))
+    type = 'image/png';
+  else if (text(0,6) === 'GIF87a' ||
+           text(0,6) === 'GIF89a')
+    type = 'image/gif';
+  else if (text(0,4) === 'RIFF' &&
+           text(8,12) === 'WEBP')
+    type = 'image/webp';
+
+  const declared = (file.type || '').toLowerCase();
+  if (declared && declared !== 'application/octet-stream'
+      && declared !== type) return null;
+
+  return type;
+}
+
+async function attachmentAllowed(file, collection) {
+  if (!file) return true;
+  const type = await attachmentType(file);
+  if (!type || (collection === 'staff' &&
+                type !== 'application/pdf')) {
+    alert('Unsupported or invalid file. Maximum size: 20 MB. Staff: PDF only. Other records: PDF, JPEG, PNG, GIF or WebP.');
+    return false;
+  }
+  return true;
+}
+
+function attachmentControls(record,kind){const name=record.attachmentName||record.attachment||'';return `<div class="wide"><label>Attachment ${kind==='staff'?'(PDF only)':'(PDF or image)'}</label><input type="file" id="recordFile" accept="${kind==='staff'?'.pdf,application/pdf':'.pdf,application/pdf,image/jpeg,image/png,image/gif,image/webp'}"><div class="muted" style="margin:7px 0">Existing: ${esc(name||'None')} · Files are stored locally in this browser.</div>${record.attachmentId?`<div class="row start"><button type="button" class="secondary small" data-file-action="preview">Preview</button><button type="button" class="secondary small" data-file-action="download">Download</button><button type="button" class="secondary small" data-file-action="share">Share</button><button type="button" class="secondary small" data-file-action="delete">Delete</button></div>`:''}<small class="muted">To replace, browse for a new file and save the record. Old file is deleted only after the new one is saved.</small></div>`}
+function attachFileButtons(collection,recordId){document.querySelectorAll('[data-file-action]').forEach(b=>b.onclick=async()=>{const record=get(collection,recordId);if(!record?.attachmentId){alert('Save the record first.');return}const action=b.dataset.fileAction;try{if(action==='delete'){if(!confirm('Delete this attachment permanently from this browser?'))return;await removeAttachment(record.attachmentId);update(collection,recordId,{attachmentId:'',attachmentName:'',attachment:''});if(collection==='tasks')taskView(recordId);else if(collection==='customers')clientProfile(recordId);else staffProfile(recordId);return}const data=await readAttachment(record.attachmentId);if(!data?.blob){alert('Attachment file not found in this browser. A filename-only attachment from an older version must be uploaded again.');return}const type=await attachmentType(data.blob);
+if(!type){alert('Unsafe or unsupported attachment. Replace it with a supported file.');return}
+const blob=data.blob.slice(0,data.blob.size,type);
+if(action==='share'){const file=new File([blob],data.name,{type});if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:data.name})}else{alert('Direct file sharing is unavailable in this browser. Download the file, then share it manually.')}return}const url=URL.createObjectURL(blob);if(action==='preview'){const a=document.createElement('a');
+a.href=url;
+a.target='_blank';
+a.rel='noopener noreferrer';
+a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}else{const a=document.createElement('a');a.href=url;a.download=data.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}}catch(e){if(e.name!=='AbortError')alert('Attachment error: '+e.message)}})}
+async function saveRecordAttachment(collection,recordId,file){if(!file)return true;const old=get(collection,recordId);if(!old)return false;if(collection==='staff'&&file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf')){alert('Staff attachments must be PDF files.');return false}if((collection==='tasks'||collection==='customers')&&file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf')&&!file.type.startsWith('image/')){alert('Choose a PDF or image.');return false}if(!(await attachmentAllowed(file,collection)))return false;
+try{const type=await attachmentType(file);
+const safeFile=new File([file],file.name,{type});
+const fid=await storeAttachment(safeFile);const previous=old.attachmentId;update(collection,recordId,{attachmentId:fid,attachmentName:file.name,attachment:file.name});if(previous){try{await removeAttachment(previous)}catch(e){console.warn('Old attachment cleanup failed',e)}}return true}catch(e){alert('File could not be stored: '+e.message);return false}}
 function modal(title,html,onSubmit){$('#modalBody').innerHTML=`<div class="row"><h2>${esc(title)}</h2><button class="secondary small" id="closeModal">Close</button></div><form id="editForm">${html}<div class="row start"><button class="primary" type="submit">Save</button></div></form>`;$('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;$('#editForm').onsubmit=async e=>{e.preventDefault();const form=e.target,button=form.querySelector('[type=submit]');button.disabled=true;try{const data=formData(form);if(await onSubmit(data,form)!==false){closeModal();render()}}catch(err){alert('Save failed: '+err.message)}finally{button.disabled=false}}}
 function closeModal(){$('#modal').classList.add('hidden')}
 function table(headers,records,renderRow){return `<div class="scroll"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${records.length?records.map(renderRow).join(''):`<tr><td colspan="${headers.length}" class="empty">No records yet</td></tr>`}</tbody></table></div>`}
-function csv(name,head,rows){const q=x=>'"'+String(x??'').replace(/"/g,'""')+'"';download(name+'.csv','\ufeff'+[head,...rows].map(a=>a.map(q).join(',')).join('\r\n'),'text/csv')}
+
+// NEXURA Security Patch 04
+function nxCsvCell(value) {
+  let text = String(value ?? '');
+  const normalized = text.normalize('NFKC');
+
+  const risky =
+    /^[\x00-\x1F]/.test(normalized) ||
+    /^[=+\-@]/.test(normalized.trimStart());
+
+  if (risky && !(typeof value === 'number' &&
+                 Number.isFinite(value))) {
+    text = "'" + text;
+  }
+
+  return '"' + text.replace(/"/g,'""') + '"';
+}
+
+function csv(name,head,rows){const q=nxCsvCell;download(name+'.csv','\ufeff'+[head,...rows].map(a=>a.map(q).join(',')).join('\r\n'),'text/csv')}
 function download(name,content,type){const u=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function nxFormatDateTime(value = new Date()) {
   const date = value instanceof Date ? value : new Date(value);
@@ -247,7 +337,7 @@ function adminTile(){return main('Admin', '', `<div class="panel"><h3>Workspace 
 function bindGlobal(){ $$('[data-open-task]').forEach(b=>b.onclick=()=>b.dataset.openTask?taskView(b.dataset.openTask):taskForm());$$('[data-open-staff]').forEach(b=>b.onclick=()=>staffForm(b.dataset.openStaff||''));$$('[data-open-customer]').forEach(b=>b.onclick=()=>customerForm(b.dataset.openCustomer||''));$$('[data-open-policy]').forEach(b=>b.onclick=()=>policyForm(b.dataset.openPolicy||''));$$('[data-open-file]').forEach(b=>b.onclick=()=>fileForm());$$('[data-staff-profile]').forEach(b=>b.onclick=()=>staffProfile(b.dataset.staffProfile));$$('[data-client-profile]').forEach(b=>b.onclick=()=>clientProfile(b.dataset.clientProfile))}
 // Tile 1: diary, tasks and to-dos
 function diary(){const tabsList=["To-Do's","Diary / Tasks","Premium Reminders"];const active=db.tasks.filter(t=>!t.policy&&(tab!==tabsList[0]||(t.status!=='Completed'&&t.due<=now())));const filtered=active.sort((a,b)=>(a.status==='Completed')-(b.status==='Completed')||String(a.due||'9999').localeCompare(String(b.due||'9999')));return main('To-Do\'s/Dairy/Task',`<button class="primary" data-open-task="">+ Add Diary / Task</button>`,tabs(tabsList)+`<div class="panel"><div class="row"><span class="muted">To-Do's: overdue and today’s due or reminder tasks · future planned tasks are in Diary / Tasks</span><span id="taskOpenCount">0 open</span></div><div class="row start"><label style="min-width:240px;flex:1">Live Search <input id="taskSearch" type="search" placeholder="Search title, notes, subtasks, staff, dates, status..."></label><label>Filter <select id="taskFilter"><option>All</option><option>Today</option><option>Upcoming Week</option><option>Custom Dates</option></select></label><label id="taskFromWrap" hidden>From <input type="date" id="taskFrom"></label><label id="taskToWrap" hidden>To <input type="date" id="taskTo"></label></div><div class="row start" style="margin:12px 0;gap:8px"><button type="button" class="secondary small" id="taskCsv">Download CSV</button><button type="button" class="secondary small" id="taskPdf">PDF / Print</button><span class="muted" id="taskCount"></span></div><div id="taskTable">${taskTable(filtered)}</div></div>`)}
-function taskTable(rs){return table(['Title','Due Date','Reminder Date & Time','Assigned Staff Name/Phone Number','Status','Action'],rs,r=>`<tr class="${r.status==='Completed'?'task-completed':r.due&&r.due<now()?'task-overdue':r.due===now()?'task-today':'task-upcoming'}"><td><button class="link" data-open-task="${r.id}">${esc(r.title)}</button>${r.subtasks?.length?`<small class="muted"> (${r.subtasks.filter(x=>x.done).length}/${r.subtasks.length} subtasks)</small>`:''}</td><td>${esc(r.due||'—')}${r.due<now()&&r.status!=='Completed'?'<span class="warning"> · Overdue</span>':''}</td><td>${esc(r.reminder||'—')}</td><td>${esc(staffName(r.staff))} ${esc(get('staff',r.staff)?.phone||'')}</td><td><select data-task-status="${r.id}">${['Planned','In process','Completed'].map(s=>`<option ${s===r.status?'selected':''}>${s}</option>`).join('')}</select></td><td><button class="secondary small" data-open-task="${r.id}">View</button></td></tr>`)}
+function taskTable(rs){return table(['Title','Due Date','Reminder Date & Time','Assigned Staff Name/Phone Number','Status','Action'],rs,r=>`<tr class="${r.status==='Completed'?'task-completed':r.due&&r.due<now()?'task-overdue':r.due===now()?'task-today':'task-upcoming'}"><td><button class="link" data-open-task="${esc(r.id)}">${esc(r.title)}</button>${r.subtasks?.length?`<small class="muted"> (${r.subtasks.filter(x=>x.done).length}/${r.subtasks.length} subtasks)</small>`:''}</td><td>${esc(r.due||'—')}${r.due<now()&&r.status!=='Completed'?'<span class="warning"> · Overdue</span>':''}</td><td>${esc(r.reminder||'—')}</td><td>${esc(staffName(r.staff))} ${esc(get('staff',r.staff)?.phone||'')}</td><td><select data-task-status="${esc(r.id)}">${['Planned','In process','Completed'].map(s=>`<option ${s===r.status?'selected':''}>${s}</option>`).join('')}</select></td><td><button class="secondary small" data-open-task="${esc(r.id)}">View</button></td></tr>`)}
 // Read-only task detail first; subtasks remain directly clickable without opening edit form.
 function taskView(recordId){
  const r=get('tasks',recordId);if(!r)return;
@@ -292,7 +382,8 @@ function taskForm(recordId=''){
   else d.reminder=d.reminderDate||'';
   delete d.reminderDate;delete d.reminderTime;
   const chosen=$('#recordFile')?.files?.[0];delete d.recordFile;
-  const saved=r.id?update('tasks',r.id,d):add('tasks',d);
+  if(!await attachmentAllowed(chosen,'tasks'))return false;
+const saved=r.id?update('tasks',r.id,d):add('tasks',d);
   if(chosen&&!(await saveRecordAttachment('tasks',saved.id,chosen)))return false;
  });
  const f=$('#editForm');for(const [k,v] of Object.entries(r)){const el=f.elements.namedItem(k);if(el&&typeof v==='string')el.value=v}
@@ -309,7 +400,7 @@ function hierarchy(parent='',depth=0,seen=new Set()){
  const roots=parent?db.staff.filter(s=>s.manager===parent&&!seen.has(s.id)):db.staff.filter(s=>!s.manager||!db.staff.some(m=>m.id===s.manager));
  return roots.sort((a,b)=>(rank[a.designation]??9)-(rank[b.designation]??9)||codeOrder(a,b)).map(s=>{
  seen.add(s.id);
- return `<div style="margin-left:${Math.min(depth,6)*18}px;padding:9px;border-bottom:1px solid #edf0f4"><button class="link" data-staff-profile="${s.id}">${esc(s.name)} (${esc(s.code)})</button> · ${esc(s.designation)} <button class="secondary small" data-open-staff="${s.id}">Edit</button></div>`+hierarchy(s.id,depth+1,seen)
+ return `<div style="margin-left:${Math.min(depth,6)*18}px;padding:9px;border-bottom:1px solid #edf0f4"><button class="link" data-staff-profile="${esc(s.id)}">${esc(s.name)} (${esc(s.code)})</button> · ${esc(s.designation)} <button class="secondary small" data-open-staff="${esc(s.id)}">Edit</button></div>`+hierarchy(s.id,depth+1,seen)
  }).join('')
 }
 function hierarchyOrderedStaff(){
@@ -322,8 +413,9 @@ function hierarchyOrderedStaff(){
 }
 function staff(){const t=['Hierarchy / Transfers','Targets / Performance / Criteria','Attendance and Leaves'];return main('Staff / Team',`<button class="primary" data-open-staff="">+ Add Staff</button>`,tabs(t)+(tab===t[0]?`<div class="panel">${tabs2(['Assign Staff Managers','Transfer / Attachment - De Attachment'])}<div id="staffMove"></div></div>`:tab===t[1]?`<div class="panel">${tabs2(['Criteria','Target'])}<div id="staffTargets"></div></div>`:tab===t[2]?`<div class="panel"><h3>Attendance and Leaves</h3><p class="muted">Reserved for future implementation, as approved. No forms or buttons.</p></div>`:'')+`<div class="panel"><div class="row"><h3>Staff / Team</h3><span class="muted" id="staffCount"></span></div><div class="row start"><label style="flex:1;min-width:200px">Live Search<input id="staffSearch" type="search" placeholder="Name, code, phone, ID, designation..."></label><label>Designation<select id="staffDesignation">${option('','All designations')+designations.map(d=>option(d,d)).join('')}</select></label><label>Manager<select id="staffManager">${staffOptions()}</select></label><label>Expiry From<input id="staffFrom" type="date"></label><label>Expiry To<input id="staffTo" type="date"></label></div><div class="row start" style="margin:12px 0"><button class="secondary small" id="staffCsv">Download CSV</button><button class="secondary small" id="staffPdf">Print / Save PDF</button></div><div id="staffListing"></div></div>`)}
 function tabs2(names){return `<div class="tabs">${names.map(n=>`<button data-subtab="${esc(n)}" class="${subtab===n?'active':''}">${esc(n)}</button>`).join('')}</div>`}
-function staffForm(recordId=''){const r=get('staff',recordId)||{};modal(r.id?'Edit Staff':'Add Staff',`<div class="grid">${field('name','Name/Father/Spouse Name','text','required')}${field('phone','Phone number (international WhatsApp format)','tel')}${select('designation','Designation',designations.map(x=>option(x,x)).join(''))}${field('code','Code Number','number','required')}<details class="wide" open><summary>Details</summary>${field('nationalId','Registration Number / National ID')}${field('appointment','Date of Appointment','date')}${field('expiryDate','Code / Designation Expiry Date','date')}${attachmentControls(r,'staff')}${note('personalNote','Personal Note (excluded from reports)')}</details></div>`,async d=>{if(db.staff.some(x=>x.code===d.code&&x.id!==r.id)){alert('Code Number must be unique');return false}const chosen=$('#recordFile')?.files?.[0];delete d.recordFile;const saved=r.id?update('staff',r.id,d):add('staff',d);if(chosen&&!(await saveRecordAttachment('staff',saved.id,chosen)))return false;expirySync(saved)});if(r.id)attachFileButtons('staff',r.id);for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}}
-function staffProfile(i){const s=get('staff',i);if(!s)return;const policies=db.policies.filter(p=>p.staff===i),target=db.targets.filter(t=>t.staff===i),trans=db.transactions.filter(t=>t.personId===i&&t.personType==='Staff');$('#modalBody').innerHTML=`<div class="row"><h2>${esc(staffName(i))}</h2><button class="secondary" id="closeModal">Close</button></div><p>${esc(s.designation)} · ${esc(s.phone||'')}</p><p><b>Registration Number / National ID:</b> ${esc(s.nationalId||'—')} · <b>Appointment:</b> ${esc(s.appointment||'—')} · <b>Expiry:</b> ${esc(s.expiryDate||'—')}</p>${s.attachmentId?'<h3>Attachment</h3>':''}<p>${esc(s.attachmentName||s.attachment||'No attachment')}</p>${s.attachmentId?'<div class="row start"><button class="secondary small" data-file-action="preview">Preview</button><button class="secondary small" data-file-action="download">Download</button><button class="secondary small" data-file-action="share">Share</button><button class="secondary small" data-file-action="delete">Delete</button></div>':''}<h3>Performance / Targets</h3>${table(['Metric','Target','Achieved'],target,(t)=>`<tr><td>${esc(t.metric)}</td><td>${esc(t.value)}</td><td>${esc(t.achieved||'0')}</td></tr>`)}<h3>Qualification Status</h3><p>${staffQualification(s).promotion.length?'<strong style="color:#14834b">✔ Promotion criteria completed: '+staffQualification(s).promotion.map(c=>esc(c.title||'Untitled')).join(', ')+'</strong>':'Promotion criteria: not yet verified as completed'}</p><p>${staffQualification(s).targets.length?'<strong style="color:#14834b">✔ Targets completed: '+staffQualification(s).targets.map(t=>esc(t.title||'Untitled')).join(', ')+'</strong>':'Assigned targets: not yet verified as completed'}</p><p>Calculated achievements: Fresh ${money(staffQualification(s).ach.fresh)} · Renewal ${money(staffQualification(s).ach.renewal)} · NOP ${staffQualification(s).ach.nop}</p><h3>Historical Performance / Opening Balance</h3>${table(['Type','From','To','Fresh Rs.','Renewal Rs.','NOP','Action'],(db.performanceEntries||[]).filter(e=>e.staff===i && Number((e.cutoff||e.periodStart||'').slice(0,4))>=new Date().getFullYear()-5),e=>`<tr><td>${esc(e.kind)}</td><td>${esc(e.periodStart||'—')}</td><td>${esc(e.cutoff)}</td><td>${money(e.fresh)}</td><td>${money(e.renewal)}</td><td>${esc(e.nop)}</td><td><button class="secondary small" data-profile-edit-performance="${e.id}">Edit</button></td></tr>`)}<h3>Linked Submissions</h3>${table(['Customer','Submission Date','Submission Amount','Policy Status'],db.customers.filter(c=>c.staff===i&&c.submissionChecked),c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.submissionDate)}</td><td>${money(c.submissionAmount)}</td><td>${db.policies.some(p=>p.customer===c.id)?'Issued':'Pending'}</td></tr>`)}<h3>Linked Customers / Clients</h3>${table(['Name/Father/Spouse Name','Address','Phone number','Policy number','Due date'],policies,p=>`<tr><td>${esc(clientName(p.customer))}</td><td>${esc(get('customers',p.customer)?.address)}</td><td>${esc(get('customers',p.customer)?.phone)}</td><td>${esc(p.number)}</td><td>${esc(p.due)}</td></tr>`)}<h3>Finance transactions</h3>${table(['Date','Type','Amount'],trans,t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.type)}</td><td>${money(t.amount)}</td></tr>`)}<button class="primary" id="editProfile">Edit Staff</button> <button class="secondary" id="profilePerformance">+ Add Previous Performance</button>`;$('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;attachFileButtons('staff',i);$('#editProfile').onclick=()=>staffForm(i);$('#profilePerformance').onclick=()=>performanceForm(i);$$('[data-profile-edit-performance]').forEach(b=>b.onclick=()=>performanceForm('',b.dataset.profileEditPerformance))}
+function staffForm(recordId=''){const r=get('staff',recordId)||{};modal(r.id?'Edit Staff':'Add Staff',`<div class="grid">${field('name','Name/Father/Spouse Name','text','required')}${field('phone','Phone number (international WhatsApp format)','tel')}${select('designation','Designation',designations.map(x=>option(x,x)).join(''))}${field('code','Code Number','number','required')}<details class="wide" open><summary>Details</summary>${field('nationalId','Registration Number / National ID')}${field('appointment','Date of Appointment','date')}${field('expiryDate','Code / Designation Expiry Date','date')}${attachmentControls(r,'staff')}${note('personalNote','Personal Note (excluded from reports)')}</details></div>`,async d=>{if(db.staff.some(x=>x.code===d.code&&x.id!==r.id)){alert('Code Number must be unique');return false}const chosen=$('#recordFile')?.files?.[0];delete d.recordFile;if(!await attachmentAllowed(chosen,'staff'))return false;
+const saved=r.id?update('staff',r.id,d):add('staff',d);if(chosen&&!(await saveRecordAttachment('staff',saved.id,chosen)))return false;expirySync(saved)});if(r.id)attachFileButtons('staff',r.id);for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}}
+function staffProfile(i){const s=get('staff',i);if(!s)return;const policies=db.policies.filter(p=>p.staff===i),target=db.targets.filter(t=>t.staff===i),trans=db.transactions.filter(t=>t.personId===i&&t.personType==='Staff');$('#modalBody').innerHTML=`<div class="row"><h2>${esc(staffName(i))}</h2><button class="secondary" id="closeModal">Close</button></div><p>${esc(s.designation)} · ${esc(s.phone||'')}</p><p><b>Registration Number / National ID:</b> ${esc(s.nationalId||'—')} · <b>Appointment:</b> ${esc(s.appointment||'—')} · <b>Expiry:</b> ${esc(s.expiryDate||'—')}</p>${s.attachmentId?'<h3>Attachment</h3>':''}<p>${esc(s.attachmentName||s.attachment||'No attachment')}</p>${s.attachmentId?'<div class="row start"><button class="secondary small" data-file-action="preview">Preview</button><button class="secondary small" data-file-action="download">Download</button><button class="secondary small" data-file-action="share">Share</button><button class="secondary small" data-file-action="delete">Delete</button></div>':''}<h3>Performance / Targets</h3>${table(['Metric','Target','Achieved'],target,(t)=>`<tr><td>${esc(t.metric)}</td><td>${esc(t.value)}</td><td>${esc(t.achieved||'0')}</td></tr>`)}<h3>Qualification Status</h3><p>${staffQualification(s).promotion.length?'<strong style="color:#14834b">✔ Promotion criteria completed: '+staffQualification(s).promotion.map(c=>esc(c.title||'Untitled')).join(', ')+'</strong>':'Promotion criteria: not yet verified as completed'}</p><p>${staffQualification(s).targets.length?'<strong style="color:#14834b">✔ Targets completed: '+staffQualification(s).targets.map(t=>esc(t.title||'Untitled')).join(', ')+'</strong>':'Assigned targets: not yet verified as completed'}</p><p>Calculated achievements: Fresh ${money(staffQualification(s).ach.fresh)} · Renewal ${money(staffQualification(s).ach.renewal)} · NOP ${staffQualification(s).ach.nop}</p><h3>Historical Performance / Opening Balance</h3>${table(['Type','From','To','Fresh Rs.','Renewal Rs.','NOP','Action'],(db.performanceEntries||[]).filter(e=>e.staff===i && Number((e.cutoff||e.periodStart||'').slice(0,4))>=new Date().getFullYear()-5),e=>`<tr><td>${esc(e.kind)}</td><td>${esc(e.periodStart||'—')}</td><td>${esc(e.cutoff)}</td><td>${money(e.fresh)}</td><td>${money(e.renewal)}</td><td>${esc(e.nop)}</td><td><button class="secondary small" data-profile-edit-performance="${esc(e.id)}">Edit</button></td></tr>`)}<h3>Linked Submissions</h3>${table(['Customer','Submission Date','Submission Amount','Policy Status'],db.customers.filter(c=>c.staff===i&&c.submissionChecked),c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.submissionDate)}</td><td>${money(c.submissionAmount)}</td><td>${db.policies.some(p=>p.customer===c.id)?'Issued':'Pending'}</td></tr>`)}<h3>Linked Customers / Clients</h3>${table(['Name/Father/Spouse Name','Address','Phone number','Policy number','Due date'],policies,p=>`<tr><td>${esc(clientName(p.customer))}</td><td>${esc(get('customers',p.customer)?.address)}</td><td>${esc(get('customers',p.customer)?.phone)}</td><td>${esc(p.number)}</td><td>${esc(p.due)}</td></tr>`)}<h3>Finance transactions</h3>${table(['Date','Type','Amount'],trans,t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.type)}</td><td>${money(t.amount)}</td></tr>`)}<button class="primary" id="editProfile">Edit Staff</button> <button class="secondary" id="profilePerformance">+ Add Previous Performance</button>`;$('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;attachFileButtons('staff',i);$('#editProfile').onclick=()=>staffForm(i);$('#profilePerformance').onclick=()=>performanceForm(i);$$('[data-profile-edit-performance]').forEach(b=>b.onclick=()=>performanceForm('',b.dataset.profileEditPerformance))}
 function descendants(i,seen=new Set()){for(const s of db.staff.filter(x=>x.manager===i&&!seen.has(x.id))){seen.add(s.id);descendants(s.id,seen)}return seen}
 function criterionForm(isTarget=false,recordId=''){const collection=isTarget?'targets':'criteria',r=get(collection,recordId)||{};modal((r.id?'Edit ':'Add ')+(isTarget?'Target':'Criteria'),`<div class="grid">${field('title',isTarget?'Target Title / Purpose (e.g. Appreciation Certificate)':'Criteria Title (e.g. Regular / Fast Track / Elite)','text','required')}${badgeColorSelect()}${isTarget?select('staff','Specific Staff (optional)',staffOptions())+select('designation','Or assign to Designation (optional)',option('','Any designation / unassigned')+designations.map(d=>option(d,d)).join('')):select('designation','Designation',designations.map(d=>option(d,d)).join(''))}${field('fresh','Fresh/FYP/New Business (Rs.)','number','min="0" step="any"')}${field('renewal','Renewal Collection (Rs.)','number','min="0" step="any"')}${field('persistency','Persistency %','number','min="0" max="100" step="any"')}${field('nop','Number of Policies NOP','number','min="0"')}${field('start','Duration/ Affiliation period — Start','date')}${field('end','Duration/ Affiliation period — End','date')}<details class="wide"><summary>Previous Years Business Requirements</summary><p class="muted">Add one or more dated performance conditions for the selected designation. Each condition must be met for criteria completion.</p><div id="nx-year-criteria"></div><button type="button" class="secondary small" id="nx-add-year-criterion">+ Add Year / Period</button></details><details class="wide"><summary>Others</summary>${field('juniorsPromotion','Number Of Jonier staff qualifying for promotion to next cadre','number')}${field('juniorsBasic','Number of jonier staff qualifying Annual Basic Quota','number')}${field('juniorsAnnual','Number of jonier staff qualifying Annual promotion quota','number')}</details></div>`,d=>{if(r.id)update(collection,r.id,d);else add(collection,d)});for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}}
 function performanceForm(staffId='',entryId=''){db.performanceEntries??=[];const r=get('performanceEntries',entryId)||{};modal(r.id?'Edit Performance':'Add Previous Performance',`<p class="hint">Historical baseline: enter cumulative verified achievements up to the cutoff date. New policy events after that date are tracked separately. Do not enter the same business twice.</p><div class="grid">${select('staff','Staff Member',staffOptions(),'required')}${select('kind','Record Type',option('baseline','Historical opening baseline')+option('adjustment','Manual adjustment (not policy credit)'))}${field('periodStart','Performance Period — From','date','required')}${field('cutoff','Performance Period — To','date','required')}${field('fresh','Fresh/FYP/New Business (Rs.)','number','min="0" step="any"')}${field('renewal','Renewal Collection (Rs.)','number','min="0" step="any"')}${field('nop','Number of Policies NOP','number','min="0"')}${field('persistency','Persistency %','number','min="0" max="100" step="any"')}${note('note','Source / Verification Note')}</div><p class="muted">One historical baseline per staff member. Adjustments are stored separately and are not new policy events.</p>`,d=>{if(!d.staff)return false;if(d.periodStart&&d.cutoff&&d.periodStart>d.cutoff){alert('From date must be on or before To date');return false}if(d.kind==='baseline'&&db.performanceEntries.some(x=>x.staff===d.staff&&x.kind==='baseline'&&x.id!==r.id)){alert('This staff member already has a historical baseline. Edit that baseline instead.');return false}if(r.id)update('performanceEntries',r.id,d);else add('performanceEntries',d)});if(staffId)$('#editForm').elements.staff.value=staffId;for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}if(!r.id)$('#editForm').elements.cutoff.value=now()}
@@ -335,7 +427,8 @@ function shareClientReport(title,head,rows){const textReport=[title,head.join(' 
 
 function nxPhone(phone){let x=String(phone||'').trim().replace(/[\s().-]/g,'');if(!x)return '';if(/^03\d{9}$/.test(x))return '+92'+x.slice(1);if(/^923\d{9}$/.test(x))return '+'+x;if(/^3\d{9}$/.test(x))return '+92'+x;return x}
 function validWhatsapp(phone){return !phone||/^\+[1-9][0-9]{7,14}$/.test(phone.trim())}
-function customerForm(recordId='',afterSave=null){const r=get('customers',recordId)||{};const rep=r.staff||selectedClientStaff||$('#customerRep')?.value||'';if(!r.id&&get('staff',rep)?.designation!=='Sales Representative'){alert('Select a Sales Representative before adding a customer.');return}modal(r.id?'Edit Customer':'Expected Client/ Customer',`<div class="grid">${select('staff','Sales Representative (required)',staffOptions(s=>s.designation==='Sales Representative'),'required')}${field('name','Client Full Name','text','required')}${field('guardianName','Father / Spouse / Guardian Name')}${field('phone','Phone (Pakistan or international WhatsApp format)','tel')}${field('address','Address')}${field('meeting','Diary / follow-up / meeting date and time','datetime-local')}${field('occupation','Occupation')}${attachmentControls(r,'task')}</div>`,async d=>{if(get('staff',d.staff)?.designation!=='Sales Representative'){alert('Select a valid Sales Representative');return false}d.phone=nxPhone(d.phone);if(d.phone&&!validWhatsapp(d.phone)){alert('Check phone number: enter 03XXXXXXXXX or +923XXXXXXXXX');return false}const file=$('#recordFile')?.files?.[0];delete d.recordFile;const saved=r.id?update('customers',r.id,d):add('customers',{...d,stage:stages[0],history:[{event:'Expected client created',date:now()}]});if(file&&!(await saveRecordAttachment('customers',saved.id,file)))return false;if(afterSave){selectedClientStaff='';setTimeout(()=>afterSave(saved.id),0)}});if(r.id)attachFileButtons('customers',r.id);$('#editForm').elements.staff.value=rep;for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}}
+function customerForm(recordId='',afterSave=null){const r=get('customers',recordId)||{};const rep=r.staff||selectedClientStaff||$('#customerRep')?.value||'';if(!r.id&&get('staff',rep)?.designation!=='Sales Representative'){alert('Select a Sales Representative before adding a customer.');return}modal(r.id?'Edit Customer':'Expected Client/ Customer',`<div class="grid">${select('staff','Sales Representative (required)',staffOptions(s=>s.designation==='Sales Representative'),'required')}${field('name','Client Full Name','text','required')}${field('guardianName','Father / Spouse / Guardian Name')}${field('phone','Phone (Pakistan or international WhatsApp format)','tel')}${field('address','Address')}${field('meeting','Diary / follow-up / meeting date and time','datetime-local')}${field('occupation','Occupation')}${attachmentControls(r,'task')}</div>`,async d=>{if(get('staff',d.staff)?.designation!=='Sales Representative'){alert('Select a valid Sales Representative');return false}d.phone=nxPhone(d.phone);if(d.phone&&!validWhatsapp(d.phone)){alert('Check phone number: enter 03XXXXXXXXX or +923XXXXXXXXX');return false}const file=$('#recordFile')?.files?.[0];delete d.recordFile;if(!await attachmentAllowed(file,'customers'))return false;
+const saved=r.id?update('customers',r.id,d):add('customers',{...d,stage:stages[0],history:[{event:'Expected client created',date:now()}]});if(file&&!(await saveRecordAttachment('customers',saved.id,file)))return false;if(afterSave){selectedClientStaff='';setTimeout(()=>afterSave(saved.id),0)}});if(r.id)attachFileButtons('customers',r.id);$('#editForm').elements.staff.value=rep;for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}}
 function logClient(c,event){c.history??=[];c.history.push({event,date:new Date().toISOString()});save()}
 function clientProgressForm(i){const c=get('customers',i);if(!c)return;modal('Proposal Discussed / Submission — '+c.name,`<div class="grid"><div class="wide"><label><input type="checkbox" name="proposalChecked" id="proposalChecked" ${c.proposalChecked?'checked':''}> Proposal Discussed</label></div><div id="proposalFields"><h3>Proposed Plan</h3>${field('plan','Plan')}${field('premiums','Number of premiums','number')}${field('amount','Amount of premium (Rs.)','number','min="0" step="any"')}${select('mode','Mode of premium',['Yearly','Half yearly','Quarterly','Monthly'].map(x=>option(x,x)).join(''))}${field('paymentDate','Payment Date','date')}${note('notes','Notes')}</div><div class="wide"><label><input type="checkbox" name="submissionChecked" id="submissionChecked" ${c.submissionChecked?'checked':''}> Submission</label></div><div id="submissionFields">${field('submissionAmount','Submission Amount (Rs.)','number','min="0.01" step="any"')}${field('submissionDate','Submission Date','date')}</div></div><p class="muted">Policy issuance is available only after both steps are completed.</p>`,d=>{const proposal=$('#proposalChecked').checked,submission=$('#submissionChecked').checked;if(submission&&(!d.submissionDate||!(Number(d.submissionAmount)>0))){alert('Submission date and positive amount are required');return false}const beforeP=!!c.proposalChecked,beforeS=!!c.submissionChecked;delete d.proposalChecked;delete d.submissionChecked;update('customers',i,{...d,proposalChecked:proposal,submissionChecked:submission,stage:stages[1]});if(proposal&&!beforeP)logClient(c,'Proposal discussed');if(submission&&!beforeS)logClient(c,'Submission received: Rs. '+d.submissionAmount);if(!submission&&beforeS)logClient(c,'Submission marked pending / unchecked');if(d.paymentDate&&!db.tasks.some(t=>t.customer===i&&t.autoKey==='payment-followup'))add('tasks',{title:'Premium payment follow-up · '+c.name,due:d.paymentDate,status:'Planned',staff:c.staff,customer:i,autoKey:'payment-followup'});});const f=$('#editForm');for(const k of ['plan','premiums','amount','mode','paymentDate','notes','submissionAmount','submissionDate'])if(f.elements[k]&&c[k]!==undefined)f.elements[k].value=c[k];const toggle=()=>{$('#proposalFields').hidden=!$('#proposalChecked').checked;$('#submissionFields').hidden=!$('#submissionChecked').checked};$('#proposalChecked').onchange=toggle;$('#submissionChecked').onchange=toggle;toggle()}
 
@@ -423,20 +516,125 @@ const draw=()=>{const q=($('#staffSearch')?.value||'').trim().toLowerCase(),d=$(
 const rank={'Area Manager':0,'Senior Sales Manager':1,'Sales Manager':2,'Sales Representative':3};
 const arr=hierarchyOrderedStaff().filter(x=>(JSON.stringify(x)+' '+staffName(x.manager)).toLowerCase().includes(q)&&(!d||x.designation===d)&&(!m||x.id===m||descendants(m).has(x.id))&&(!from||(x.expiryDate||'')>=from)&&(!to||(x.expiryDate||'')<=to));
 const rows=arr.map(x=>[x.name,x.code,x.designation,x.phone,x.nationalId,x.appointment,x.expiryDate,staffName(x.manager)]);
-$('#staffListing').innerHTML=table([...head,'Actions'],arr,x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.code)}</td><td>${esc(x.designation)}</td><td>${esc(x.phone)}</td><td>${esc(x.nationalId)}</td><td>${esc(x.appointment)}</td><td>${esc(x.expiryDate||'—')}</td><td>${esc(staffName(x.manager))}</td><td><button class="secondary small" data-staff-profile="${x.id}">Profile</button></td></tr>`);
+$('#staffListing').innerHTML=table([...head,'Actions'],arr,x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.code)}</td><td>${esc(x.designation)}</td><td>${esc(x.phone)}</td><td>${esc(x.nationalId)}</td><td>${esc(x.appointment)}</td><td>${esc(x.expiryDate||'—')}</td><td>${esc(staffName(x.manager))}</td><td><button class="secondary small" data-staff-profile="${esc(x.id)}">Profile</button></td></tr>`);
 $('#staffCount').textContent=arr.length+' / '+db.staff.length+' staff';
 $$('[data-staff-profile]').forEach(b=>b.onclick=()=>staffProfile(b.dataset.staffProfile));$$('[data-open-staff]').forEach(b=>b.onclick=()=>staffForm(b.dataset.openStaff));$$('[data-add-performance]').forEach(b=>b.onclick=()=>performanceForm(b.dataset.addPerformance));
 $('#staffCsv').onclick=()=>csv('nexura-staff-team',head,rows);$('#staffPdf').onclick=()=>pdf('Staff / Team',head,rows);};
 controls.forEach(k=>{const e=$('#'+k);if(e){e.oninput=draw;e.onchange=draw}});draw();
 $$('[data-subtab]').forEach(b=>b.onclick=()=>{subtab=subtab===b.dataset.subtab?'':b.dataset.subtab;render()});
 const move=$('#staffMove'),targets=$('#staffTargets');if(move&&subtab){move.innerHTML=`<div class="grid">${select('representative','Sales Representative',staffOptions(s=>s.designation==='Sales Representative'))}${select('manager','Sales Manager',staffOptions(s=>s.designation==='Sales Manager'))}${select('senior','Senior Sales Manager',staffOptions(s=>s.designation==='Senior Sales Manager'))}${select('area','Area Manager',staffOptions(s=>s.designation==='Area Manager'))}</div><button class="primary" id="assignHierarchy">${subtab==='Assign Staff Managers'?'Assign Staff Managers':'Transfer / Attachment - De Attachment'}</button><p class="muted">Use the selected reporting chain; unselected levels remain unchanged.</p>`;$('#assignHierarchy').onclick=()=>{const r=$('[name=representative]').value,m=$('[name=manager]').value,s=$('[name=senior]').value,a=$('[name=area]').value;const changes=[[r,m],[m,s],[s,a]].filter(x=>x[0]&&x[1]);if(!changes.length){alert('Select at least two adjacent reporting levels');return}if(subtab!=='Assign Staff Managers'&&!confirm('Confirm transfer / attachment?'))return;for(const [child,parent] of changes){if(child===parent||descendants(child).has(parent)){alert('Circular reporting is not allowed');return}update('staff',child,{manager:parent})}render()}}
-if(targets&&subtab){if(subtab==='Performance'){targets.innerHTML=`<div class="row"><h3>Add / Manage Performance</h3><button class="primary" id="newPerformance">+ Add Previous Performance</button></div><p class="muted">Historical performance entries are shown only inside each Staff Profile. Use the staff table to open a profile and edit entries. New live business is tracked separately.</p>`;$('#newPerformance').onclick=()=>performanceForm()}else{const isTarget=subtab==='Target',arr=db[isTarget?'targets':'criteria'];targets.innerHTML=`<div class="row"><h3>${esc(subtab)}</h3><button class="primary" id="newCriterion">+ Add ${esc(subtab)}</button></div>`+table(['Title / Purpose','Color',isTarget?'Staff':'Designation','Fresh/FYP','Renewal Collection','Persistency %','NOP','Action'],arr,r=>`<tr><td>${esc(r.title||'Untitled')}</td><td>${tickHTML(r)}</td><td>${esc(isTarget?(r.staff?staffName(r.staff):r.designation||'Unassigned'):r.designation)}</td><td>${money(r.fresh)}</td><td>${money(r.renewal)}</td><td>${esc(r.persistency||'—')}</td><td>${esc(r.nop||'—')}</td><td><button class="secondary small" data-edit-criterion="${r.id}">Edit</button> <button class="danger small" data-delete-criterion="${r.id}">Delete</button></td></tr>`);$('#newCriterion').onclick=()=>criterionForm(isTarget);$$('[data-edit-criterion]').forEach(b=>b.onclick=()=>criterionForm(isTarget,b.dataset.editCriterion));$$('[data-delete-criterion]').forEach(b=>b.onclick=()=>{const coll=isTarget?'targets':'criteria';const record=get(coll,b.dataset.deleteCriterion);if(record&&confirm(`Delete ${record.title}? Its completion ticks will disappear. Performance records will remain.`)){db[coll]=db[coll].filter(x=>x.id!==record.id);save();render()}})}}}
+if(targets&&subtab){if(subtab==='Performance'){targets.innerHTML=`<div class="row"><h3>Add / Manage Performance</h3><button class="primary" id="newPerformance">+ Add Previous Performance</button></div><p class="muted">Historical performance entries are shown only inside each Staff Profile. Use the staff table to open a profile and edit entries. New live business is tracked separately.</p>`;$('#newPerformance').onclick=()=>performanceForm()}else{const isTarget=subtab==='Target',arr=db[isTarget?'targets':'criteria'];targets.innerHTML=`<div class="row"><h3>${esc(subtab)}</h3><button class="primary" id="newCriterion">+ Add ${esc(subtab)}</button></div>`+table(['Title / Purpose','Color',isTarget?'Staff':'Designation','Fresh/FYP','Renewal Collection','Persistency %','NOP','Action'],arr,r=>`<tr><td>${esc(r.title||'Untitled')}</td><td>${tickHTML(r)}</td><td>${esc(isTarget?(r.staff?staffName(r.staff):r.designation||'Unassigned'):r.designation)}</td><td>${money(r.fresh)}</td><td>${money(r.renewal)}</td><td>${esc(r.persistency||'—')}</td><td>${esc(r.nop||'—')}</td><td><button class="secondary small" data-edit-criterion="${esc(r.id)}">Edit</button> <button class="danger small" data-delete-criterion="${esc(r.id)}">Delete</button></td></tr>`);$('#newCriterion').onclick=()=>criterionForm(isTarget);$$('[data-edit-criterion]').forEach(b=>b.onclick=()=>criterionForm(isTarget,b.dataset.editCriterion));$$('[data-delete-criterion]').forEach(b=>b.onclick=()=>{const coll=isTarget?'targets':'criteria';const record=get(coll,b.dataset.deleteCriterion);if(record&&confirm(`Delete ${record.title}? Its completion ticks will disappear. Performance records will remain.`)){db[coll]=db[coll].filter(x=>x.id!==record.id);save();render()}})}}}
 function renderCustomers(){if(tile!==2)return;const rep=$('#customerRep'),search=$('#clientSearch'),from=$('#clientFrom'),to=$('#clientTo'),status=$('#submissionStatus');const addButton=$('#customerAddButton');addButton.onclick=()=>customerForm();const draw=()=>{addButton.disabled=!rep.value;addButton.textContent=rep.value?'+ Add Customer':'+ Add Customer (select representative first)';const q=search.value.trim().toLowerCase(),r=rep.value,f=from.value,t=to.value,issued=tab===stages[2]||tab===stages[3];let head=[],data=[],arr=[];if(issued){arr=db.policies.filter(p=>(tab===stages[2]?!p.archived:p.archived)&&(!r||p.staff===r)&&customerDateMatch(p.risk,f,t)&&(JSON.stringify(p)+' '+JSON.stringify(get('customers',p.customer)||{})+' '+customerHierarchy(p.staff)).toLowerCase().includes(q));head=['Name/Father/Spouse Name','Phone','Policy Number','Premium Rs','Premium Category','Risk Date','Due Date','Address','Complete Hierarchy'];data=arr.map(p=>[clientName(p.customer),get('customers',p.customer)?.phone,p.number,p.premium,p.premiumCategory||'first',p.risk,p.due,get('customers',p.customer)?.address,customerHierarchy(p.staff)]);$('#clientTable').innerHTML=`<div class="row start"><button class="primary" id="directPolicy">+ Direct Policy Entry</button></div>`+table([...head,'Profile'],arr,p=>`<tr><td><button class="link" data-client-profile="${esc(p.customer)}">${esc(clientName(p.customer))}</button></td><td>${esc(get('customers',p.customer)?.phone)}</td><td>${esc(p.number)}</td><td>${money(p.premium)}</td><td>${esc(p.premiumCategory||'first')}</td><td>${esc(p.risk)}</td><td>${esc(p.due)}</td><td>${esc(get('customers',p.customer)?.address)}</td><td>${esc(customerHierarchy(p.staff))}</td><td><button class="secondary small" data-client-profile="${esc(p.customer)}">View</button></td></tr>`);$('#directPolicy').onclick=()=>policyForm()}else{arr=db.customers.filter(c=>c.stage===tab&&(!r||c.staff===r)&&customerDateMatch(tab===stages[1]?c.submissionDate||c.createdAt?.slice(0,10):c.meeting?.slice(0,10)||c.createdAt?.slice(0,10),f,t)&&(!status.value||(status.value==='pending'?!db.policies.some(p=>p.customer===c.id):db.policies.some(p=>p.customer===c.id)))&&(JSON.stringify(c)+' '+staffName(c.staff)+' '+customerHierarchy(c.staff)).toLowerCase().includes(q));head=['Name/Father/Spouse Name','Phone','Address','Meeting / Follow-up','Sales Representative','Proposal','Submission Amount','Submission Date','Submission Status'];data=arr.map(c=>[c.name,c.phone,c.address,c.meeting,staffName(c.staff),c.proposalChecked?'Discussed':'Pending',c.submissionAmount,c.submissionDate,c.submissionChecked?'Submitted — Pending Policy':'Not submitted']);$('#clientTable').innerHTML=table([...head,'Actions'],arr,c=>`<tr><td><button class="link" data-client-profile="${esc(c.id)}">${esc(c.name)}</button></td><td>${esc(c.phone)}</td><td>${esc(c.address)}</td><td>${esc(c.meeting||'—')}</td><td>${esc(staffName(c.staff))}</td><td>${c.proposalChecked?'✔ Discussed':'Pending'}</td><td>${money(c.submissionAmount)}</td><td>${esc(c.submissionDate||'—')}</td><td>${c.submissionChecked?'Submitted / Policy pending':'Not submitted'}</td><td><button class="secondary small" data-progress="${esc(c.id)}">${c.stage===stages[0]?'Proceed ⏩':'Manage / Issue'}</button> <button class="secondary small" data-client-profile="${esc(c.id)}">Profile</button></td></tr>`);$$('[data-progress]').forEach(b=>b.onclick=()=>progressCustomer(b.dataset.progress))}$$('[data-client-profile]').forEach(b=>b.onclick=()=>clientProfile(b.dataset.clientProfile));$('#clientCount').textContent=`${arr.length} record(s) · ${tab}`;$('#clientCsv').onclick=()=>csv('nexura-clients-'+tab.replace(/[^a-z]+/gi,'-'),head,data);$('#clientPdf').onclick=()=>pdf('Customers / Clients — '+tab,head,data)};[rep,search,from,to,status].forEach(el=>{el.oninput=draw;el.onchange=draw});draw()}
 function progressCustomer(i){const c=get('customers',i);if(!c)return;if(c.stage===stages[0]){update('customers',i,{stage:stages[1]});logClient(c,'Moved to Proposal Discussed / Submission');clientProgressForm(i)}else if(c.stage===stages[1]){if(c.proposalChecked&&c.submissionChecked){if(confirm('Both stages complete. Proceed to Policy Issued?'))policyForm(i);else clientProgressForm(i)}else clientProgressForm(i)}}
 
-function renderFinance(){if(tile!==3)return;const area=$('#financeArea');if(tab==='Cashbooks'){area.innerHTML=`<div class="stats">${db.cashbooks.map(b=>`<div class="stat"><span>${esc(b.name)}</span><strong>${money(bookBalance(b.id))}</strong><button class="secondary small" data-select-book="${b.id}">Transactions</button></div>`).join('')||'<div class="panel">No cashbooks yet. Add your first cashbook.</div>'}</div><div class="panel"><button class="primary" id="credit">+ Credit</button> <button class="danger" id="debit">− Debit</button></div>`;$$('[data-select-book]').forEach(b=>b.onclick=()=>{selectedBook=b.dataset.selectBook;tab='Transactions';render()});$('#credit').onclick=()=>transactionForm('Credit');$('#debit').onclick=()=>transactionForm('Debit')}else if(tab==='Transactions'){const arr=db.transactions.filter(t=>!selectedBook||t.book===selectedBook);area.innerHTML=`<div class="panel"><div class="row"><select id="bookFilter" style="max-width:260px">${option('','All cashbooks')+db.cashbooks.map(b=>option(b.id,b.name)).join('')}</select><div><button class="primary" id="credit">+ Credit</button> <button class="danger" id="debit">− Debit</button> ${actions('transactions')}</div></div><div id="txTable"></div></div>`;$('#bookFilter').value=selectedBook;const draw=()=>{selectedBook=$('#bookFilter').value;const rs=db.transactions.filter(t=>!selectedBook||t.book===selectedBook);$('#txTable').innerHTML=table(['Date','Cashbook','Debit/Credit','Amount','Person','Notes'],rs,t=>`<tr><td>${esc(t.date)}</td><td>${esc(get('cashbooks',t.book)?.name)}</td><td>${esc(t.type)}</td><td>${money(t.amount)}</td><td>${esc(t.personName||staffName(t.personId))}</td><td>${esc(t.note)}</td></tr>`);bindExports('transactions',['Date','Cashbook','Type','Amount','Person','Notes'],rs.map(t=>[t.date,get('cashbooks',t.book)?.name,t.type,t.amount,t.personName||staffName(t.personId),t.note]))};$('#bookFilter').onchange=draw;$('#credit').onclick=()=>transactionForm('Credit');$('#debit').onclick=()=>transactionForm('Debit');draw()}else{area.innerHTML=`<div class="panel"><p>Transfers create a linked Debit and Credit in two separate cashbooks.</p><button class="primary" id="transfer">+ Transfer Between Cashbooks</button></div>`;$('#transfer').onclick=transferForm}$('#addBook').onclick=bookForm}
-function renderFiles(){if(tile!==4)return;const search=$('#fileSearch'),status=$('#fileStatus');const draw=()=>{const q=search.value.toLowerCase(),st=status.value;const types={'Policy Holder Files':'Policy Holder','Staff / Team Files':'Staff / Team','Office Files':'Office'};const arr=db.files.filter(f=>(tab==='File Register'||f.type===types[tab])&&(st==='All'||f.status===st)&&JSON.stringify(f).toLowerCase().includes(q));$('#fileTable').innerHTML=table(['File Number','File Title','Name/Father/Spouse Name','Code Number / Policy Number','File Status','Date','Details'],arr,f=>`<tr><td>${esc(f.number)}</td><td>${esc(f.title)}</td><td>${esc(f.name)}</td><td>${esc(f.code)}</td><td>${esc(f.status)}</td><td>${esc(f.date)}</td><td><button class="secondary small" data-move="${f.id}">Issue / Return / Transfer</button></td></tr>`);$$('[data-move]').forEach(b=>b.onclick=()=>movementForm(b.dataset.move))};search.oninput=draw;status.onchange=draw;draw()}
+function renderFinance(){if(tile!==3)return;const area=$('#financeArea');if(tab==='Cashbooks'){area.innerHTML=`<div class="stats">${db.cashbooks.map(b=>`<div class="stat"><span>${esc(b.name)}</span><strong>${money(bookBalance(b.id))}</strong><button class="secondary small" data-select-book="${esc(b.id)}">Transactions</button></div>`).join('')||'<div class="panel">No cashbooks yet. Add your first cashbook.</div>'}</div><div class="panel"><button class="primary" id="credit">+ Credit</button> <button class="danger" id="debit">− Debit</button></div>`;$$('[data-select-book]').forEach(b=>b.onclick=()=>{selectedBook=b.dataset.selectBook;tab='Transactions';render()});$('#credit').onclick=()=>transactionForm('Credit');$('#debit').onclick=()=>transactionForm('Debit')}else if(tab==='Transactions'){const arr=db.transactions.filter(t=>!selectedBook||t.book===selectedBook);area.innerHTML=`<div class="panel"><div class="row"><select id="bookFilter" style="max-width:260px">${option('','All cashbooks')+db.cashbooks.map(b=>option(b.id,b.name)).join('')}</select><div><button class="primary" id="credit">+ Credit</button> <button class="danger" id="debit">− Debit</button> ${actions('transactions')}</div></div><div id="txTable"></div></div>`;$('#bookFilter').value=selectedBook;const draw=()=>{selectedBook=$('#bookFilter').value;const rs=db.transactions.filter(t=>!selectedBook||t.book===selectedBook);$('#txTable').innerHTML=table(['Date','Cashbook','Debit/Credit','Amount','Person','Notes'],rs,t=>`<tr><td>${esc(t.date)}</td><td>${esc(get('cashbooks',t.book)?.name)}</td><td>${esc(t.type)}</td><td>${money(t.amount)}</td><td>${esc(t.personName||staffName(t.personId))}</td><td>${esc(t.note)}</td></tr>`);bindExports('transactions',['Date','Cashbook','Type','Amount','Person','Notes'],rs.map(t=>[t.date,get('cashbooks',t.book)?.name,t.type,t.amount,t.personName||staffName(t.personId),t.note]))};$('#bookFilter').onchange=draw;$('#credit').onclick=()=>transactionForm('Credit');$('#debit').onclick=()=>transactionForm('Debit');draw()}else{area.innerHTML=`<div class="panel"><p>Transfers create a linked Debit and Credit in two separate cashbooks.</p><button class="primary" id="transfer">+ Transfer Between Cashbooks</button></div>`;$('#transfer').onclick=transferForm}$('#addBook').onclick=bookForm}
+function renderFiles(){if(tile!==4)return;const search=$('#fileSearch'),status=$('#fileStatus');const draw=()=>{const q=search.value.toLowerCase(),st=status.value;const types={'Policy Holder Files':'Policy Holder','Staff / Team Files':'Staff / Team','Office Files':'Office'};const arr=db.files.filter(f=>(tab==='File Register'||f.type===types[tab])&&(st==='All'||f.status===st)&&JSON.stringify(f).toLowerCase().includes(q));$('#fileTable').innerHTML=table(['File Number','File Title','Name/Father/Spouse Name','Code Number / Policy Number','File Status','Date','Details'],arr,f=>`<tr><td>${esc(f.number)}</td><td>${esc(f.title)}</td><td>${esc(f.name)}</td><td>${esc(f.code)}</td><td>${esc(f.status)}</td><td>${esc(f.date)}</td><td><button class="secondary small" data-move="${esc(f.id)}">Issue / Return / Transfer</button></td></tr>`);$$('[data-move]').forEach(b=>b.onclick=()=>movementForm(b.dataset.move))};search.oninput=draw;status.onchange=draw;draw()}
 const originalRender=render;render=function(){originalRender();renderTaskFilter();renderStaff();renderCustomers();renderFinance();renderFiles()};
+
+// NEXURA Security Patch 03
+function validateNexuraBackup(payload) {
+  const plain = v => v !== null &&
+    typeof v === 'object' && !Array.isArray(v);
+
+  if (!plain(payload) ||
+      payload.format !== 'nexura-v2-clean-test' ||
+      !plain(payload.data)) {
+    throw Error('Invalid NEXURA backup format');
+  }
+
+  function inspect(value, depth = 0) {
+    if (depth > 20)
+      throw Error('Backup structure too complex');
+
+    if (value && typeof value === 'object') {
+      for (const key of Object.keys(value)) {
+        if (['__proto__','constructor','prototype']
+            .includes(key)) {
+          throw Error('Unsafe backup property');
+        }
+        inspect(value[key], depth + 1);
+      }
+    }
+  }
+
+  inspect(payload);
+
+  const result = initial();
+
+  for (const key of Object.keys(payload.data)) {
+    if (!Object.hasOwn(result,key))
+      throw Error('Unknown collection: ' + key);
+  }
+
+  for (const key of ['staff','tasks']) {
+    if (!Array.isArray(payload.data[key]))
+      throw Error('Missing collection: ' + key);
+  }
+
+  for (const key of Object.keys(result)) {
+    if (!Object.hasOwn(payload.data,key)) continue;
+
+    const records = payload.data[key];
+
+    if (!Array.isArray(records))
+      throw Error('Invalid collection: ' + key);
+
+    const ids = new Set();
+
+    for (const record of records) {
+      if (!plain(record) ||
+          typeof record.id !== 'string' ||
+          !/^[a-zA-Z0-9_-]{1,100}$/.test(record.id))
+        throw Error('Invalid record ID in ' + key);
+
+      if (ids.has(record.id))
+        throw Error('Duplicate record ID in ' + key);
+
+      ids.add(record.id);
+
+      for (const field of [
+        'subtasks','history','yearRules'
+      ]) {
+        if (record[field] != null &&
+            (!Array.isArray(record[field]) ||
+             !record[field].every(plain)))
+          throw Error('Invalid field: ' + field);
+      }
+    }
+
+    result[key] = records;
+  }
+
+  return result;
+}
+
 $('#backup').onclick=()=>download('NEXURA_v2_CLEAN_TEST_BACKUP_'+now()+'.json',JSON.stringify({format:'nexura-v2-clean-test',data:db},null,2),'application/json');
-$('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const data=JSON.parse(await f.text());if(data.format!=='nexura-v2-clean-test'||!data.data?.staff||!data.data?.tasks)throw Error('Not a clean v2 test backup');if(!confirm('Replace all current clean v2 TEST data with this backup?'))return;db={...initial(),...data.data};db.performanceEntries??=[];save();render()}catch(err){alert(err.message)}};
+$('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=async e=>{
+  const f=e.target.files[0];
+  if(!f)return;
+
+  try {
+    if(f.size > 20 * 1024 * 1024)
+      throw Error('Backup exceeds 20 MB');
+
+    const next=validateNexuraBackup(
+      JSON.parse(await f.text())
+    );
+
+    if(!confirm(
+      'Replace current records with this verified backup?'
+    ))return;
+
+    localStorage.setItem(KEY,JSON.stringify(next));
+    db=next;
+    save();
+    render();
+  }catch(err){
+    alert('Backup rejected: '+err.message);
+  }finally{
+    e.target.value='';
+  }
+};
 render();
+
+window.NexuraScopedReady = true;

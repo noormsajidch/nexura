@@ -1,7 +1,7 @@
 /* Focused Tile 1 update: premium reminders only inside Diary tabs */
 (()=>{
 'use strict';
-const originalDiary=diary, premiumTab='Premium Reminders', pref='nx_premium_reminders_enabled';
+const originalDiary=diary, premiumTab='Premium Reminders', pref=nxAccount.key('premiumSettings');
 let windowDays='7',premiumSearch='';
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const localDay=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;

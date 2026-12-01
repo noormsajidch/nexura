@@ -83,7 +83,9 @@ async function createSession(user, secret) {
   const payload = {
     id: user.id,
     sub: user.google_sub,
-    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS
+    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS,
+    ver: 2,
+    jti: crypto.randomUUID()
   };
 
   const body = base64url(
@@ -99,14 +101,16 @@ async function createSession(user, secret) {
   return `${body}.${base64url(new Uint8Array(signature))}`;
 }
 
-async function readSession(request, secret) {
+// NEXURA Stage 15: server-side session revocation
+async function readSession(request, secret, db) {
   const token = getCookie(request, SESSION_COOKIE);
 
-  if (!token || !secret) return null;
+  if (!token || !secret || !db) return null;
+
+  let payload;
 
   try {
     const parts = token.split(".");
-
     if (parts.length !== 2) return null;
 
     const [body, signature] = parts;
@@ -120,21 +124,34 @@ async function readSession(request, secret) {
 
     if (!valid) return null;
 
-    const payload = JSON.parse(
+    payload = JSON.parse(
       new TextDecoder().decode(decode64(body))
     );
-
-    if (
-      !Number.isSafeInteger(payload.exp) ||
-      payload.exp <= Math.floor(Date.now() / 1000)
-    ) {
-      return null;
-    }
-
-    return payload;
   } catch {
     return null;
   }
+
+  const now = Math.floor(Date.now() / 1000);
+
+  if (
+    !Number.isSafeInteger(payload.exp) ||
+    payload.exp <= now ||
+    payload.ver !== 2 ||
+    typeof payload.jti !== "string" ||
+    !/^[0-9a-f-]{36}$/i.test(payload.jti)
+  ) {
+    return null;
+  }
+
+  const revoked = await db.prepare(
+    `SELECT token_id FROM nx_session_revocations
+     WHERE token_id = ? AND expires_at > ?
+     LIMIT 1`
+  ).bind(payload.jti, now).first();
+
+  if (revoked) return null;
+
+  return payload;
 }
 
 function authConfigured(env) {
@@ -146,10 +163,536 @@ function authConfigured(env) {
   );
 }
 
-export default {
+
+// NEXURA Central Database Stage 02
+async function nxWorkspaceAPI(request, env, url) {
+  if (request.method !== "GET")
+    return reply({error:"Method not allowed"},405);
+
+  if (!env.DB || !env.SESSION_SECRET)
+    return reply({error:"Service unavailable"},503);
+
+  const session = await readSession(request, env.SESSION_SECRET, env.DB);
+
+  if (!session?.id || !session?.sub)
+    return reply({error:"Unauthorized"},401);
+
+  try {
+    const user = await env.DB.prepare(
+      `SELECT id, role, status FROM users
+       WHERE id=? AND google_sub=?`
+    ).bind(session.id,session.sub).first();
+
+    if (!user || user.status !== "active" ||
+        !["super_admin","admin"].includes(user.role))
+      return reply({error:"Access denied"},403);
+
+    if (url.pathname === "/api/workspaces") {
+      const result = await env.DB.prepare(
+        `SELECT w.id,w.name,m.role
+         FROM nx_workspaces w
+         JOIN nx_workspace_members m
+         ON m.workspace_id=w.id
+         WHERE m.user_id=?
+         AND m.role IN ('owner','admin')
+         ORDER BY w.name`
+      ).bind(user.id).all();
+
+      return reply({
+        ok:true,
+        workspaces:result.results
+      });
+    }
+
+    const workspace =
+      url.searchParams.get("workspace") || "";
+    const collection =
+      url.searchParams.get("collection") || "";
+    const after =
+      url.searchParams.get("after") || "";
+
+    const allowed = [
+      "staff","customers","policies","criteria",
+      "targets","cashbooks","transactions","files",
+      "movements","renewals","events","attachments",
+      "performanceEntries"
+    ];
+
+    const validId = v =>
+      /^[a-zA-Z0-9_-]{1,100}$/.test(v);
+
+    if (!validId(workspace) ||
+        !allowed.includes(collection) ||
+        (after && !validId(after)))
+      return reply({error:"Invalid parameters"},400);
+
+    const member = await env.DB.prepare(
+      `SELECT role FROM nx_workspace_members
+       WHERE workspace_id=? AND user_id=?`
+    ).bind(workspace,user.id).first();
+
+    if (!member ||
+        !["owner","admin"].includes(member.role))
+      return reply({error:"Access denied"},403);
+
+    const result = await env.DB.prepare(
+      `SELECT record_id,data_json,revision,updated_at
+       FROM nx_workspace_records
+       WHERE workspace_id=? AND collection=?
+       AND record_id>?
+       ORDER BY record_id LIMIT 101`
+    ).bind(workspace,collection,after).all();
+
+    const rows = result.results.slice(0,100);
+
+    return reply({
+      ok:true,
+      records:rows.map(row=>({
+        id:row.record_id,
+        data:JSON.parse(row.data_json),
+        revision:row.revision,
+        updated_at:row.updated_at
+      })),
+      next_cursor:result.results.length>100
+        ? rows[99].record_id : null
+    });
+
+  } catch {
+    return reply({error:"Workspace unavailable"},503);
+  }
+}
+
+
+// NEXURA Central Database Stage 04
+async function nxStaffWriteAPI(request, env, url) {
+  const creating = request.method === "POST";
+
+  if (!["POST","PUT"].includes(request.method))
+    return reply({error:"Method not allowed"},405);
+
+  if (!env.DB || !env.SESSION_SECRET)
+    return reply({error:"Service unavailable"},503);
+
+  if (request.headers.get("Origin") !== url.origin)
+    return reply({error:"Invalid origin"},403);
+
+  const session = await readSession(request, env.SESSION_SECRET, env.DB);
+
+  if (!session?.id || !session?.sub)
+    return reply({error:"Unauthorized"},401);
+
+  const validId = v =>
+    typeof v === "string" &&
+    /^[a-zA-Z0-9_-]{1,100}$/.test(v) &&
+    !["constructor","prototype","__proto__"].includes(v);
+
+  const plain = v =>
+    v !== null && typeof v === "object" &&
+    !Array.isArray(v);
+
+  let input;
+
+  try {
+    if (Number(request.headers.get("Content-Length") || 0)
+        > 16384)
+      return reply({error:"Request too large"},413);
+
+    const raw = await request.text();
+
+    if (new TextEncoder().encode(raw).length > 16384)
+      return reply({error:"Request too large"},413);
+
+    input = JSON.parse(raw);
+  } catch {
+    return reply({error:"Invalid JSON"},400);
+  }
+
+  if (!plain(input) ||
+      !validId(input.workspace) ||
+      !plain(input.record))
+    return reply({error:"Invalid request"},400);
+
+  const workspace = input.workspace;
+  const record = input.record;
+
+  if (!validId(record.id))
+    return reply({error:"Invalid record ID"},400);
+
+  const fields = [
+    "id","name","code","designation","phone",
+    "nationalId","appointment","expiryDate",
+    "personalNote"
+  ];
+
+  for (const key of Object.keys(record)) {
+    if (!fields.includes(key) ||
+        typeof record[key] !== "string" ||
+        record[key].length > 5000)
+      return reply({error:"Invalid staff field"},400);
+  }
+
+  if (!record.name?.trim() ||
+      record.name.length > 250 ||
+      !/^\d{1,30}$/.test(record.code || "") ||
+      ![
+        "Sales Representative",
+        "Sales Manager",
+        "Senior Sales Manager",
+        "Area Manager"
+      ].includes(record.designation))
+    return reply({error:"Invalid staff details"},400);
+
+  if (record.phone &&
+      !/^\+[1-9]\d{7,14}$/.test(record.phone))
+    return reply({error:"Invalid phone number"},400);
+
+  for (const key of ["appointment","expiryDate"]) {
+    if (!record[key]) continue;
+    const date = new Date(record[key] + "T00:00:00Z");
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(record[key]) ||
+        !Number.isFinite(date.getTime()) ||
+        date.toISOString().slice(0,10) !== record[key])
+      return reply({error:"Invalid date"},400);
+  }
+
+  const revision = input.revision;
+
+  if (creating ? revision !== 0 :
+      (!Number.isSafeInteger(revision) ||
+       revision < 1 ||
+       revision >= Number.MAX_SAFE_INTEGER))
+    return reply({error:"Invalid revision"},400);
+
+  const permitted = `
+    EXISTS (
+      SELECT 1 FROM users u
+      JOIN nx_workspace_members m ON m.user_id=u.id
+      WHERE u.id=? AND u.google_sub=?
+      AND u.status='active'
+      AND u.role IN ('super_admin','admin')
+      AND m.workspace_id=?
+      AND m.role IN ('owner','admin')
+    )`;
+
+  const auth = [session.id,session.sub,workspace];
+
+  try {
+    const access = await env.DB.prepare(
+      `SELECT 1 AS allowed WHERE ${permitted}`
+    ).bind(...auth).first();
+
+    if (!access)
+      return reply({error:"Access denied"},403);
+
+    let result;
+
+    if (creating) {
+      const data = {
+        ...record,
+        name:record.name.trim(),
+        createdAt:new Date().toISOString()
+      };
+
+      result = await env.DB.prepare(`
+        INSERT INTO nx_workspace_records (
+          workspace_id,collection,record_id,
+          data_json,revision,updated_by
+        )
+        SELECT ?,'staff',?,?,1,?
+        WHERE ${permitted}
+        AND NOT EXISTS (
+          SELECT 1 FROM nx_workspace_records
+          WHERE workspace_id=?
+          AND collection='staff'
+          AND CAST(json_extract(data_json,'$.code')
+            AS TEXT)=?
+        )
+        ON CONFLICT(workspace_id,collection,record_id)
+        DO NOTHING
+      `).bind(
+        workspace,record.id,JSON.stringify(data),
+        session.id,...auth,workspace,record.code
+      ).run();
+
+    } else {
+      const patch = {
+        ...record,
+        name:record.name.trim()
+      };
+
+      result = await env.DB.prepare(`
+        UPDATE nx_workspace_records
+        SET data_json=json_patch(data_json,?),
+            revision=revision+1,
+            updated_by=?,
+            updated_at=CURRENT_TIMESTAMP
+        WHERE workspace_id=?
+        AND collection='staff'
+        AND record_id=?
+        AND revision=?
+        AND ${permitted}
+        AND NOT EXISTS (
+          SELECT 1 FROM nx_workspace_records r
+          WHERE r.workspace_id=?
+          AND r.collection='staff'
+          AND r.record_id<>?
+          AND CAST(json_extract(r.data_json,'$.code')
+            AS TEXT)=?
+        )
+      `).bind(
+        JSON.stringify(patch),session.id,
+        workspace,record.id,revision,...auth,
+        workspace,record.id,record.code
+      ).run();
+    }
+
+    if (result.meta?.changes !== 1)
+      return reply({
+        error:"Record conflict or access changed"
+      },409);
+
+    return reply({
+      ok:true,
+      id:record.id,
+      revision:creating ? 1 : revision+1
+    },creating ? 201 : 200);
+
+  } catch {
+    return reply({error:"Record saving unavailable"},503);
+  }
+}
+
+
+// NEXURA Central Database Stage 09
+async function nxTaskSyncAPI(request, env, url) {
+  const method = request.method;
+
+  if (!["GET","POST","PUT"].includes(method))
+    return reply({error:"Method not allowed"},405);
+
+  if (!env.DB || !env.SESSION_SECRET)
+    return reply({error:"Service unavailable"},503);
+
+  const session = await readSession(request, env.SESSION_SECRET, env.DB);
+
+  if (!session?.id || !session?.sub)
+    return reply({error:"Unauthorized"},401);
+
+  if (request.headers.get("X-Nexura-User")
+      !== String(session.id))
+    return reply({error:"Account mismatch"},403);
+
+
+  const validId = v =>
+    typeof v === "string" &&
+    /^[a-zA-Z0-9_-]{8,100}$/.test(v) &&
+    !["constructor","prototype","__proto__"].includes(v);
+
+  const plain = v =>
+    v !== null && typeof v === "object" &&
+    !Array.isArray(v);
+
+  function safeObject(v,depth=0) {
+    if (depth > 20) return false;
+    if (!v || typeof v !== "object") return true;
+
+    return Object.keys(v).every(k =>
+      !["__proto__","constructor","prototype"].includes(k)
+      && safeObject(v[k],depth+1)
+    );
+  }
+
+  try {
+    const user = await env.DB.prepare(`
+      SELECT id,role,status FROM users
+      WHERE id=? AND google_sub=?
+    `).bind(session.id,session.sub).first();
+
+    if (!user || user.status !== "active" ||
+        !["super_admin","admin","manager",
+          "staff","viewer"].includes(user.role))
+      return reply({error:"Access denied"},403);
+
+    if (method === "GET") {
+      const after = url.searchParams.get("after") || "";
+
+      if (after && !validId(after))
+        return reply({error:"Invalid cursor"},400);
+
+      const result = await env.DB.prepare(`
+        SELECT id,title,description,status,
+          due_date,created_at,updated_at,
+          task_data,revision
+        FROM tasks
+        WHERE owner_id=? AND id>?
+        ORDER BY id LIMIT 101
+      `).bind(user.id,after).all();
+
+      const rows = result.results.slice(0,100);
+
+      return reply({
+        ok:true,
+        tasks:rows,
+        next_cursor:result.results.length>100
+          ? rows[99].id : null
+      });
+    }
+
+    if (user.role === "viewer")
+      return reply({error:"Read-only access"},403);
+
+    if (request.headers.get("Origin") !== url.origin)
+      return reply({error:"Invalid origin"},403);
+
+    let input;
+
+    try {
+      if (Number(request.headers.get(
+          "Content-Length") || 0) > 16384)
+        return reply({error:"Request too large"},413);
+
+      const raw = await request.text();
+
+      if (new TextEncoder().encode(raw).length > 16384)
+        return reply({error:"Request too large"},413);
+
+      input = JSON.parse(raw);
+
+    } catch {
+      return reply({error:"Invalid JSON"},400);
+    }
+
+    if (!plain(input) || !validId(input.id) ||
+        !plain(input.task_data) ||
+        input.task_data.id !== input.id ||
+        !safeObject(input))
+      return reply({error:"Invalid task data"},400);
+
+    const task = input.task_data;
+
+    if (typeof task.title !== "string" ||
+        !task.title.trim() ||
+        task.title.length > 200)
+      return reply({error:"Invalid title"},400);
+
+    if (task.note != null &&
+        (typeof task.note !== "string" ||
+         task.note.length > 5000))
+      return reply({error:"Invalid note"},400);
+
+    if (!["Planned","In process","Completed",
+          "open","completed"].includes(task.status))
+      return reply({error:"Invalid status"},400);
+
+    if (task.subtasks != null &&
+        (!Array.isArray(task.subtasks) ||
+         !task.subtasks.every(x =>
+           plain(x) &&
+           typeof x.text === "string" &&
+           typeof x.done === "boolean"
+         )))
+      return reply({error:"Invalid subtasks"},400);
+
+    const due = task.due || null;
+
+    if (due !== null) {
+      const date = new Date(due + "T00:00:00Z");
+
+      if (typeof due !== "string" ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(due) ||
+          !Number.isFinite(date.getTime()) ||
+          date.toISOString().slice(0,10) !== due)
+        return reply({error:"Invalid due date"},400);
+    }
+
+    const revision = input.revision;
+
+    if (method === "POST" ? revision !== 0 :
+        (!Number.isSafeInteger(revision) ||
+         revision < 1 ||
+         revision >= Number.MAX_SAFE_INTEGER))
+      return reply({error:"Invalid revision"},400);
+
+    const rawTask = JSON.stringify(task);
+
+    if (new TextEncoder().encode(rawTask).length > 12000)
+      return reply({error:"Task data too large"},413);
+
+    const permission = `
+      EXISTS (
+        SELECT 1 FROM users
+        WHERE id=? AND google_sub=?
+        AND status='active'
+        AND role IN (
+          'super_admin','admin','manager','staff'
+        )
+      )`;
+
+    let result;
+
+    if (method === "POST") {
+      result = await env.DB.prepare(`
+        INSERT INTO tasks (
+          id,owner_id,title,description,status,
+          due_date,task_data
+        )
+        SELECT ?,?,?,?,?,?,?
+        WHERE ${permission}
+        ON CONFLICT(id) DO NOTHING
+      `).bind(
+        input.id,user.id,task.title.trim(),
+        task.note || "",task.status,due,rawTask,
+        user.id,session.sub
+      ).run();
+
+    } else {
+      result = await env.DB.prepare(`
+        UPDATE tasks SET
+          title=?,description=?,status=?,
+          due_date=?,task_data=?,
+          updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND owner_id=? AND revision=?
+        AND ${permission}
+      `).bind(
+        task.title.trim(),task.note || "",
+        task.status,due,rawTask,
+        input.id,user.id,revision,
+        user.id,session.sub
+      ).run();
+    }
+
+    if (result.meta?.changes !== 1)
+      return reply({
+        error:"Task conflict or access changed"
+      },409);
+
+    return reply({
+      ok:true,
+      id:input.id,
+      revision:method === "POST" ? 1 : revision+1
+    },method === "POST" ? 201 : 200);
+
+  } catch {
+    return reply({error:"Task sync unavailable"},503);
+  }
+}
+
+const nexuraWorker = {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+
+    if (path === "/api/workspace/staff") {
+      return nxStaffWriteAPI(request,env,url);
+    }
+
+    if (path === "/api/workspaces" ||
+        path === "/api/workspace/records") {
+      return nxWorkspaceAPI(request,env,url);
+    }
+
 
     // Existing health check
     if (path === "/api/health") {
@@ -427,10 +970,7 @@ export default {
       }
 
       try {
-        const session = await readSession(
-          request,
-          env.SESSION_SECRET
-        );
+        const session = await readSession(request, env.SESSION_SECRET, env.DB);
 
         if (!session) {
           return reply({
@@ -478,19 +1018,61 @@ export default {
         }, 405);
       }
 
-      return reply(
-        { ok: true },
-        200,
-        {
-          "Set-Cookie": makeCookie(
-            SESSION_COOKIE,
-            "",
-            0
-          )
+      if (request.headers.get("Origin") !== url.origin) {
+        return reply({ error: "Invalid origin" }, 403);
+      }
+
+      const clearSession = makeCookie(
+        SESSION_COOKIE,
+        "",
+        0
+      );
+
+      if (!env.DB || !env.SESSION_SECRET) {
+        return reply(
+          {error:"Session revocation unavailable"},
+          503,
+          {"Set-Cookie":clearSession}
+        );
+      }
+
+      try {
+        const session = await readSession(
+          request, env.SESSION_SECRET, env.DB
+        );
+
+        if (session?.jti) {
+          await env.DB.prepare(
+            `INSERT INTO nx_session_revocations
+             (token_id,user_id,expires_at)
+             VALUES (?,?,?)
+             ON CONFLICT(token_id) DO NOTHING`
+          ).bind(
+            session.jti,
+            session.id,
+            session.exp
+          ).run();
         }
+      } catch {
+        return reply(
+          {error:"Session revocation unavailable"},
+          503,
+          {"Set-Cookie":clearSession}
+        );
+      }
+
+      return reply(
+        {ok:true},
+        200,
+        {"Set-Cookie":clearSession}
       );
     }
 // NEXURA Tasks API - authenticated D1 storage.
+
+    if (path === "/api/tasks/v2") {
+      return nxTaskSyncAPI(request,env,url);
+    }
+
     if (path === "/api/tasks") {
       if (!["GET", "POST", "PUT"].includes(request.method))
          {
@@ -501,10 +1083,7 @@ export default {
         return reply({ error: "Service unavailable" }, 503);
       }
 
-      const session = await readSession(
-        request,
-        env.SESSION_SECRET
-      );
+      const session = await readSession(request, env.SESSION_SECRET, env.DB);
 
       if (!session?.id || !session?.sub) {
         return reply({ error: "Unauthorized" }, 401);
@@ -552,133 +1131,10 @@ export default {
         return reply({ error: "Invalid origin" }, 403);
       }
 
-      let data;
-
-      try {
-        if (
-          Number(request.headers.get("Content-Length") || 0) >
-          16384
-        ) {
-          return reply({ error: "Request too large" }, 413);
-        }
-
-        const raw = await request.text();
-
-        if (raw.length > 16384) {
-          return reply({ error: "Request too large" }, 413);
-        }
-
-        data = JSON.parse(raw);
-      } catch {
-        return reply({ error: "Invalid JSON" }, 400);
-      }
-
-      if (
-        !data ||
-        typeof data !== "object" ||
-        Array.isArray(data)
-      ) {
-        return reply({ error: "Invalid task" }, 400);
-      }
-
-      const title =
-        typeof data.title === "string" ? data.title.trim() : "";
-
-      if (!title || title.length > 200) {
-        return reply({ error: "Invalid title" }, 400);
-      }
-
-      const description =
-        typeof data.description === "string"
-          ? data.description.trim()
-          : "";
-
-      if (description.length > 5000) {
-        return reply({ error: "Description too long" }, 400);
-      }
-
-      const id =
-        typeof data.id === "string" &&
-        /^[a-zA-Z0-9_-]{8,100}$/.test(data.id)
-          ? data.id
-          : crypto.randomUUID();
-
-      const dueDate =
-        typeof data.due_date === "string" &&
-        /^\d{4}-\d{2}-\d{2}$/.test(data.due_date)
-          ? data.due_date
-          : null;
-
-        const status = [
-        "Planned",
-        "In process",
-        "Completed",
-        "open",
-        "completed"
-      ].includes(data.status)
-        ? data.status
-        : "Planned";
-        // Preserve the complete NEXURA task record.
-      const taskData = data.task_data;
-
-      if (
-        !taskData ||
-        typeof taskData !== "object" ||
-         Array.isArray(taskData) ||
-        taskData.id !== id
-        ) {
-           return reply({ error: "Invalid task data" }, 400);
-          }
-
-      const taskJson = JSON.stringify(taskData);
-
-        if (taskJson.length > 12000) {
-        return reply({ error: "Task data too large" }, 413);
-          }
-      if (request.method === "PUT") {
-        const result = await env.DB.prepare(
-          `UPDATE tasks
-          SET title = ?,
-              description = ?,
-              status = ?,
-              due_date = ?,
-              task_data = ?,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE id = ? AND owner_id = ?`
-        ).bind(
-          title,
-          description,
-          status,
-          dueDate,
-          taskJson,
-          id,
-          user.id
-        ).run();
-
-        if (result.meta.changes === 0) {
-          return reply({ error: "Task not found" }, 404);
-        }
-
-        return reply({ ok: true, id: id });
-      }
-      await env.DB.prepare(
-        `INSERT INTO tasks
-        (id, owner_id, title, description, status, due_date, task_data)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO NOTHING`
-        ).bind(
-          id,
-          user.id,
-          title,
-          description,
-          status,
-          dueDate,
-          taskJson
-        ).run();
-        return reply({
-        ok: true,
-        id: id
-      });
+      // NEXURA Stage 14: legacy writes disabled
+      return reply({
+        error: "Revision-aware task API required"
+      }, 409);
     }
     // Reject unknown API routes.
     if (path.startsWith("/api/")) {
@@ -689,7 +1145,7 @@ export default {
 
     // Serve the existing NEXURA website.
     // Protect the NEXURA website with a verified session.
-const session = await readSession(request, env.SESSION_SECRET);
+const session = await readSession(request, env.SESSION_SECRET, env.DB);
 
 if (!session || !session.id || !session.sub) {
   // Allow only the login page and its required assets.
@@ -808,7 +1264,95 @@ if (
   return new Response("Access denied", { status: 403 });
 }
 
-// Serve the existing NEXURA website.
-return env.ASSETS.fetch(request);
+
+// NEXURA Frontend Stage 12
+if (request.method === "GET" &&
+    (path === "/" || path === "/index.html")) {
+
+  const accountId = verifiedUser.id;
+
+  if (typeof accountId !== "string" ||
+      !accountId || accountId.length > 256) {
+    return reply({error:"Invalid account"},503);
+  }
+
+  const headers = new Headers(request.headers);
+
+  for (const key of [
+    "If-None-Match","If-Modified-Since",
+    "If-Match","If-Unmodified-Since",
+    "If-Range","Range"
+  ]) {
+    headers.delete(key);
+  }
+
+  const asset = await env.ASSETS.fetch(
+    new Request(request,{headers})
+  );
+
+  if (asset.status !== 200) return asset;
+
+  if (!(asset.headers.get("Content-Type") || "")
+      .includes("text/html"))
+    return reply({error:"Workspace unavailable"},503);
+
+  const page = await asset.text();
+
+  const marker = "<!-- NEXURA_ACCOUNT_CONTEXT -->";
+
+  if (page.split(marker).length !== 2)
+    return reply({error:"Account context missing"},503);
+
+  const meta = '<meta name="nx-account-id" content="' +
+    encodeURIComponent(accountId) + '">';
+
+  const output = new Headers(asset.headers);
+
+  for (const key of [
+    "Content-Length","Content-Encoding",
+    "ETag","Last-Modified","Accept-Ranges"
+  ]) {
+    output.delete(key);
+  }
+
+  output.set("Cache-Control","no-store");
+
+  return new Response(page.replace(marker,meta),{
+    status:200,
+    headers:output
+  });
 }
+
+return env.ASSETS.fetch(request);
+
+}
+};
+
+// NEXURA Security Patch 01
+export default {
+  async fetch(request, env, ctx) {
+    const response = await nexuraWorker.fetch(request, env, ctx);
+    const headers = new Headers(response.headers);
+
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set("X-Frame-Options", "DENY");
+    headers.set("Referrer-Policy", "no-referrer");
+    if (!headers.has("Content-Security-Policy")) {
+      headers.set(
+        "Content-Security-Policy",
+        "frame-ancestors 'none'"
+      );
+    }
+
+    if ((headers.get("Content-Type") || "")
+        .includes("text/html")) {
+      headers.set("Cache-Control", "no-store");
+    }
+
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
+  }
 };
