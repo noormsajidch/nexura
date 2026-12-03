@@ -144,6 +144,7 @@ body.nx-session-locked #modal {
   <div class="nx-account">
     <span id="nx-auth-email" aria-live="polite">Loading account...</span>
 <span id="nx-sync-review" role="status">Task sync: paused</span>
+    <button class="secondary" id="nx-admin" type="button" hidden>Admin</button>
     <button id="nx-logout" type="button">Logout</button>
   </div>
 </header>
@@ -154,8 +155,8 @@ body.nx-session-locked #modal {
   <div class="panel row">
     <span class="muted"></span>
     <div class="row start" style="display:none!important" aria-hidden="true">
-      <button class="secondary small" id="backup">Export Test Backup</button>
-      <button class="secondary small" id="import">Import v2 Test Backup</button>
+      <button class="secondary small" id="backup">Export Backup</button>
+      <button class="secondary small" id="import">Import Backup</button>
       <input id="backupFile" type="file" accept=".json" hidden>
     </div>
   </div>
@@ -166,19 +167,20 @@ body.nx-session-locked #modal {
 </div>
 
 <script src="account-storage.js?v=nx-16b"></script>
-<script src="app.js?v=nx-16b"></script>
+<script src="app.js?v=nx-16c"></script>
 <script src="task-sync.js?v=nx-16b"></script>
 <script src="policy-records-stage2.js?v=nx-account-13"></script>
-<script src="promotion-review.js?v=1"></script>
-<script src="promotion-integration.js?v=2"></script>
+<script src="promotion-review.js?v=3"></script>
+<script src="promotion-integration.js?v=3"></script>
 <script src="tile1-diary-premiums.js?v=nx-account-13"></script>
-<script src="reports-upgrade.js?v=nx-account-13"></script>
+<script src="reports-upgrade.js?v=nx-16c"></script>
 <script src="staff-enhancements.js?v=task-search-20261108"></script>
 
 
 <!-- NEXURA_STAGE16_REVIEW -->
 <script src="task-sync-v2.js?v=16"></script>
-<script src="task-sync-review.js?v=nx-16b"></script>
+<script src="task-upload-engine.js?v=nx-16c"></script>
+<script src="task-sync-review.js?v=nx-16c"></script>
 <script>
 // NEXURA Security Patch 05
 (function () {
@@ -206,6 +208,7 @@ body.nx-session-locked #modal {
 
   function lock(message) {
     document.body.classList.add("nx-session-locked");
+    document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
     window.NexuraTaskReview?.clear();
   }
@@ -276,6 +279,7 @@ body.nx-session-locked #modal {
       }
 
       email.textContent = data.user.email;
+      document.getElementById("nx-admin").hidden = !["super_admin","admin"].includes(data.user.role);
 
       if (!document.hidden &&
           navigator.onLine && pageActive) {
