@@ -37,8 +37,8 @@
  function panels(){
   for(const [id,name] of [['nx-review','Promotion Review'],['nx-verification','Criteria Verification + Diary']]){
    const panel=document.getElementById(id);if(!panel)continue;
-   if(panel.parentNode===layout)app.after(panel);
-   if(tile!==5||tab!==name)panel.hidden=true;
+   if(panel.parentNode===layout && !panel.dataset.nxUiPlaced){panel.dataset.nxUiPlaced='true';app.after(panel);}
+   if((tile!==5||tab!==name)&&!panel.hidden)panel.hidden=true;
   }
  }
  let lastTile=tile,lastTab=tab;
