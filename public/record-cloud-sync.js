@@ -7,6 +7,7 @@
  const valid=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(id)&&!['constructor','prototype','__proto__'].includes(id);
  const key=nxAccount.key('records')+':cloud-bases-v1';
  let busy=false,generation=0,requested=false;
+ const recoveryKey=key+':approved';
  const active=()=>navigator.onLine&&!document.hidden&&!document.body.classList.contains('nx-session-locked')&&window.NexuraScopedReady===true;
  async function call(collection,method='GET',body,cursor=''){
   const url='/api/cloud/records?collection='+encodeURIComponent(collection)+(cursor?'&after='+encodeURIComponent(cursor):'');
@@ -35,6 +36,8 @@
  }
  async function refresh(recover=false){
   if(!active())return;
+  if(recover)localStorage.setItem(recoveryKey,'yes');
+  recover=localStorage.getItem(recoveryKey)==='yes';
   if(busy){requested=requested||recover;return;}
   busy=true;const ticket=generation;
   const alive=()=>ticket===generation&&active();
@@ -53,7 +56,7 @@
       if(!valid(id)){held++;continue;}
       const local=db[collection].find(x=>x.id===id),row=remote.get(id),prior=Object.hasOwn(base,id)?base[id]:null;
       const action=decide(local,row,prior,recover);
-      if(action==='matching'){base[id]=clone(row);synced++;}
+      if(action==='matching'){if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId)){held++;continue;}base[id]=clone(row);synced++;}
       else if(action==='download'){
        if(!local)db[collection].push(clone(row.record));else db[collection][db[collection].indexOf(local)]=clone(row.record);
        nxAccount.write('records',db);base[id]=clone(row);changed=true;synced++;
@@ -77,5 +80,5 @@
  }
  function clear(){generation++;const label=document.getElementById('nx-record-sync');if(label)label.textContent='Record sync paused';}
  window.NexuraRecordSync=Object.freeze({refresh,clear,decide});
- document.getElementById('nx-sync-records')?.addEventListener('click',()=>{if(confirm('Upload device-only records from this account? Existing conflicting records will remain unchanged.'))refresh(true);});
+ document.getElementById('nx-sync-records')?.addEventListener('click',()=>{if(confirm('Enable uploads of device-only records and future new records from this account? Existing conflicting records will remain unchanged.'))refresh(true);});
 })();
