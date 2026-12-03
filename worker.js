@@ -678,6 +678,39 @@ async function nxTaskSyncAPI(request, env, url) {
   }
 }
 
+
+/* Account-scoped record synchronization. Existing workspace tables remain untouched. */
+async function nxRecordCloud(request,env,url){
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
+ const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
+ if(!user||user.status!=="active"||!["super_admin","admin","manager","staff","viewer"].includes(user.role))return reply({error:"Access denied"},403);
+ if(request.headers.get("X-Nexura-User")!==String(user.id))return reply({error:"Account mismatch"},403);
+ const collection=url.searchParams.get("collection");
+ const allowed=["staff","customers","policies","criteria","targets","cashbooks","transactions","files","movements","renewals","events","attachments","performanceEntries"];
+ const valid=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(v)&&!["constructor","prototype","__proto__"].includes(v);
+ if(!allowed.includes(collection))return reply({error:"Invalid collection"},400);
+ if(request.method==="GET"){
+  const after=url.searchParams.get("after")||"";
+  if(after&&!valid(after))return reply({error:"Invalid cursor"},400);
+  const result=await env.DB.prepare("SELECT record_id AS id,data_json,revision FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id>? ORDER BY record_id LIMIT 101").bind(user.id,collection,after).all();
+  const rows=result.results.slice(0,100);
+  return reply({ok:true,records:rows,next_cursor:result.results.length>100?rows[99].id:null});
+ }
+ if(request.method!=="POST")return reply({error:"Method not allowed"},405);
+ if(user.role==="viewer"||request.headers.get("Origin")!==url.origin)return reply({error:"Access denied"},403);
+ if(Number(request.headers.get("Content-Length")||0)>65536)return reply({error:"Record too large"},413);
+ const raw=await request.text();if(encoder.encode(raw).length>65536)return reply({error:"Record too large"},413);
+ let input;try{input=JSON.parse(raw);}catch{return reply({error:"Invalid JSON"},400);}
+ const {record,revision}=input||{};
+ const safe=(v,d=0)=>d<=20&&(!v||typeof v!=="object"||Object.keys(v).every(k=>!["__proto__","constructor","prototype"].includes(k)&&safe(v[k],d+1)));
+ if(!record||Array.isArray(record)||!valid(record.id)||!safe(record)||!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)return reply({error:"Invalid record"},400);
+ const data=JSON.stringify(record);
+ const result=revision===0?await env.DB.prepare("INSERT INTO nx_account_records(owner_id,collection,record_id,data_json,revision) VALUES(?,?,?,?,1) ON CONFLICT DO NOTHING").bind(user.id,collection,record.id,data).run():await env.DB.prepare("UPDATE nx_account_records SET data_json=?,revision=revision+1 WHERE owner_id=? AND collection=? AND record_id=? AND revision=?").bind(data,user.id,collection,record.id,revision).run();
+ if(result.meta?.changes!==1)return reply({error:"Record conflict"},409);
+ return reply({ok:true,id:record.id,revision:revision+1});
+}
+
 const nexuraWorker = {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -694,6 +727,9 @@ const nexuraWorker = {
     }
 
 
+    if(path==="/api/cloud/records"){
+      try{return await nxRecordCloud(request,env,url);}catch{return reply({error:"Cloud records unavailable"},503);}
+    }
     // Existing health check
     if (path === "/api/health") {
       return reply({
