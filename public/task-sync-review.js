@@ -131,21 +131,52 @@
       if(ticket!==generation || !active())
         return;
 
-      const result=compare(db.tasks,rows);
-      window.NexuraTasksSync.observe(db.tasks,rows);
-
-      label.textContent=
-        "Task review (read only): "+
-        result.matching+" matching | "+
-        result.conflicts+" conflicts | "+
-        result.localOnly+" device only | "+
-        result.serverOnly+" cloud only | "+
-        result.invalid+" invalid cloud records";
+      const queue=nxAccount.read('taskQueue',{});
+      const bases=nxAccount.read('taskRevisions',{});
+      let changed=false;
+      for(const row of rows){
+        let task;
+        try{task=JSON.parse(row.task_data);}catch{continue;}
+        if(!task || task.id!==row.id || !Number.isSafeInteger(row.revision) || row.revision<1) continue;
+        const local=db.tasks.find(t=>t.id===row.id);
+        if(queue[row.id]) continue;
+        if(!local){
+          if(task.status==='Completed' && task.completedAt && Date.parse(task.completedAt)<=Date.now()-30*86400000) continue;
+          db.tasks.push(task); changed=true;
+        }else if(bases[row.id] && JSON.stringify(canonical(local))===JSON.stringify(canonical(bases[row.id].task)) && JSON.stringify(canonical(local))!==JSON.stringify(canonical(task))){
+          db.tasks[db.tasks.indexOf(local)]=task; changed=true;
+        }
+      }
+      if(changed){
+        nxAccount.write('records',db);
+        for(const t of db.tasks) nxTaskBefore.set(t.id,JSON.stringify(t));
+        if(tile===0 && document.getElementById('modal')?.classList.contains('hidden') && !document.activeElement?.matches('input,select,textarea')) render();
+      }
+      for(const entry of Object.values(queue)){
+        if(ticket!==generation || !active()) return;
+        const local=db.tasks.find(t=>t.id===entry.id);
+        const outcome=await window.NexuraTaskUpload.uploadOne({entry,local,rows,transport,active:()=>ticket===generation&&active()});
+        if(ticket!==generation || !active()) return;
+        if(['sent','already-saved'].includes(outcome.state)){
+          const latest=nxAccount.read('taskQueue',{});
+          const revision=nxAccount.read('taskRevisions',{});
+          revision[entry.id]={revision:outcome.revision,task:entry.task_data};
+          nxAccount.write('taskRevisions',revision);
+          if(JSON.stringify(latest[entry.id])===JSON.stringify(entry)) delete latest[entry.id];
+          else if(latest[entry.id]?.baseRevision===entry.baseRevision && !latest[entry.id].conflict) latest[entry.id].baseRevision=outcome.revision;
+          nxAccount.write('taskQueue',latest);
+        }
+      }
+      const fresh=await transport.readAll();
+      if(ticket!==generation || !active()) return;
+      const result=compare(db.tasks,fresh);
+      window.NexuraTasksSync.observe(db.tasks,fresh);
+      label.textContent="Task sync: "+result.matching+" synced | "+result.localOnly+" device only | "+result.serverOnly+" cloud only | "+result.conflicts+" conflicts | "+result.invalid+" invalid";
 
     }catch{
       if(ticket===generation && active())
         label.textContent=
-          "Task review unavailable. Local records unchanged.";
+          "Task sync unavailable. Records retained.";
     }finally{
       busy=false;
     }
