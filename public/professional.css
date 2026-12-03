@@ -122,3 +122,6 @@ body.nx-workspace-mode.nx-sidebar-open #app,body.nx-workspace-mode.nx-sidebar-op
  .tabs button{flex:1 1 110px!important}
 }
 body.nx-session-locked #nx-menu-toggle{display:none!important}
+
+#nav .nx-sidebar-close{display:none}
+body.nx-workspace-mode #nav .nx-sidebar-close{display:block;background:#edf3fa!important;color:#173b67!important;text-align:right;font-size:12px!important;min-height:38px!important}
