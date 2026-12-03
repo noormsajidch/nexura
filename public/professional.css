@@ -74,3 +74,51 @@ nav{grid-template-columns:repeat(3,minmax(0,1fr))!important}
 @media(max-width:600px){.nx-profile-header{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .nx-year-rule{border:1px solid #dbe5f1;border-radius:12px;padding:12px;margin:10px 0;background:#f8fbff}.nx-year-rule input{width:100%}.nx-history{margin:16px 0}.nx-history summary{font-size:17px;color:#204d80}.nx-switch-row{display:flex;align-items:center;gap:12px}.nx-switch-row input{width:20px;height:20px}
+
+/* Responsive workspace shell — stage 18 UI */
+:root{--nx-sidebar-width:236px;--nx-primary:#2458a5}
+header{gap:16px!important;align-items:center!important}
+.nx-brand{flex:0 1 auto;min-width:0}
+.nx-account{flex:1 1 400px;justify-content:flex-end;gap:8px!important}
+#nx-sync-review,#nx-record-sync{font-size:12px;line-height:1.45;color:#d9e6f5;overflow-wrap:anywhere}
+#nx-menu-toggle{background:#ffffff12;color:#fff;border:1px solid #ffffff45;border-radius:10px;padding:10px 12px;min-height:42px;font-weight:700;white-space:nowrap}
+#nx-menu-toggle:focus-visible,nav button:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #74b4ff;outline-offset:2px}
+#nx-backup-controls{display:none!important}
+.nx-sidebar-shade{display:none}
+#app{min-width:0;max-width:100%}
+#app>.row:first-child{align-items:center;padding:6px 0 10px}
+#app>.row:first-child h2{margin:0!important}
+.nx-search-field{flex:1 1 230px;min-width:0}
+.nx-search-field input{max-width:100%!important;width:100%}
+.nx-report-menu{margin:0!important;padding:0!important;background:transparent!important;border:0!important;min-width:0}
+.nx-report-menu[open]{flex:1 0 100%;max-width:100%}
+.nx-report-actions{position:static!important;inset:auto!important;margin:10px 0 0!important;max-width:100%!important;box-shadow:0 3px 12px #173b6712!important;overscroll-behavior:contain}
+.nx-report-actions>details{margin:5px 0!important}
+.nx-report-toolbar{align-items:flex-end!important}
+body.nx-workspace-mode .layout{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px;max-width:1600px!important}
+body.nx-workspace-mode.nx-sidebar-open .layout{grid-template-columns:var(--nx-sidebar-width) minmax(0,1fr)}
+body.nx-workspace-mode #nav{display:none;grid-column:1;grid-row:1 / span 3;grid-template-columns:1fr!important;gap:6px!important;position:sticky;top:12px;margin:0!important;padding:12px;background:#fff;border:1px solid #dfe7f0;border-radius:14px;box-shadow:var(--nx-shadow)}
+body.nx-workspace-mode.nx-sidebar-open #nav{display:grid}
+body.nx-workspace-mode #nav button{min-height:48px!important;padding:12px 14px!important;border-radius:9px!important;box-shadow:none!important;font-size:13px!important}
+body.nx-workspace-mode #nav button:hover{transform:none}
+body.nx-workspace-mode #app,body.nx-workspace-mode #nx-review,body.nx-workspace-mode #nx-verification{grid-column:1;min-width:0}
+body.nx-workspace-mode.nx-sidebar-open #app,body.nx-workspace-mode.nx-sidebar-open #nx-review,body.nx-workspace-mode.nx-sidebar-open #nx-verification{grid-column:2}
+@media(max-width:800px){
+ header{padding:12px!important;flex-wrap:wrap!important;justify-content:flex-start!important}
+ .nx-brand{width:100%;gap:10px}
+ .nx-logo{width:180px!important;max-width:55vw}
+ .nx-account{flex:1 1 100%;justify-content:flex-start!important}
+ #nx-auth-email{width:100%;font-size:12px}
+ #nx-sync-review,#nx-record-sync{flex:1 1 100%;font-size:11px}
+ body.nx-workspace-mode.nx-sidebar-open .layout{grid-template-columns:minmax(0,1fr)}
+ body.nx-workspace-mode.nx-sidebar-open #app,body.nx-workspace-mode.nx-sidebar-open #nx-review,body.nx-workspace-mode.nx-sidebar-open #nx-verification{grid-column:1}
+ body.nx-workspace-mode #nav{position:fixed;top:0;left:0;bottom:0;width:min(290px,84vw);z-index:9;overflow:auto;align-content:start;border-radius:0 14px 14px 0;padding:20px 12px}
+ body.nx-workspace-mode.nx-sidebar-open .nx-sidebar-shade{display:block;position:fixed;inset:0;background:#10294780;border:0;z-index:8}
+ body.nx-workspace-mode .panel{padding:14px!important}
+ .nx-report-search-field{flex-basis:100%}
+ .nx-report-toolbar>select{flex:1 1 150px}
+ .nx-report-actions{width:100%!important}
+ .tabs{display:flex!important;overflow-x:auto;flex-wrap:wrap!important}
+ .tabs button{flex:1 1 110px!important}
+}
+body.nx-session-locked #nx-menu-toggle{display:none!important}
