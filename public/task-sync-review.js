@@ -136,7 +136,7 @@
         const remoteIds=new Set(rows.map(r=>r.id));
         const known=nxAccount.read('taskRevisions',{});
         for(const task of db.tasks){
-          if(remoteIds.has(task.id)||known[task.id]||task.attachmentId) continue;
+          if(remoteIds.has(task.id)||known[task.id]) continue;
           if(!/^[A-Za-z0-9_-]{8,100}$/.test(task.id)) continue;
           if(queue[task.id]?.conflict) continue;
           if(!queue[task.id] || queue[task.id].baseRevision===null)
