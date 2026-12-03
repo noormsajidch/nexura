@@ -104,7 +104,7 @@
       window.NexuraScopedReady===true;
   }
 
-  async function refresh(){
+  async function refresh(importDeviceOnly=false){
     if(busy || !active()) return;
 
     const label=document.getElementById(
@@ -132,6 +132,18 @@
         return;
 
       const queue=nxAccount.read('taskQueue',{});
+      if(importDeviceOnly){
+        const remoteIds=new Set(rows.map(r=>r.id));
+        const known=nxAccount.read('taskRevisions',{});
+        for(const task of db.tasks){
+          if(remoteIds.has(task.id)||known[task.id]||task.attachmentId) continue;
+          if(!/^[A-Za-z0-9_-]{8,100}$/.test(task.id)) continue;
+          if(queue[task.id]?.conflict) continue;
+          if(!queue[task.id] || queue[task.id].baseRevision===null)
+            queue[task.id]={id:task.id,task_data:task,baseRevision:0};
+        }
+        nxAccount.write('taskQueue',queue);
+      }
       const bases=nxAccount.read('taskRevisions',{});
       let changed=false;
       for(const row of rows){
@@ -184,5 +196,8 @@
 
   window.NexuraTaskReview=
     Object.freeze({compare,refresh,clear});
+  document.getElementById('nx-sync-device')?.addEventListener('click',()=>{
+    if(confirm('Upload device-only tasks to your cloud account? Existing cloud records will not be overwritten.')) refresh(true);
+  });
 
 })();
