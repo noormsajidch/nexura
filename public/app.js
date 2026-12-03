@@ -78,7 +78,7 @@ function save(createdTaskId=null) {
         ? null : JSON.parse(previous),
 
       creating:previous===undefined &&
-        task.id===createdTaskId
+        (task.id===createdTaskId || createdTaskId===null)
 
     })) nxTaskBefore.set(task.id,current);
 
@@ -88,6 +88,7 @@ function save(createdTaskId=null) {
   for(const id of nxTaskBefore.keys())
     if(!seen.has(id)) nxTaskBefore.delete(id);
 
+  window.NexuraTaskReview?.refresh();
   if(failures)
     alert('Task saved locally. Sync queue needs review. Export a backup.');
 
@@ -332,8 +333,8 @@ function bindExports(name,head,rows){$$(`[data-export="${name}"]`).forEach(b=>b.
 function tabs(names){return `<div class="tabs">${names.map(n=>`<button class="${tab===n?'active':''}" data-tab="${esc(n)}">${esc(n)}</button>`).join('')}</div>`}
 function bindTabs(){ $$('[data-tab]').forEach(b=>b.onclick=()=>{tab=(tile===1&&tab===b.dataset.tab)?'':b.dataset.tab;subtab='';render()}) }
 function main(title,actions='',content=''){return `<div class="row"><h2>${esc(title)}</h2><div class="row start">${actions}</div></div>${content}`}
-function render(){ $('#nav').innerHTML=tiles.map((t,i)=>`<button class="${tile===i?'active':''}" data-tile="${i}">${esc(t)}</button>`).join('');$$('[data-tile]').forEach(b=>b.onclick=()=>{tile=Number(b.dataset.tile);tab=['To-Do\'s','','Expected Client/ Customer','Cashbooks','Policy Holder Files',''][tile];subtab='';render()});const app=$('#app');app.innerHTML=[diary,staff,customers,finance,files,adminTile][tile]();bindTabs();bindGlobal()}
-function adminTile(){return main('Admin', '', `<div class="panel"><h3>Workspace Backup</h3><p>Export or restore local test records. Import replaces current records.</p><button class="secondary" onclick="document.querySelector('#backup').click()">Export Test Backup</button> <button class="secondary" onclick="document.querySelector('#import').click()">Import v2 Test Backup</button></div><div class="panel"><h3>Promotion Tools</h3><button class="secondary" onclick="document.querySelector('#nx-review-toggle')?.click()">Promotion Review Dashboard</button> <button class="secondary" onclick="document.querySelector('#nx-verification-toggle')?.click()">Criteria Verification + Diary</button></div><div class="panel"><h3>Login Settings</h3><p>Creator setup and local login demonstration. Online authentication and permission enforcement require a server.</p><button class="secondary" onclick="window.nxLogout?.()">Log out</button></div><div class="panel"><h3>Web Login Staff Management</h3><p>Under construction — no staff access controls are enabled yet.</p></div>`)}
+function render(){ $('#nav').innerHTML=tiles.slice(0,5).map((t,i)=>`<button class="${tile===i?'active':''}" data-tile="${i}">${esc(t)}</button>`).join('');$$('[data-tile]').forEach(b=>b.onclick=()=>{tile=Number(b.dataset.tile);tab=['To-Do\'s','','Expected Client/ Customer','Cashbooks','Policy Holder Files',''][tile];subtab='';render()});const app=$('#app');app.innerHTML=[diary,staff,customers,finance,files,adminTile][tile]();bindTabs();bindGlobal()}
+function adminTile(){return main('Admin', '', `<div class="panel"><h3>Workspace Backup</h3><p>Export or restore local workspace records. Import replaces current records.</p><button class="secondary" onclick="document.querySelector('#backup').click()">Export Backup</button> <button class="secondary" onclick="document.querySelector('#import').click()">Import Backup</button></div><div class="panel"><h3>Promotion Tools</h3><button class="secondary" onclick="document.querySelector('#nx-review-toggle')?.click()">Promotion Review Dashboard</button> <button class="secondary" onclick="document.querySelector('#nx-verification-toggle')?.click()">Criteria Verification + Diary</button></div><div class="panel"><h3>Web Login Staff Management</h3><p>Under construction — no staff access controls are enabled yet.</p></div>`)}
 function bindGlobal(){ $$('[data-open-task]').forEach(b=>b.onclick=()=>b.dataset.openTask?taskView(b.dataset.openTask):taskForm());$$('[data-open-staff]').forEach(b=>b.onclick=()=>staffForm(b.dataset.openStaff||''));$$('[data-open-customer]').forEach(b=>b.onclick=()=>customerForm(b.dataset.openCustomer||''));$$('[data-open-policy]').forEach(b=>b.onclick=()=>policyForm(b.dataset.openPolicy||''));$$('[data-open-file]').forEach(b=>b.onclick=()=>fileForm());$$('[data-staff-profile]').forEach(b=>b.onclick=()=>staffProfile(b.dataset.staffProfile));$$('[data-client-profile]').forEach(b=>b.onclick=()=>clientProfile(b.dataset.clientProfile))}
 // Tile 1: diary, tasks and to-dos
 function diary(){const tabsList=["To-Do's","Diary / Tasks","Premium Reminders"];const active=db.tasks.filter(t=>!t.policy&&(tab!==tabsList[0]||(t.status!=='Completed'&&t.due<=now())));const filtered=active.sort((a,b)=>(a.status==='Completed')-(b.status==='Completed')||String(a.due||'9999').localeCompare(String(b.due||'9999')));return main('To-Do\'s/Dairy/Task',`<button class="primary" data-open-task="">+ Add Diary / Task</button>`,tabs(tabsList)+`<div class="panel"><div class="row"><span class="muted">To-Do's: overdue and today’s due or reminder tasks · future planned tasks are in Diary / Tasks</span><span id="taskOpenCount">0 open</span></div><div class="row start"><label style="min-width:240px;flex:1">Live Search <input id="taskSearch" type="search" placeholder="Search title, notes, subtasks, staff, dates, status..."></label><label>Filter <select id="taskFilter"><option>All</option><option>Today</option><option>Upcoming Week</option><option>Custom Dates</option></select></label><label id="taskFromWrap" hidden>From <input type="date" id="taskFrom"></label><label id="taskToWrap" hidden>To <input type="date" id="taskTo"></label></div><div class="row start" style="margin:12px 0;gap:8px"><button type="button" class="secondary small" id="taskCsv">Download CSV</button><button type="button" class="secondary small" id="taskPdf">PDF / Print</button><span class="muted" id="taskCount"></span></div><div id="taskTable">${taskTable(filtered)}</div></div>`)}
@@ -637,4 +638,5 @@ $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=asyn
 };
 render();
 
+document.getElementById('nx-admin').onclick=()=>{tile=5;tab='';subtab='';render();};
 window.NexuraScopedReady = true;
