@@ -144,6 +144,8 @@ body.nx-session-locked #modal {
   <div class="nx-account">
     <span id="nx-auth-email" aria-live="polite">Loading account...</span>
 <span id="nx-sync-review" role="status">Task sync: paused</span>
+<span id="nx-record-sync" role="status">Record sync paused</span>
+<button class="secondary small" id="nx-sync-records" type="button">Sync device records</button>
 <button class="secondary small" id="nx-sync-device" type="button">Sync device tasks</button>
     <button class="secondary" id="nx-admin" type="button" hidden>Admin</button>
     <button id="nx-logout" type="button">Logout</button>
@@ -168,7 +170,7 @@ body.nx-session-locked #modal {
 </div>
 
 <script src="account-storage.js?v=nx-16b"></script>
-<script src="app.js?v=nx-16c"></script>
+<script src="app.js?v=nx-17"></script>
 <script src="task-sync.js?v=nx-16b"></script>
 <script src="policy-records-stage2.js?v=nx-account-13"></script>
 <script src="promotion-review.js?v=3"></script>
@@ -180,8 +182,10 @@ body.nx-session-locked #modal {
 
 <!-- NEXURA_STAGE16_REVIEW -->
 <script src="task-sync-v2.js?v=16"></script>
-<script src="task-upload-engine.js?v=nx-16c"></script>
-<script src="task-sync-review.js?v=nx-16d"></script>
+<script src="task-upload-engine.js?v=nx-17"></script>
+<script src="cloud-files.js?v=17"></script>
+<script src="record-cloud-sync.js?v=17"></script>
+<script src="task-sync-review.js?v=nx-17"></script>
 <script>
 // NEXURA Security Patch 05
 (function () {
@@ -212,6 +216,7 @@ body.nx-session-locked #modal {
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
     window.NexuraTaskReview?.clear();
+    window.NexuraRecordSync?.clear();
   }
 
   if (accountChanged)
@@ -288,6 +293,7 @@ body.nx-session-locked #modal {
           "nx-session-locked"
         );
         window.NexuraTaskReview?.refresh();
+        window.NexuraRecordSync?.refresh();
       }
 
     } catch (error) {
