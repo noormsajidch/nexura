@@ -78,7 +78,7 @@ function save(createdTaskId=null) {
         ? null : JSON.parse(previous),
 
       creating:previous===undefined &&
-        (task.id===createdTaskId || createdTaskId===null)
+        task.id===createdTaskId
 
     })) nxTaskBefore.set(task.id,current);
 
