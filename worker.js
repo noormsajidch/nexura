@@ -678,6 +678,93 @@ async function nxTaskSyncAPI(request, env, url) {
   }
 }
 
+
+/* Account-scoped record synchronization. Existing workspace tables remain untouched. */
+async function nxRecordCloud(request,env,url){
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
+ const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
+ if(!user||user.status!=="active"||!["super_admin","admin","manager","staff","viewer"].includes(user.role))return reply({error:"Access denied"},403);
+ if(request.headers.get("X-Nexura-User")!==String(user.id))return reply({error:"Account mismatch"},403);
+ const collection=url.searchParams.get("collection");
+ const allowed=["staff","customers","policies","criteria","targets","cashbooks","transactions","files","movements","renewals","events","attachments","performanceEntries"];
+ const valid=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(v)&&!["constructor","prototype","__proto__"].includes(v);
+ if(!allowed.includes(collection))return reply({error:"Invalid collection"},400);
+ if(request.method==="GET"){
+  const after=url.searchParams.get("after")||"";
+  if(after&&!valid(after))return reply({error:"Invalid cursor"},400);
+  const result=await env.DB.prepare("SELECT record_id AS id,data_json,revision FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id>? ORDER BY record_id LIMIT 101").bind(user.id,collection,after).all();
+  const rows=result.results.slice(0,100);
+  return reply({ok:true,records:rows,next_cursor:result.results.length>100?rows[99].id:null});
+ }
+ if(request.method!=="POST")return reply({error:"Method not allowed"},405);
+ if(user.role==="viewer"||request.headers.get("Origin")!==url.origin)return reply({error:"Access denied"},403);
+ if(Number(request.headers.get("Content-Length")||0)>65536)return reply({error:"Record too large"},413);
+ const raw=await request.text();if(encoder.encode(raw).length>65536)return reply({error:"Record too large"},413);
+ let input;try{input=JSON.parse(raw);}catch{return reply({error:"Invalid JSON"},400);}
+ const {record,revision}=input||{};
+ const safe=(v,d=0)=>d<=20&&(!v||typeof v!=="object"||Object.keys(v).every(k=>!["__proto__","constructor","prototype"].includes(k)&&safe(v[k],d+1)));
+ if(!record||Array.isArray(record)||!valid(record.id)||!safe(record)||!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)return reply({error:"Invalid record"},400);
+ const data=JSON.stringify(record);
+ const result=revision===0?await env.DB.prepare("INSERT INTO nx_account_records(owner_id,collection,record_id,data_json,revision) VALUES(?,?,?,?,1) ON CONFLICT DO NOTHING").bind(user.id,collection,record.id,data).run():await env.DB.prepare("UPDATE nx_account_records SET data_json=?,revision=revision+1 WHERE owner_id=? AND collection=? AND record_id=? AND revision=?").bind(data,user.id,collection,record.id,revision).run();
+ if(result.meta?.changes!==1)return reply({error:"Record conflict"},409);
+ return reply({ok:true,id:record.id,revision:revision+1});
+}
+
+
+/* Immutable private attachment chunks in D1; no public bucket or new binding needed. */
+async function nxCloudFile(request,env,url){
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
+ const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
+ if(!user||user.status!=="active"||!["super_admin","admin","manager","staff","viewer"].includes(user.role)||request.headers.get("X-Nexura-User")!==String(user.id))return reply({error:"Access denied"},403);
+ const id=url.searchParams.get("id")||"";
+ if(!/^[A-Za-z0-9_-]{8,100}$/.test(id))return reply({error:"Invalid ID"},400);
+ const max=20*1024*1024, chunkSize=256*1024;
+ const meta=await env.DB.prepare("SELECT name,mime,size,digest,complete FROM nx_cloud_files WHERE owner_id=? AND file_id=?").bind(user.id,id).first();
+ if(request.method==="GET"){
+  if(!meta?.complete)return reply({error:"File unavailable"},404);
+  const part=url.searchParams.get("part");
+  if(part===null)return reply({ok:true,name:meta.name,mime:meta.mime,size:meta.size,digest:meta.digest});
+  if(!/^\d{1,3}$/.test(part)||Number(part)>=Math.ceil(meta.size/chunkSize))return reply({error:"Invalid part"},400);
+  const row=await env.DB.prepare("SELECT bytes FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=? AND part=?").bind(user.id,id,Number(part)).first();
+  if(!row)return reply({error:"Missing part"},503);
+  return new Response(new Uint8Array(row.bytes),{headers:{"Content-Type":"application/octet-stream","Cache-Control":"no-store","Content-Disposition":"attachment"}});
+ }
+ if(user.role==="viewer"||request.headers.get("Origin")!==url.origin)return reply({error:"Access denied"},403);
+ if(request.method==="POST"){
+  if(Number(request.headers.get("Content-Length")||0)>4096)return reply({error:"Too large"},413);
+  const raw=await request.text();if(encoder.encode(raw).length>4096)return reply({error:"Too large"},413);
+  const data=JSON.parse(raw);
+  if(data.finish===true){
+   if(!meta)return reply({error:"Missing metadata"},409);
+   const counts=await env.DB.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(length(bytes)),0) AS size FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=?").bind(user.id,id).first();
+   if(counts.n!==Math.ceil(meta.size/chunkSize)||counts.size!==meta.size)return reply({error:"Incomplete file"},409);
+   await env.DB.prepare("UPDATE nx_cloud_files SET complete=1 WHERE owner_id=? AND file_id=?").bind(user.id,id).run();
+   return reply({ok:true});
+  }
+  const {name,mime,size,digest}=data;
+  if(typeof name!=="string"||!name||name.length>255||/[\x00-\x1f]/.test(name)||!["application/pdf","image/jpeg","image/png","image/gif","image/webp"].includes(mime)||!Number.isSafeInteger(size)||size<1||size>max||typeof digest!=="string"||! /^[a-f0-9]{64}$/.test(digest))return reply({error:"Invalid metadata"},400);
+  if(meta&&(meta.digest!==digest||meta.size!==size||meta.mime!==mime))return reply({error:"File ID conflict"},409);
+  await env.DB.prepare("INSERT INTO nx_cloud_files(owner_id,file_id,name,mime,size,digest) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING").bind(user.id,id,name,mime,size,digest).run();
+  return reply({ok:true,complete:!!meta?.complete});
+ }
+ if(request.method==="PUT"){
+  if(!meta)return reply({error:"Missing metadata"},409);
+  const part=url.searchParams.get("part")||"";
+  if(!/^\d{1,3}$/.test(part)||Number(part)>=Math.ceil(meta.size/chunkSize))return reply({error:"Invalid part"},400);
+  const expected=Math.min(chunkSize,meta.size-Number(part)*chunkSize);
+  if(Number(request.headers.get("Content-Length")||0)>expected)return reply({error:"Too large"},413);
+  const bytes=await request.arrayBuffer();if(bytes.byteLength!==expected)return reply({error:"Invalid part size"},400);
+  const old=await env.DB.prepare("SELECT bytes FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=? AND part=?").bind(user.id,id,Number(part)).first();
+  if(old){const a=new Uint8Array(old.bytes),b=new Uint8Array(bytes);if(a.length!==b.length||a.some((v,i)=>v!==b[i]))return reply({error:"Part conflict"},409);return reply({ok:true});}
+  if(meta.complete)return reply({error:"File immutable"},409);
+  await env.DB.prepare("INSERT INTO nx_cloud_file_parts(owner_id,file_id,part,bytes) VALUES(?,?,?,?) ON CONFLICT DO NOTHING").bind(user.id,id,Number(part),bytes).run();
+  return reply({ok:true});
+ }
+ return reply({error:"Method not allowed"},405);
+}
+
 const nexuraWorker = {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -694,6 +781,12 @@ const nexuraWorker = {
     }
 
 
+    if(path==="/api/cloud/file"){
+      try{return await nxCloudFile(request,env,url);}catch{return reply({error:"Cloud file unavailable"},503);}
+    }
+    if(path==="/api/cloud/records"){
+      try{return await nxRecordCloud(request,env,url);}catch{return reply({error:"Cloud records unavailable"},503);}
+    }
     // Existing health check
     if (path === "/api/health") {
       return reply({

@@ -1,0 +1,84 @@
+"use strict";
+(function(){
+ const collections=['staff','customers','policies','criteria','targets','cashbooks','transactions','files','movements','renewals','events','attachments','performanceEntries'];
+ const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+ const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+ const clone=v=>JSON.parse(JSON.stringify(v));
+ const valid=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(id)&&!['constructor','prototype','__proto__'].includes(id);
+ const key=nxAccount.key('records')+':cloud-bases-v1';
+ let busy=false,generation=0,requested=false;
+ const recoveryKey=key+':approved';
+ const active=()=>navigator.onLine&&!document.hidden&&!document.body.classList.contains('nx-session-locked')&&window.NexuraScopedReady===true;
+ async function call(collection,method='GET',body,cursor=''){
+  const url='/api/cloud/records?collection='+encodeURIComponent(collection)+(cursor?'&after='+encodeURIComponent(cursor):'');
+  const response=await fetch(url,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Nexura-User':nxAccount.userId},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+  if(!response.ok){const error=Error('Cloud request failed');error.status=response.status;throw error;}
+  const result=await response.json();if(!result.ok)throw Error('Invalid response');return result;
+ }
+ async function read(collection){
+  const map=new Map();let cursor='',seen=new Set();
+  do{const page=await call(collection,'GET',undefined,cursor);
+   if(!Array.isArray(page.records))throw Error('Invalid records');
+   for(const row of page.records){const record=JSON.parse(row.data_json);
+    if(!valid(row.id)||record?.id!==row.id||!Number.isSafeInteger(row.revision)||row.revision<1||map.has(row.id))throw Error('Invalid cloud record');
+    map.set(row.id,{record,revision:row.revision});}
+   cursor=page.next_cursor;if(cursor!==null&&(!valid(cursor)||seen.has(cursor)))throw Error('Invalid cursor');seen.add(cursor);
+  }while(cursor);return map;
+ }
+ function decide(local,remote,base,recover){
+  if(!local)return remote&&!base?'download':remote&&base&&equal(remote.record,base.record)?'local-missing':'conflict';
+  if(!remote)return !base&&recover?'create':'local-only';
+  if(equal(local,remote.record))return 'matching';
+  if(!base)return 'conflict';
+  if(equal(local,base.record))return 'download';
+  if(equal(remote.record,base.record)&&remote.revision===base.revision)return 'update';
+  return 'conflict';
+ }
+ async function refresh(recover=false){
+  if(!active())return;
+  if(recover)localStorage.setItem(recoveryKey,'yes');
+  recover=localStorage.getItem(recoveryKey)==='yes';
+  if(busy){requested=requested||recover;return;}
+  busy=true;const ticket=generation;
+  const alive=()=>ticket===generation&&active();
+  const label=document.getElementById('nx-record-sync');
+  let synced=0,held=0,changed=false,failed=0;
+  try{
+   const bases=JSON.parse(localStorage.getItem(key)||'{}');
+   for(const collection of collections){
+    if(!alive())return;
+    try{
+     const remote=await read(collection);if(!alive())return;
+     const base=bases[collection]||={};
+     const ids=new Set([...db[collection].map(x=>x.id),...remote.keys()]);
+     for(const id of ids){
+      if(!alive())return;
+      if(!valid(id)){held++;continue;}
+      const local=db[collection].find(x=>x.id===id),row=remote.get(id),prior=Object.hasOwn(base,id)?base[id]:null;
+      const action=decide(local,row,prior,recover);
+      if(action==='matching'){if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId)){held++;continue;}base[id]=clone(row);synced++;}
+      else if(action==='download'){
+       if(!local)db[collection].push(clone(row.record));else db[collection][db[collection].indexOf(local)]=clone(row.record);
+       nxAccount.write('records',db);base[id]=clone(row);changed=true;synced++;
+      }else if(action==='create'||action==='update'){
+       const record=clone(local);const revision=action==='create'?0:row.revision;
+       if(record.attachmentId&&!await window.NexuraCloudFiles?.ensure(record.attachmentId)){held++;continue;}
+       if(!alive())return;
+       try{const ack=await call(collection,'POST',{record,revision});
+        if(ack.id!==id||ack.revision!==revision+1)throw Error('Invalid acknowledgement');
+        base[id]={record,revision:ack.revision};synced++;
+       }catch(e){if(e.status===409)held++;else failed++;}
+      }else held++;
+      localStorage.setItem(key,JSON.stringify(bases));
+     }
+    }catch{failed++;}
+   }
+   if(alive()&&label)label.textContent='Records: '+synced+' synced | '+held+' held | '+failed+' errors';
+   if(changed&&alive()&&document.getElementById('modal')?.classList.contains('hidden')&&!document.activeElement?.matches('input,select,textarea'))render();
+  }catch{if(alive()&&label)label.textContent='Record sync unavailable; local data retained.';}
+  finally{busy=false;if(requested){requested=false;queueMicrotask(()=>refresh(true));}}
+ }
+ function clear(){generation++;const label=document.getElementById('nx-record-sync');if(label)label.textContent='Record sync paused';}
+ window.NexuraRecordSync=Object.freeze({refresh,clear,decide});
+ document.getElementById('nx-sync-records')?.addEventListener('click',()=>{if(confirm('Enable uploads of device-only records and future new records from this account? Existing conflicting records will remain unchanged.'))refresh(true);});
+})();

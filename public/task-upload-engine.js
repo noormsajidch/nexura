@@ -48,8 +48,7 @@
        rev<0 || rev>=Number.MAX_SAFE_INTEGER)
       return hold('unknown-revision');
 
-    if(local.attachmentId)
-      return hold('attachment-pending');
+
 
     if(!Array.isArray(rows))
       return hold('cloud-unavailable');
@@ -118,6 +117,8 @@
       return {state:'held',reason:'inactive'};
 
     try {
+      if(task.attachmentId&&!await window.NexuraCloudFiles?.ensure(task.attachmentId))return {state:'held',reason:'attachment-pending'};
+      if(!active())return {state:'held',reason:'inactive'};
       const ack=await transport.write(
         task,decision.revision
       );

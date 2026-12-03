@@ -1,0 +1,22 @@
+name: Stage 15 checks
+on:
+  push:
+    branches: [stage-15-verification, main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Worker syntax
+        run: node --input-type=module --check < worker.js
+      - name: Check frontend syntax
+        run: find public -name '*.js' -exec node --check {} \;
+      - name: Run session regression tests
+        run: node --test tests/stage15-session.test.mjs

@@ -1,4 +1,4 @@
-﻿/* NEXURA V2.0 â€” Unified Interactive Reporting
+﻿/* NEXURA V2.0 — Unified Interactive Reporting
    Single Actions Menu / Search / Filters / Group / Pivot
    Charts / Saved Views / CSV / HTML / Excel / PDF Print
 */
@@ -274,7 +274,7 @@
 
     const menu = node("details");
     menu.className = "nx-report-menu";
-    menu.append(node("summary", "Actions â–¾"));
+    menu.append(node("summary", "Actions ▾"));
 
     const actions = node("div");
     actions.className = "nx-report-actions";
@@ -305,7 +305,7 @@
 
     const filterControls = [];
 
-    const sorting = section("Data â€” Sort");
+    const sorting = section("Data — Sort");
     const sort1 = select([["", "No Sorting"], ...fields]);
     const direction1 = select([
       ["asc", "Ascending"],
@@ -318,7 +318,7 @@
     ]);
     sorting.append(sort1, direction1, sort2, direction2);
 
-    const grouping = section("Data â€” Group & Aggregate");
+    const grouping = section("Data — Group & Aggregate");
     const groupField = select(fieldOptions);
     const aggregateField = select(fieldOptions);
     const aggregateMethod = select([
@@ -337,7 +337,7 @@
       aggregateMethod
     );
 
-    const computeSection = section("Data â€” Compute");
+    const computeSection = section("Data — Compute");
     const computeField = select(fieldOptions);
     const computeMethod = select([
       ["count", "Count"],
@@ -366,7 +366,7 @@
       computeResult
     );
 
-    const formatting = section("Format â€” Highlight");
+    const formatting = section("Format — Highlight");
     const highlightField = select(fieldOptions);
     const highlightOp = select([
       ["contains", "Contains"],
@@ -816,7 +816,7 @@ th{background:#e9f1fb}
 </style>
 </head>
 <body>
-<h2>NEXURA Version 2.0 â€” Advanced Report</h2>
+<h2>NEXURA Version 2.0 — Advanced Report</h2>
 <p>Printed On: ${escape(stamp())}</p>
 <p>Matching Records: ${filtered.length}</p>
 ${htmlTable()}
@@ -1231,10 +1231,9 @@ ${htmlTable()}
       apply();
     }
 
+    const existingSearch=wrapper.closest(".panel")?.querySelector("input[type=search]:not(.nx-report-search)");
+    if(!existingSearch) toolbar.append(searchField,search,button("Go", apply));
     toolbar.append(
-      searchField,
-      search,
-      button("Go", apply),
       menu,
       button("Reset", reset),
       count
