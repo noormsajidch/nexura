@@ -144,6 +144,7 @@ body.nx-session-locked #modal {
   <div class="nx-account">
     <span id="nx-auth-email" aria-live="polite">Loading account...</span>
 <span id="nx-sync-review" role="status">Task sync: paused</span>
+<button class="secondary small" id="nx-sync-device" type="button">Sync device tasks</button>
     <button class="secondary" id="nx-admin" type="button" hidden>Admin</button>
     <button id="nx-logout" type="button">Logout</button>
   </div>
@@ -180,7 +181,7 @@ body.nx-session-locked #modal {
 <!-- NEXURA_STAGE16_REVIEW -->
 <script src="task-sync-v2.js?v=16"></script>
 <script src="task-upload-engine.js?v=nx-16c"></script>
-<script src="task-sync-review.js?v=nx-16c"></script>
+<script src="task-sync-review.js?v=nx-16d"></script>
 <script>
 // NEXURA Security Patch 05
 (function () {
