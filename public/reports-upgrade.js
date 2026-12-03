@@ -53,8 +53,12 @@
     .nx-report-search { flex:1; min-width:180px; }
     .nx-report-menu {
       position:relative;
-      display:inline-block;
+      display:block;
     }
+    .nx-report-menu[open] {flex:1 0 100%;max-width:100%;}
+    .nx-report-menu[open] > summary {width:max-content;}
+    .nx-report-search-field {display:flex;flex-direction:column;gap:5px;flex:1 1 180px;min-width:0!important;}
+    .nx-report-search-field input {max-width:none!important;width:100%;}
     .nx-report-menu > summary {
       list-style:none;
       cursor:pointer;
@@ -67,9 +71,8 @@
       display:none;
     }
     .nx-report-actions {
-      position:absolute;
-      top:calc(100% + 5px);
-      right:0;
+      position:static;
+      margin-top:8px;
       width:min(360px,85vw);
       max-height:70vh;
       overflow:auto;
@@ -266,7 +269,8 @@
 
     const search = node("input");
     search.type = "search";
-    search.placeholder = "Search report...";
+    search.placeholder = "Live Search";
+    search.setAttribute("aria-label","Live Search");
     search.className = "nx-report-search";
 
     const count = node("span");
@@ -1232,7 +1236,8 @@ ${htmlTable()}
     }
 
     const existingSearch=wrapper.closest(".panel")?.querySelector("input[type=search]:not(.nx-report-search)");
-    if(!existingSearch) toolbar.append(searchField,search,button("Go", apply));
+    if(!existingSearch){const label=node("label","Live Search");label.className="nx-report-search-field";label.append(search);toolbar.append(label,searchField);}
+    else {searchField.value="all";}
     toolbar.append(
       menu,
       button("Reset", reset),
@@ -1240,6 +1245,7 @@ ${htmlTable()}
     );
 
     report.append(toolbar, paging, status);
+    menu.addEventListener("toggle",()=>{if(menu.open){for(const other of app.querySelectorAll(".nx-report-menu[open]"))if(other!==menu)other.open=false;}});
 
     wrapper.parentNode.insertBefore(report, wrapper);
 
@@ -1327,7 +1333,7 @@ ${htmlTable()}
 
     /* Actions dropdown */
     .nx-report-actions {
-      width: min(410px, 90vw) !important;
+      width: min(100%, 520px) !important;
       max-height: 65vh !important;
       padding: 12px !important;
       background: #ffffff !important;
@@ -1441,7 +1447,7 @@ ${htmlTable()}
 
     @media (max-width: 600px) {
       .nx-report-actions {
-        width: min(350px, 85vw) !important;
+        width: 100% !important;
       }
 
       .nx-report-toolbar > select {
