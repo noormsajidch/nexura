@@ -98,13 +98,14 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=uniform-rules-1">
+<link rel="stylesheet" href="professional.css?v=nx-18">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
 
 <header>
   <div class="nx-brand">
+    <button id="nx-menu-toggle" type="button" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation" hidden>☰ <span>Menu</span></button>
     <h1 class="nx-logo-title">
       <svg class="nx-logo"
            xmlns="http://www.w3.org/2000/svg"
@@ -153,9 +154,9 @@ body.nx-session-locked #modal {
 </header>
 
 <div class="layout">
-  <nav id="nav"></nav>
+  <nav id="nav" aria-label="Workspace modules"></nav>
   <main id="app"></main>
-  <div class="panel row">
+  <div id="nx-backup-controls" hidden>
     <span class="muted"></span>
     <div class="row start" style="display:none!important" aria-hidden="true">
       <button class="secondary small" id="backup">Export Backup</button>
@@ -170,13 +171,14 @@ body.nx-session-locked #modal {
 </div>
 
 <script src="account-storage.js?v=nx-16b"></script>
-<script src="app.js?v=nx-17"></script>
+<script src="app.js?v=nx-18"></script>
+<script src="workspace-ui.js?v=18"></script>
 <script src="task-sync.js?v=nx-16b"></script>
-<script src="policy-records-stage2.js?v=nx-account-13"></script>
-<script src="promotion-review.js?v=3"></script>
-<script src="promotion-integration.js?v=3"></script>
-<script src="tile1-diary-premiums.js?v=nx-account-13"></script>
-<script src="reports-upgrade.js?v=nx-16c"></script>
+<script src="policy-records-stage2.js?v=nx-18"></script>
+<script src="promotion-review.js?v=4"></script>
+<script src="promotion-integration.js?v=4"></script>
+<script src="tile1-diary-premiums.js?v=nx-18"></script>
+<script src="reports-upgrade.js?v=nx-18"></script>
 <script src="staff-enhancements.js?v=task-search-20261108"></script>
 
 
