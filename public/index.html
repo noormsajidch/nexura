@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=nx-19-conflict">
+<link rel="stylesheet" href="professional.css?v=nx-20">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -106,49 +106,16 @@ body.nx-session-locked #modal {
 <header>
   <div class="nx-brand">
     <button id="nx-menu-toggle" type="button" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation" hidden>☰ <span>Menu</span></button>
-    <h1 class="nx-logo-title">
-      <svg class="nx-logo"
-           xmlns="http://www.w3.org/2000/svg"
-           viewBox="0 0 430 92"
-           role="img"
-           aria-labelledby="nx-logo-title">
-        <title id="nx-logo-title">NEXURA</title>
-        <defs>
-          <linearGradient id="nx-orbit-gradient"
-                          x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#67e8f9"/>
-            <stop offset="100%" stop-color="#60a5fa"/>
-          </linearGradient>
-        </defs>
-        <g transform="translate(48 46)"
-           fill="none"
-           stroke="url(#nx-orbit-gradient)"
-           stroke-width="5">
-          <ellipse rx="37" ry="17"
-                   transform="rotate(-32)"/>
-          <ellipse rx="37" ry="17"
-                   transform="rotate(32)"/>
-          <circle r="7" fill="#fff" stroke="none"/>
-          <circle cx="35" cy="-20" r="5"
-                  fill="#67e8f9" stroke="none"/>
-        </g>
-        <text x="105" y="60"
-              font-family="Arial,Helvetica,sans-serif"
-              font-size="47"
-              font-weight="800"
-              letter-spacing="2"
-              fill="#fff">NEXURA</text>
-      </svg>
-    </h1>
+    <h1 class="nx-logo-title">NEXURA</h1>
     <small>Version 2.0</small>
   </div>
   <div class="nx-account">
     <span id="nx-auth-email" aria-live="polite">Loading account...</span>
 <section class="nx-sync-panel" aria-label="Database synchronization">
-  <div class="nx-sync-heading"><strong>Cloud synchronization</strong><button id="nx-sync-all" type="button" class="secondary small" disabled>Sync Now</button></div>
+  <div class="nx-sync-heading"><strong>Records Sync</strong><button id="nx-sync-all" type="button" class="secondary small" disabled>Sync Now</button></div>
   <div class="nx-sync-grid">
-    <div class="nx-sync-item"><span>Tasks &amp; Diary</span><span id="nx-sync-review" role="status">Task sync: paused</span></div>
-    <div class="nx-sync-item"><span>Business records</span><span id="nx-record-sync" role="status">Record sync paused</span></div>
+    <div class="nx-sync-item"><span>Tasks &amp; Diary</span><div id="nx-task-metrics" class="nx-metrics" role="status">Waiting for sync</div><span id="nx-sync-review" class="nx-sync-source" aria-hidden="true">Task sync: paused</span></div>
+    <div class="nx-sync-item"><span>Business records</span><div id="nx-record-metrics" class="nx-metrics" role="status">Waiting for sync</div><span id="nx-record-sync" class="nx-sync-source" aria-hidden="true">Record sync paused</span></div>
   </div>
   <div id="nx-conflicts"></div>
   <small id="nx-sync-feedback" role="status"></small>
@@ -177,13 +144,13 @@ body.nx-session-locked #modal {
 
 <script src="account-storage.js?v=nx-16b"></script>
 <script src="app.js?v=nx-19"></script>
-<script src="workspace-ui.js?v=18-hotfix1"></script>
+<script src="workspace-ui.js?v=nx-20"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
 <script src="promotion-review.js?v=4"></script>
 <script src="promotion-integration.js?v=4"></script>
 <script src="tile1-diary-premiums.js?v=nx-19"></script>
-<script src="reports-upgrade.js?v=nx-18"></script>
+<script src="reports-upgrade.js?v=nx-20"></script>
 <script src="staff-enhancements.js?v=task-search-20261108"></script>
 
 
@@ -193,7 +160,7 @@ body.nx-session-locked #modal {
 <script src="cloud-files.js?v=17"></script>
 <script src="record-cloud-sync.js?v=19"></script>
 <script src="task-sync-review.js?v=nx-19-conflict"></script>
-<script src="sync-panel.js?v=19"></script>
+<script src="sync-panel.js?v=20"></script>
 <script>
 // NEXURA Security Patch 05
 (function () {
