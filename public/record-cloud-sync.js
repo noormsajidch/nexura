@@ -79,6 +79,6 @@
   finally{busy=false;if(requested){requested=false;queueMicrotask(()=>refresh(true));}}
  }
  function clear(){generation++;const label=document.getElementById('nx-record-sync');if(label)label.textContent='Record sync paused';}
- window.NexuraRecordSync=Object.freeze({refresh,clear,decide});
- document.getElementById('nx-sync-records')?.addEventListener('click',()=>{if(confirm('Enable uploads of device-only records and future new records from this account? Existing conflicting records will remain unchanged.'))refresh(true);});
+ window.NexuraRecordSync=Object.freeze({refresh,clear,decide,isBusy:()=>busy||requested});
+
 })();
