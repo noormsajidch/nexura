@@ -143,8 +143,8 @@ body.nx-session-locked #modal {
   <div class="inside" id="modalBody"></div>
 </div>
 
-<script src="account-storage.js?v=nx-16b"></script>
-<script src="app.js?v=nx-21"></script>
+<script src="account-storage.js?v=nx-reset-23"></script>
+<script src="app.js?v=nx-reset-23"></script>
 <script src="workspace-ui.js?v=nx-20"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
@@ -163,6 +163,7 @@ body.nx-session-locked #modal {
 <script src="task-sync-review.js?v=nx-19-conflict"></script>
 <script src="sync-panel.js?v=21"></script>
 <script src="dashboard-ui.js?v=21"></script>
+<script src="business-reset.js?v=1"></script>
 <script>
 // NEXURA Security Patch 05
 (function () {
@@ -192,6 +193,8 @@ body.nx-session-locked #modal {
 
   function lock(message) {
     document.body.classList.add("nx-session-locked");
+    delete document.body.dataset.nxRole;
+    window.NexuraBusinessReset?.updateVisibility();
     document.getElementById("nx-sync-all").disabled=true;
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
@@ -258,6 +261,9 @@ body.nx-session-locked #modal {
       }
 
       userId = currentId;
+      if(Number(data.generation||0)!==nxAccount.generation){lock('Business data reset. Reloading workspace…');location.reload();return;}
+      document.body.dataset.nxRole=data.user.role;
+      window.NexuraBusinessReset?.updateVisibility();
 
       if (window.NexuraScopedReady !== true) {
         lock("Workspace storage unavailable");
