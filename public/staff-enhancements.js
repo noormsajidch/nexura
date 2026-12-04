@@ -40,7 +40,7 @@
   const heading=body.querySelector('.row');if(heading){const details=document.createElement('div');details.className='nx-profile-header';details.innerHTML=`<div><strong>Name</strong><div>${esc(s.name||'—')}</div></div><div><strong>Code</strong><div>${esc(s.code||'—')}</div></div><div><strong>Date of Appointment</strong><div>${esc(s.appointment||'—')}</div></div><div><strong>Date of Expiry</strong><div>${esc(s.expiryDate||'—')}</div></div><div><strong>Phone</strong><div>${esc(s.phone||'—')}</div></div><div><strong>Designation</strong><div>${esc(s.designation||'—')}</div></div>`;heading.insertAdjacentElement('afterend',details);
   // Remove repeated designation/phone and appointment/expiry paragraphs beneath the header.
   let after=details.nextElementSibling;for(let j=0;j<2&&after&&after.tagName==='P';j++){const next=after.nextElementSibling;if(j===0||/Registration Number \/ National ID/.test(after.textContent)){if(j===1){const reg=s.nationalId||'—';const regEl=document.createElement('p');regEl.innerHTML='<b>Registration Number / National ID:</b> '+esc(reg);after.replaceWith(regEl);}else after.remove();}after=next;}}
-  [...body.querySelectorAll('h3')].forEach(x=>{if(x.textContent.trim()==='Qualification Status'){let node=x.nextElementSibling;while(node&&node.tagName!=='H3'){const next=node.nextElementSibling;node.remove();node=next;}x.remove();}});
+
   const performance=Array.from(body.querySelectorAll('h3')).find(x=>x.textContent.includes('Historical Performance'));
   if(performance)performance.textContent='Previous Performance';
   const metrics=Array.from(body.querySelectorAll('h3')).find(x=>x.textContent.includes('Performance / Targets'));
