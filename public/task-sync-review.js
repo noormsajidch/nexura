@@ -83,6 +83,7 @@
 
   let generation=0;
   let busy=false;
+  let recoveryRequested=false;
 
   function clear(){
     generation++;
@@ -105,7 +106,8 @@
   }
 
   async function refresh(importDeviceOnly=false){
-    if(busy || !active()) return;
+    if(!active()) return;
+    if(busy){if(importDeviceOnly)recoveryRequested=true;return;}
 
     const label=document.getElementById(
       "nx-sync-review"
@@ -191,13 +193,12 @@
           "Task sync unavailable. Records retained.";
     }finally{
       busy=false;
+      if(recoveryRequested){recoveryRequested=false;queueMicrotask(()=>refresh(true));}
     }
   }
 
   window.NexuraTaskReview=
-    Object.freeze({compare,refresh,clear});
-  document.getElementById('nx-sync-device')?.addEventListener('click',()=>{
-    if(confirm('Upload device-only tasks to your cloud account? Existing cloud records will not be overwritten.')) refresh(true);
-  });
+    Object.freeze({compare,refresh,clear,isBusy:()=>busy||recoveryRequested});
+
 
 })();
