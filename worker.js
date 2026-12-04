@@ -719,6 +719,7 @@ async function nxCloudFile(request,env,url){
  if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
  const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
  if(!user||user.status!=="active"||!["super_admin","admin","manager","staff","viewer"].includes(user.role)||request.headers.get("X-Nexura-User")!==String(user.id))return reply({error:"Access denied"},403);
+ if(request.method!=="GET"&&nxGenerationHeader(request)!==await nxGeneration(env.DB,user.id))return reply({error:"Workspace changed; reload"},409);
  const id=url.searchParams.get("id")||"";
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(id))return reply({error:"Invalid ID"},400);
  const max=20*1024*1024, chunkSize=256*1024;
@@ -741,13 +742,15 @@ async function nxCloudFile(request,env,url){
    if(!meta)return reply({error:"Missing metadata"},409);
    const counts=await env.DB.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(length(bytes)),0) AS size FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=?").bind(user.id,id).first();
    if(counts.n!==Math.ceil(meta.size/chunkSize)||counts.size!==meta.size)return reply({error:"Incomplete file"},409);
-   await env.DB.prepare("UPDATE nx_cloud_files SET complete=1 WHERE owner_id=? AND file_id=? AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?").bind(user.id,id,user.id,nxGenerationHeader(request)).run();
+   const done=await env.DB.prepare("UPDATE nx_cloud_files SET complete=1 WHERE owner_id=? AND file_id=? AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?").bind(user.id,id,user.id,nxGenerationHeader(request)).run();
+   if(done.meta?.changes!==1)return reply({error:"Workspace changed"},409);
    return reply({ok:true});
   }
   const {name,mime,size,digest}=data;
   if(typeof name!=="string"||!name||name.length>255||/[\x00-\x1f]/.test(name)||!["application/pdf","image/jpeg","image/png","image/gif","image/webp"].includes(mime)||!Number.isSafeInteger(size)||size<1||size>max||typeof digest!=="string"||! /^[a-f0-9]{64}$/.test(digest))return reply({error:"Invalid metadata"},400);
   if(meta&&(meta.digest!==digest||meta.size!==size||meta.mime!==mime))return reply({error:"File ID conflict"},409);
-  await env.DB.prepare("INSERT INTO nx_cloud_files(owner_id,file_id,name,mime,size,digest) SELECT ?,?,?,?,?,? WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? ON CONFLICT DO NOTHING").bind(user.id,id,name,mime,size,digest,user.id,nxGenerationHeader(request)).run();
+  const created=await env.DB.prepare("INSERT INTO nx_cloud_files(owner_id,file_id,name,mime,size,digest) SELECT ?,?,?,?,?,? WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? ON CONFLICT DO NOTHING").bind(user.id,id,name,mime,size,digest,user.id,nxGenerationHeader(request)).run();
+  if(!meta&&created.meta?.changes!==1)return reply({error:"Workspace or attachment changed"},409);
   return reply({ok:true,complete:!!meta?.complete});
  }
  if(request.method==="PUT"){
@@ -760,7 +763,8 @@ async function nxCloudFile(request,env,url){
   const old=await env.DB.prepare("SELECT bytes FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=? AND part=?").bind(user.id,id,Number(part)).first();
   if(old){const a=new Uint8Array(old.bytes),b=new Uint8Array(bytes);if(a.length!==b.length||a.some((v,i)=>v!==b[i]))return reply({error:"Part conflict"},409);return reply({ok:true});}
   if(meta.complete)return reply({error:"File immutable"},409);
-  await env.DB.prepare("INSERT INTO nx_cloud_file_parts(owner_id,file_id,part,bytes) SELECT ?,?,?,? WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? ON CONFLICT DO NOTHING").bind(user.id,id,Number(part),bytes,user.id,nxGenerationHeader(request)).run();
+  const saved=await env.DB.prepare("INSERT INTO nx_cloud_file_parts(owner_id,file_id,part,bytes) SELECT ?,?,?,? WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? ON CONFLICT DO NOTHING").bind(user.id,id,Number(part),bytes,user.id,nxGenerationHeader(request)).run();
+  if(saved.meta?.changes!==1)return reply({error:"Workspace or attachment changed"},409);
   return reply({ok:true});
  }
  return reply({error:"Method not allowed"},405);
