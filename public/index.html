@@ -145,7 +145,7 @@ body.nx-session-locked #modal {
 
 <section id="nx-session-screen" class="panel" hidden style="max-width:440px;margin:32px auto;text-align:center"><h2>Session expired</h2><p></p><button class="primary" type="button">Sign in again</button></section>
 <script src="account-storage.js?v=nx-reset-23"></script>
-<script src="app.js?v=nx-24"></script>
+<script src="app.js?v=nx-25-hotfix"></script>
 <script src="workspace-ui.js?v=nx-24"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
@@ -199,7 +199,7 @@ body.nx-session-locked #modal {
     document.body.classList.add("nx-session-locked");
     delete document.body.dataset.nxRole;
     window.NexuraBusinessReset?.updateVisibility();
-    document.getElementById("nx-sync-all").disabled=true;
+    const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=true;
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
     window.NexuraTaskReview?.clear();
@@ -227,7 +227,7 @@ body.nx-session-locked #modal {
   }
 
   async function checkSession(lockFirst = false) {
-    if (ending || accountChanged) return;
+    if (ending || accountChanged || document.hidden) return;
     if(verified&&Date.now()-lastActivity>=idleLimit){checkIdle();return;}
 
     if (!navigator.onLine || !pageActive) {
@@ -255,7 +255,7 @@ body.nx-session-locked #modal {
       }
 
       if (!response.ok)
-        throw Error("Session check failed");
+        throw Error("Authentication service returned HTTP "+response.status);
 
       const data = await response.json();
 
@@ -292,16 +292,15 @@ body.nx-session-locked #modal {
 
       email.textContent = data.user.email;
       document.getElementById("nx-admin").hidden = !["super_admin","admin"].includes(data.user.role);
-      window.NexuraDashboard?.place();
+      try{window.NexuraDashboard?.place();}catch(error){console.error('Dashboard layout:',error);}
 
       if (!document.hidden &&
           navigator.onLine && pageActive) {
         document.body.classList.remove(
           "nx-session-locked"
         );
-        window.NexuraTaskReview?.refresh();
-        window.NexuraRecordSync?.refresh();
-        document.getElementById("nx-sync-all").disabled=false;
+        for(const engine of [window.NexuraTaskReview,window.NexuraRecordSync]){Promise.resolve().then(()=>engine?.refresh()).catch(error=>console.error("Sync check:",error));}
+        const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=false;
       }
 
     } catch (error) {
@@ -309,8 +308,9 @@ body.nx-session-locked #modal {
         lock("Session verification unavailable");
         const screen=document.getElementById("nx-session-screen");screen.hidden=false;
         screen.querySelector("h2").textContent="Connection unavailable";
-        screen.querySelector("p").textContent="Your workspace is protected. Check your connection and retry.";
-        const retry=screen.querySelector("button");retry.textContent="Retry connection";retry.onclick=()=>checkSession(true);
+        console.error("Session verification:",error);
+        screen.querySelector("p").textContent=error.message==="Workspace initialization failed"?"Workspace initialization failed. Reload the updated application.":/^Authentication service returned HTTP [0-9]+$/.test(error.message)?"Session service temporarily unavailable ("+error.message.split(" ").pop()+"). Retry connection.":"Your workspace is protected. Check your connection and retry.";
+        const retry=screen.querySelector("button");retry.textContent="Retry connection";retry.onclick=()=>{if(!window.NexuraScopedReady)location.reload();else checkSession(true);};
       }
     } finally {
       checking = false;
