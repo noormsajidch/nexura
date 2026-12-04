@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=nx-brand-22">
+<link rel="stylesheet" href="professional.css?v=nx-24">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -121,7 +121,7 @@ body.nx-session-locked #modal {
   <div id="nx-conflicts"></div>
   <small id="nx-sync-feedback" role="status"></small>
 </section>
-    <button class="secondary" id="nx-admin" type="button" hidden>Admin</button>
+    <button class="secondary" id="nx-admin" type="button" hidden style="display:none!important">Admin</button>
     <button id="nx-logout" type="button">Logout</button>
   </div>
 </header>
@@ -143,15 +143,16 @@ body.nx-session-locked #modal {
   <div class="inside" id="modalBody"></div>
 </div>
 
+<section id="nx-session-screen" class="panel" hidden style="max-width:440px;margin:32px auto;text-align:center"><h2>Session expired</h2><p></p><button class="primary" type="button">Sign in again</button></section>
 <script src="account-storage.js?v=nx-reset-23"></script>
-<script src="app.js?v=nx-reset-23"></script>
-<script src="workspace-ui.js?v=nx-20"></script>
+<script src="app.js?v=nx-24"></script>
+<script src="workspace-ui.js?v=nx-24"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
 <script src="promotion-review.js?v=4"></script>
 <script src="promotion-integration.js?v=4"></script>
 <script src="tile1-diary-premiums.js?v=nx-19"></script>
-<script src="reports-upgrade.js?v=nx-20"></script>
+<script src="reports-upgrade.js?v=nx-24"></script>
 <script src="staff-enhancements.js?v=task-search-20261108"></script>
 
 
@@ -173,8 +174,11 @@ body.nx-session-locked #modal {
   const logout = document.getElementById("nx-logout");
   const eventKey = "nexura_session_logout_event";
 
+  const idleLimit=10*60*1000;
   let lastActivity=Date.now();
-  for(const event of ['pointerdown','keydown','touchstart'])window.addEventListener(event,()=>{lastActivity=Date.now();},{passive:true});
+  let verified=false;
+  let idleEnding=false;
+  for(const event of ['pointerdown','keydown','touchstart'])window.addEventListener(event,()=>{if(Date.now()-lastActivity<idleLimit&&!ending)lastActivity=Date.now();},{passive:true});
   let checking = false;
   let pageActive = true;
   let ending = false;
@@ -205,14 +209,26 @@ body.nx-session-locked #modal {
   if (accountChanged)
     lock("Account verification unavailable");
 
-  function goLogin() {
-    ending = true;
-    lock("Session ended");
-    window.location.replace("/");
+  function goLogin(message="Your session has ended.") {
+    ending=true;lock("Session ended");
+    const screen=document.getElementById("nx-session-screen");
+    screen.hidden=false;screen.querySelector("h2").textContent="Session expired";
+    screen.querySelector("p").textContent=message;
+    screen.querySelector("button").textContent="Sign in again";
+    screen.querySelector("button").onclick=async()=>{
+      try{await fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",signal:AbortSignal.timeout(10000)});}finally{location.replace("/");}
+    };
+  }
+  async function checkIdle(){
+    if(ending||idleEnding||!verified||Date.now()-lastActivity<idleLimit)return;
+    idleEnding=true;ending=true;lock("Session expired");
+    try{await fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",signal:AbortSignal.timeout(10000)});}catch{}
+    goLogin("You were inactive for 10 minutes. Sign in again to continue.");
   }
 
   async function checkSession(lockFirst = false) {
     if (ending || accountChanged) return;
+    if(verified&&Date.now()-lastActivity>=idleLimit){checkIdle();return;}
 
     if (!navigator.onLine || !pageActive) {
       lock("Workspace locked");
@@ -227,7 +243,7 @@ body.nx-session-locked #modal {
       const response = await fetch("/api/auth/me", {
         credentials: "same-origin",
         cache: "no-store",
-        headers: {"X-Nexura-Active": !document.hidden && Date.now()-lastActivity<15*60*1000 ? "1":"0"},
+        headers: {"X-Nexura-Active": !document.hidden && Date.now()-lastActivity<idleLimit ? "1":"0"},
         signal: AbortSignal.timeout(10000)
       });
 
@@ -263,6 +279,9 @@ body.nx-session-locked #modal {
       userId = currentId;
       if(Number(data.generation||0)!==nxAccount.generation){lock('Business data reset. Reloading workspace…');location.reload();return;}
       document.body.dataset.nxRole=data.user.role;
+      verified=true;
+      document.getElementById('nx-session-screen').hidden=true;
+      document.querySelectorAll('[data-dashboard-admin]').forEach(b=>b.hidden=!['super_admin','admin'].includes(data.user.role));
       window.NexuraBusinessReset?.updateVisibility();
 
       if (window.NexuraScopedReady !== true) {
@@ -286,7 +305,11 @@ body.nx-session-locked #modal {
 
     } catch (error) {
       if (!ending) {
-        lock("Session unavailable. Reconnecting...");
+        lock("Session verification unavailable");
+        const screen=document.getElementById("nx-session-screen");screen.hidden=false;
+        screen.querySelector("h2").textContent="Connection unavailable";
+        screen.querySelector("p").textContent="Your workspace is protected. Check your connection and retry.";
+        const retry=screen.querySelector("button");retry.textContent="Retry connection";retry.onclick=()=>checkSession(true);
       }
     } finally {
       checking = false;
@@ -318,7 +341,7 @@ body.nx-session-locked #modal {
         );
       } catch {}
 
-      goLogin();
+      location.replace('/');
 
     } catch (error) {
       ending = false;
@@ -365,6 +388,7 @@ body.nx-session-locked #modal {
   });
 
   setInterval(() => checkSession(), 60000);
+  setInterval(checkIdle,1000);
 
   checkSession(true);
 })();
