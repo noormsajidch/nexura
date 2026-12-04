@@ -43,7 +43,7 @@
       local.map(t=>[t.id,t])
     );
 
-    const bases=Object.create(null);
+    const bases=Object.assign(Object.create(null),map('taskRevisions'));
 
     for(const row of rows){
       if(!valid(row.id) ||
