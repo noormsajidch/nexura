@@ -35,17 +35,26 @@
       throw Error("Verified account required");
 
     return scope(data.user.id,
-      data.user.role,storage);
+      data.user.role,storage,data.generation||0);
   }
 
-  function scope(userId,role,storage) {
+  function scope(userId,role,storage,generation=0) {
     if (typeof userId !== "string" ||
         !userId || userId.length > 256)
       throw Error("Invalid account context");
 
-    const prefix =
-      "nexura_account_v1:" +
-      encodeURIComponent(userId) + ":";
+    const base = 'nexura_account_v1:'+encodeURIComponent(userId)+':';
+    if(!Number.isSafeInteger(generation)||generation<0)throw Error('Invalid reset generation');
+    const prefix=generation?base+'generation:'+generation+':':base;
+    if(generation&&storage===localStorage){
+      const oldKeys=Array.from({length:storage.length},(_,i)=>storage.key(i)).filter(k=>k&&k.startsWith(base)&&!k.startsWith(prefix));
+      for(const k of oldKeys)storage.removeItem(k);
+      if(window.indexedDB){
+        const legacy=base+'attachments';
+        indexedDB.deleteDatabase(legacy);
+        if(indexedDB.databases)indexedDB.databases().then(list=>{for(const d of list)if(d.name?.startsWith(base)&&d.name!==prefix+'attachments'&&d.name.endsWith(':attachments'))indexedDB.deleteDatabase(d.name);}).catch(()=>{});
+      }
+    }
 
     function key(slot) {
       if (!Object.hasOwn(slots,slot))
@@ -74,6 +83,7 @@
     return Object.freeze({
       userId,
       role,
+      generation,
       key,
       read,
       write,
@@ -94,10 +104,19 @@
 
     return scope(
       decodeURIComponent(meta.content),
-      null,storage
+      null,storage,Number(doc.querySelector('meta[name="nx-generation"]')?.content||0)
     );
   }
 
+  const originalFetch=window.fetch.bind(window);
+  const generation=Number(document.querySelector('meta[name="nx-generation"]')?.content||0);
+  window.fetch=(input,options)=>{
+    const url=new URL(typeof input==='string'||input instanceof URL?input:input.url,location.href);
+    if(url.origin!==location.origin||!url.pathname.startsWith('/api/'))return originalFetch(input,options);
+    const headers=new Headers(options?.headers||(input instanceof Request?input.headers:undefined));
+    headers.set('X-Nexura-Generation',String(generation));
+    return originalFetch(input,{...options,headers});
+  };
   window.NexuraAccountStorage =
     Object.freeze({open,fromPage});
 })();
