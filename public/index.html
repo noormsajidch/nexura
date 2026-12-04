@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=nx-20">
+<link rel="stylesheet" href="professional.css?v=nx-21">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -111,9 +111,10 @@ body.nx-session-locked #modal {
   </div>
   <div class="nx-account">
     <span id="nx-auth-email" aria-live="polite">Loading account...</span>
-<section class="nx-sync-panel" aria-label="Database synchronization">
+<section id="nx-sync-panel" class="nx-sync-panel" aria-label="Database synchronization">
   <div class="nx-sync-heading"><strong>Records Sync</strong><button id="nx-sync-all" type="button" class="secondary small" disabled>Sync Now</button></div>
-  <div class="nx-sync-grid">
+  <div id="nx-combined-metrics" class="nx-metrics" role="status">Waiting for sync</div>
+  <div class="nx-sync-grid" hidden>
     <div class="nx-sync-item"><span>Tasks &amp; Diary</span><div id="nx-task-metrics" class="nx-metrics" role="status">Waiting for sync</div><span id="nx-sync-review" class="nx-sync-source" aria-hidden="true">Task sync: paused</span></div>
     <div class="nx-sync-item"><span>Business records</span><div id="nx-record-metrics" class="nx-metrics" role="status">Waiting for sync</div><span id="nx-record-sync" class="nx-sync-source" aria-hidden="true">Record sync paused</span></div>
   </div>
@@ -143,7 +144,7 @@ body.nx-session-locked #modal {
 </div>
 
 <script src="account-storage.js?v=nx-16b"></script>
-<script src="app.js?v=nx-19"></script>
+<script src="app.js?v=nx-21"></script>
 <script src="workspace-ui.js?v=nx-20"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
@@ -160,7 +161,8 @@ body.nx-session-locked #modal {
 <script src="cloud-files.js?v=17"></script>
 <script src="record-cloud-sync.js?v=19"></script>
 <script src="task-sync-review.js?v=nx-19-conflict"></script>
-<script src="sync-panel.js?v=20"></script>
+<script src="sync-panel.js?v=21"></script>
+<script src="dashboard-ui.js?v=21"></script>
 <script>
 // NEXURA Security Patch 05
 (function () {
@@ -262,6 +264,7 @@ body.nx-session-locked #modal {
 
       email.textContent = data.user.email;
       document.getElementById("nx-admin").hidden = !["super_admin","admin"].includes(data.user.role);
+      window.NexuraDashboard?.place();
 
       if (!document.hidden &&
           navigator.onLine && pageActive) {
