@@ -1170,7 +1170,7 @@ ${htmlTable()}
       if (!saved) return;
 
       search.value = saved.search || "";
-      searchField.value = saved.searchField || "all";
+      searchField.value = "all";
 
       checks.forEach((input, i) => {
         input.checked = saved.checks?.[i] !== false;
@@ -1236,7 +1236,7 @@ ${htmlTable()}
     }
 
     const existingSearch=wrapper.closest(".panel")?.querySelector("input[type=search]:not(.nx-report-search)");
-    if(!existingSearch){const label=node("label","Live Search");label.className="nx-report-search-field";label.append(search);toolbar.append(label,searchField);}
+    if(!existingSearch){const label=node("label","Live Search");label.className="nx-report-search-field";label.append(search);toolbar.append(label);}
     else {searchField.value="all";}
     toolbar.append(
       menu,
