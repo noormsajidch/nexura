@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NEXURA Version 2.0</title>
-<meta name="theme-color" content="#173b67">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23173b67'/%3E%3Cg fill='none' stroke='%2367e8f9' stroke-width='3'%3E%3Cellipse cx='32' cy='32' rx='25' ry='11' transform='rotate(-35 32 32)'/%3E%3Cellipse cx='32' cy='32' rx='25' ry='11' transform='rotate(35 32 32)'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='5' fill='white'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#0B162B">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230B162B'/%3E%3Cpath d='M12 10V54M52 10V54' stroke='%232563EB' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M12 10L52 54' stroke='%232DD4BF' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{font-family:system-ui,Segoe UI,sans-serif;color:#172a43;background:#f3f6fb}
 *{box-sizing:border-box}
@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=nx-19-conflict">
+<link rel="stylesheet" href="professional.css?v=nx-brand-22">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -106,49 +106,17 @@ body.nx-session-locked #modal {
 <header>
   <div class="nx-brand">
     <button id="nx-menu-toggle" type="button" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation" hidden>☰ <span>Menu</span></button>
-    <h1 class="nx-logo-title">
-      <svg class="nx-logo"
-           xmlns="http://www.w3.org/2000/svg"
-           viewBox="0 0 430 92"
-           role="img"
-           aria-labelledby="nx-logo-title">
-        <title id="nx-logo-title">NEXURA</title>
-        <defs>
-          <linearGradient id="nx-orbit-gradient"
-                          x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#67e8f9"/>
-            <stop offset="100%" stop-color="#60a5fa"/>
-          </linearGradient>
-        </defs>
-        <g transform="translate(48 46)"
-           fill="none"
-           stroke="url(#nx-orbit-gradient)"
-           stroke-width="5">
-          <ellipse rx="37" ry="17"
-                   transform="rotate(-32)"/>
-          <ellipse rx="37" ry="17"
-                   transform="rotate(32)"/>
-          <circle r="7" fill="#fff" stroke="none"/>
-          <circle cx="35" cy="-20" r="5"
-                  fill="#67e8f9" stroke="none"/>
-        </g>
-        <text x="105" y="60"
-              font-family="Arial,Helvetica,sans-serif"
-              font-size="47"
-              font-weight="800"
-              letter-spacing="2"
-              fill="#fff">NEXURA</text>
-      </svg>
-    </h1>
+    <h1 class="nx-logo-title"><svg class="nx-brand-icon" viewBox="0 0 64 64" aria-hidden="true"><path d="M12 8V56M52 8V56" stroke="#2563EB" stroke-width="7" stroke-linecap="round" fill="none"/><path d="M12 8L52 56" stroke="#2DD4BF" stroke-width="7" stroke-linecap="round" fill="none"/></svg><span>NEX<span class="nx-brand-accent">URA</span></span></h1>
     <small>Version 2.0</small>
   </div>
   <div class="nx-account">
     <span id="nx-auth-email" aria-live="polite">Loading account...</span>
-<section class="nx-sync-panel" aria-label="Database synchronization">
-  <div class="nx-sync-heading"><strong>Cloud synchronization</strong><button id="nx-sync-all" type="button" class="secondary small" disabled>Sync Now</button></div>
-  <div class="nx-sync-grid">
-    <div class="nx-sync-item"><span>Tasks &amp; Diary</span><span id="nx-sync-review" role="status">Task sync: paused</span></div>
-    <div class="nx-sync-item"><span>Business records</span><span id="nx-record-sync" role="status">Record sync paused</span></div>
+<section id="nx-sync-panel" class="nx-sync-panel" aria-label="Database synchronization">
+  <div class="nx-sync-heading"><strong>Records Sync</strong><button id="nx-sync-all" type="button" class="secondary small" disabled>Sync Now</button></div>
+  <div id="nx-combined-metrics" class="nx-metrics" role="status">Waiting for sync</div>
+  <div class="nx-sync-grid" hidden>
+    <div class="nx-sync-item"><span>Tasks &amp; Diary</span><div id="nx-task-metrics" class="nx-metrics" role="status">Waiting for sync</div><span id="nx-sync-review" class="nx-sync-source" aria-hidden="true">Task sync: paused</span></div>
+    <div class="nx-sync-item"><span>Business records</span><div id="nx-record-metrics" class="nx-metrics" role="status">Waiting for sync</div><span id="nx-record-sync" class="nx-sync-source" aria-hidden="true">Record sync paused</span></div>
   </div>
   <div id="nx-conflicts"></div>
   <small id="nx-sync-feedback" role="status"></small>
@@ -176,14 +144,14 @@ body.nx-session-locked #modal {
 </div>
 
 <script src="account-storage.js?v=nx-16b"></script>
-<script src="app.js?v=nx-19"></script>
-<script src="workspace-ui.js?v=18-hotfix1"></script>
+<script src="app.js?v=nx-21"></script>
+<script src="workspace-ui.js?v=nx-20"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
 <script src="promotion-review.js?v=4"></script>
 <script src="promotion-integration.js?v=4"></script>
 <script src="tile1-diary-premiums.js?v=nx-19"></script>
-<script src="reports-upgrade.js?v=nx-18"></script>
+<script src="reports-upgrade.js?v=nx-20"></script>
 <script src="staff-enhancements.js?v=task-search-20261108"></script>
 
 
@@ -193,7 +161,8 @@ body.nx-session-locked #modal {
 <script src="cloud-files.js?v=17"></script>
 <script src="record-cloud-sync.js?v=19"></script>
 <script src="task-sync-review.js?v=nx-19-conflict"></script>
-<script src="sync-panel.js?v=19"></script>
+<script src="sync-panel.js?v=21"></script>
+<script src="dashboard-ui.js?v=21"></script>
 <script>
 // NEXURA Security Patch 05
 (function () {
@@ -203,6 +172,8 @@ body.nx-session-locked #modal {
   const logout = document.getElementById("nx-logout");
   const eventKey = "nexura_session_logout_event";
 
+  let lastActivity=Date.now();
+  for(const event of ['pointerdown','keydown','touchstart'])window.addEventListener(event,()=>{lastActivity=Date.now();},{passive:true});
   let checking = false;
   let pageActive = true;
   let ending = false;
@@ -245,15 +216,15 @@ body.nx-session-locked #modal {
       return;
     }
 
-    if (lockFirst) lock("Verifying session...");
-
     if (checking) return;
+    if (lockFirst && document.body.classList.contains("nx-session-locked")) lock("Verifying session...");
     checking = true;
 
     try {
       const response = await fetch("/api/auth/me", {
         credentials: "same-origin",
         cache: "no-store",
+        headers: {"X-Nexura-Active": !document.hidden && Date.now()-lastActivity<15*60*1000 ? "1":"0"},
         signal: AbortSignal.timeout(10000)
       });
 
@@ -295,6 +266,7 @@ body.nx-session-locked #modal {
 
       email.textContent = data.user.email;
       document.getElementById("nx-admin").hidden = !["super_admin","admin"].includes(data.user.role);
+      window.NexuraDashboard?.place();
 
       if (!document.hidden &&
           navigator.onLine && pageActive) {

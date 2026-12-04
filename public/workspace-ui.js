@@ -4,8 +4,8 @@
  const mobile=matchMedia('(max-width: 800px)');
  let entered=false,open=false;
  function ensureClose(){
-  if(nav.querySelector('.nx-sidebar-close'))return;
-  const close=document.createElement('button');close.type='button';close.className='nx-sidebar-close';close.textContent='Close menu ×';close.addEventListener('click',()=>{setOpen(false);toggle.focus();});nav.prepend(close);
+  if(nav.querySelector('.nx-sidebar-heading'))return;
+  const close=document.createElement('button');close.type='button';close.className='nx-sidebar-close';close.textContent='×';close.setAttribute('aria-label','Close navigation');close.title='Close navigation';close.addEventListener('click',()=>{setOpen(false);toggle.focus();});const heading=document.createElement('div');heading.className='nx-sidebar-heading';const title=document.createElement('strong');title.textContent='Workspace';heading.append(title,close);nav.prepend(heading);
  }
  function setOpen(value){
   open=!!value;body.classList.toggle('nx-sidebar-open',open);

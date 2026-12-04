@@ -79,13 +79,14 @@ async function hmacKey(secret) {
   );
 }
 
-async function createSession(user, secret) {
+async function createSession(user, secret, previous=null) {
   const payload = {
     id: user.id,
     sub: user.google_sub,
-    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS,
+    exp: Math.min(Math.floor(Date.now()/1000)+SESSION_SECONDS, previous?.absoluteExp||Math.floor(Date.now()/1000)+24*60*60),
+    absoluteExp: previous?.absoluteExp||Math.floor(Date.now()/1000)+24*60*60,
     ver: 2,
-    jti: crypto.randomUUID()
+    jti: previous?.jti||crypto.randomUUID()
   };
 
   const body = base64url(
@@ -1087,6 +1088,9 @@ const nexuraWorker = {
           }, 401);
         }
 
+        const now=Math.floor(Date.now()/1000);
+        const renew=request.headers.get("X-Nexura-Active")==="1" && Number.isSafeInteger(session.absoluteExp) && session.absoluteExp>now && session.exp-now<SESSION_SECONDS-300;
+        const headers=renew?{"Set-Cookie":makeCookie(SESSION_COOKIE,await createSession(user,env.SESSION_SECRET,session),Math.min(SESSION_SECONDS,session.absoluteExp-now))}:{};
         return reply({
           authenticated: true,
           user: {
@@ -1095,7 +1099,7 @@ const nexuraWorker = {
             name: user.name,
             role: user.role
           }
-        });
+        },200,headers);
       } catch {
         return reply({
           error: "Authentication check failed"
@@ -1143,7 +1147,7 @@ const nexuraWorker = {
           ).bind(
             session.jti,
             session.id,
-            session.exp
+            session.absoluteExp || session.exp
           ).run();
         }
       } catch {
@@ -1267,19 +1271,20 @@ if (!session || !session.id || !session.sub) {
             display: flex;
             align-items: center;
             justify-content: center;
-            background: #0b1220;
+            background: #F8FAFC;
             font-family: Arial, sans-serif;
           }
           .card {
             background: white;
-            border-radius: 18px;
-            padding: 36px 30px;
+            border:1px solid #E2E8F0;
+            border-radius: 10px;
+            padding: 32px 24px;
             max-width: 400px;
             width: 85%;
             text-align: center;
             box-shadow: 0 15px 45px rgba(0,0,0,.25);
           }
-          h1 { color: #111827; }
+          h1 { color: white; background:#0B162B; padding:20px 12px; border-radius:10px; display:flex; align-items:center; justify-content:center; gap:10px; font-size:30px; } h1 span span {color:#2DD4BF;} .tagline{color:#0B162B;font-weight:600;} a:focus-visible{outline:3px solid #2563EB;outline-offset:4px;}
           p { color: #64748b; }
           a {
             display: block;
@@ -1296,7 +1301,7 @@ if (!session || !session.id || !session.sub) {
       </head>
       <body>
         <div class="card">
-          <h1>NEXURA</h1>
+          <h1><svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><path d="M12 8V56M52 8V56" stroke="#2563EB" stroke-width="7" stroke-linecap="round"/><path d="M12 8L52 56" stroke="#2DD4BF" stroke-width="7" stroke-linecap="round"/></svg><span>NEX<span>URA</span></span></h1><p class="tagline">The Future of Intelligent Business Management.</p>
           <p>Secure Workspace Login</p>
           <p>Sign in with your authorized Google Account.</p>
           <p class="error" id="error" hidden>
