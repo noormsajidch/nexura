@@ -145,7 +145,7 @@ body.nx-session-locked #modal {
 
 <section id="nx-session-screen" class="panel" hidden style="max-width:440px;margin:32px auto;text-align:center"><h2>Session expired</h2><p></p><button class="primary" type="button">Sign in again</button></section>
 <script src="account-storage.js?v=nx-reset-23"></script>
-<script src="app.js?v=nx-24"></script>
+<script src="app.js?v=nx-25-hotfix"></script>
 <script src="workspace-ui.js?v=nx-24"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
@@ -199,7 +199,7 @@ body.nx-session-locked #modal {
     document.body.classList.add("nx-session-locked");
     delete document.body.dataset.nxRole;
     window.NexuraBusinessReset?.updateVisibility();
-    document.getElementById("nx-sync-all").disabled=true;
+    {const sync=document.getElementById("nx-sync-all");if(sync)sync.disabled=true;}
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
     window.NexuraTaskReview?.clear();
@@ -255,7 +255,7 @@ body.nx-session-locked #modal {
       }
 
       if (!response.ok)
-        throw Error("Session check failed");
+        throw Error("Session verification HTTP "+response.status);
 
       const data = await response.json();
 
@@ -301,15 +301,16 @@ body.nx-session-locked #modal {
         );
         window.NexuraTaskReview?.refresh();
         window.NexuraRecordSync?.refresh();
-        document.getElementById("nx-sync-all").disabled=false;
+        {const sync=document.getElementById("nx-sync-all");if(sync)sync.disabled=false;}
       }
 
     } catch (error) {
       if (!ending) {
+        console.error("NEXURA verification:",error);
         lock("Session verification unavailable");
         const screen=document.getElementById("nx-session-screen");screen.hidden=false;
-        screen.querySelector("h2").textContent="Connection unavailable";
-        screen.querySelector("p").textContent="Your workspace is protected. Check your connection and retry.";
+        screen.querySelector("h2").textContent=error.message?.startsWith("Session verification HTTP")?"Server verification unavailable":error.message==="Workspace initialization failed"?"Workspace initialization unavailable":"Verification unavailable";
+        screen.querySelector("p").textContent="Your workspace is protected. Retry verification. If the problem persists, reload the page. "+(error.message?.startsWith("Session verification HTTP")?error.message:"");
         const retry=screen.querySelector("button");retry.textContent="Retry connection";retry.onclick=()=>checkSession(true);
       }
     } finally {
