@@ -29,7 +29,7 @@ let db={...initial(),...nxStored};
 const nxTaskBefore=new Map(
   db.tasks.map(t=>[t.id,JSON.stringify(t)])
 );
-let tile=0,tab='To-Do\'s',subtab='',selectedStaff='',selectedBook='',selectedClientStaff='';
+let tile=6,tab='',subtab='',selectedStaff='',selectedBook='',selectedClientStaff='';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const id=()=>crypto.randomUUID?crypto.randomUUID():'nx'+Date.now()+Math.random().toString(36).slice(2);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -334,7 +334,8 @@ function bindExports(name,head,rows){$$(`[data-export="${name}"]`).forEach(b=>b.
 function tabs(names){return `<div class="tabs">${names.map(n=>`<button class="${tab===n?'active':''}" data-tab="${esc(n)}">${esc(n)}</button>`).join('')}</div>`}
 function bindTabs(){ $$('[data-tab]').forEach(b=>b.onclick=()=>{tab=(tile===1&&tab===b.dataset.tab)?'':b.dataset.tab;subtab='';render()}) }
 function main(title,actions='',content=''){return `<div class="row"><h2>${esc(title)}</h2><div class="row start">${actions}</div></div>${content}`}
-function render(){ $('#nav').innerHTML=tiles.slice(0,5).map((t,i)=>`<button class="${tile===i?'active':''}" data-tile="${i}">${esc(t)}</button>`).join('');$$('[data-tile]').forEach(b=>b.onclick=()=>{tile=Number(b.dataset.tile);tab=['To-Do\'s','','Expected Client/ Customer','Cashbooks','Policy Holder Files',''][tile];subtab='';render()});const app=$('#app');app.innerHTML=[diary,staff,customers,finance,files,adminTile][tile]();bindTabs();bindGlobal()}
+function render(){ $('#nav').innerHTML=['Dashboard',...tiles.slice(0,5)].map((t,j)=>{const i=j===0?6:j-1;return `<button class="${tile===i?'active':''}" data-tile="${i}">${esc(t)}</button>`}).join('');$('[data-tile]').forEach(b=>b.onclick=()=>{tile=Number(b.dataset.tile);tab=['To-Do\'s','','Expected Client/ Customer','Cashbooks','Policy Holder Files',''][tile];subtab='';render()});const app=$('#app');app.innerHTML=[diary,staff,customers,finance,files,adminTile,dashboardTile][tile]();bindTabs();bindGlobal()}
+function dashboardTile(){return main('Dashboard','',`<div id="nx-dashboard-sync"></div><div class="panel" id="nx-dashboard-admin" hidden><h3>Administration</h3><button class="secondary" type="button" onclick="document.getElementById('nx-admin').click()">Admin tools</button></div><div class="stats">${[['Tasks',db.tasks.length],['Staff',db.staff.length],['Customers',db.customers.length],['Policies',db.policies.length],['Cashbooks',db.cashbooks.length],['Files',db.files.length]].map(([name,count])=>`<div class="stat"><span>${name}</span><strong>${count}</strong></div>`).join('')}</div>`)}
 function adminTile(){const names=['Workspace Backup','Promotion Review','Criteria Verification + Diary','User Management'];if(!names.includes(tab))tab=names[0];const panels={
 'Workspace Backup':`<div class="panel"><h3>Workspace Backup</h3><p class="muted">Export or restore local workspace records. Import replaces current records.</p><div class="row start"><button class="secondary" onclick="document.querySelector('#backup').click()">Export Backup</button><button class="secondary" onclick="document.querySelector('#import').click()">Import Backup</button></div></div>`,
 'Promotion Review':'<div class="panel"><button class="primary" data-nx-tool="review">Open Promotion Review Dashboard</button></div>',
