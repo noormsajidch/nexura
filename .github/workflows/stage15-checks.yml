@@ -19,4 +19,4 @@ jobs:
       - name: Check frontend syntax
         run: find public -name '*.js' -exec node --check {} \;
       - name: Run session regression tests
-        run: node --test tests/stage15-session.test.mjs
+        run: node --test tests/*.test.mjs

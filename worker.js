@@ -374,9 +374,9 @@ async function nxStaffWriteAPI(request, env, url) {
       AND u.role IN ('super_admin','admin')
       AND m.workspace_id=?
       AND m.role IN ('owner','admin')
-    )`;
+    ) AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?`;
 
-  const auth = [session.id,session.sub,workspace];
+  const auth = [session.id,session.sub,workspace,session.id,nxGenerationHeader(request)];
 
   try {
     const access = await env.DB.prepare(
@@ -628,7 +628,7 @@ async function nxTaskSyncAPI(request, env, url) {
         AND role IN (
           'super_admin','admin','manager','staff'
         )
-      )`;
+      ) AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?`;
 
     let result;
 
@@ -644,7 +644,7 @@ async function nxTaskSyncAPI(request, env, url) {
       `).bind(
         input.id,user.id,task.title.trim(),
         task.note || "",task.status,due,rawTask,
-        user.id,session.sub
+        user.id,session.sub,user.id,nxGenerationHeader(request)
       ).run();
 
     } else {
@@ -659,7 +659,7 @@ async function nxTaskSyncAPI(request, env, url) {
         task.title.trim(),task.note || "",
         task.status,due,rawTask,
         input.id,user.id,revision,
-        user.id,session.sub
+        user.id,session.sub,user.id,nxGenerationHeader(request)
       ).run();
     }
 
@@ -707,7 +707,7 @@ async function nxRecordCloud(request,env,url){
  const safe=(v,d=0)=>d<=20&&(!v||typeof v!=="object"||Object.keys(v).every(k=>!["__proto__","constructor","prototype"].includes(k)&&safe(v[k],d+1)));
  if(!record||Array.isArray(record)||!valid(record.id)||!safe(record)||!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)return reply({error:"Invalid record"},400);
  const data=JSON.stringify(record);
- const result=revision===0?await env.DB.prepare("INSERT INTO nx_account_records(owner_id,collection,record_id,data_json,revision) VALUES(?,?,?,?,1) ON CONFLICT DO NOTHING").bind(user.id,collection,record.id,data).run():await env.DB.prepare("UPDATE nx_account_records SET data_json=?,revision=revision+1 WHERE owner_id=? AND collection=? AND record_id=? AND revision=?").bind(data,user.id,collection,record.id,revision).run();
+ const result=revision===0?await env.DB.prepare("INSERT INTO nx_account_records(owner_id,collection,record_id,data_json,revision) SELECT ?,?,?,?,1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? ON CONFLICT DO NOTHING").bind(user.id,collection,record.id,data,user.id,nxGenerationHeader(request)).run():await env.DB.prepare("UPDATE nx_account_records SET data_json=?,revision=revision+1 WHERE owner_id=? AND collection=? AND record_id=? AND revision=? AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?").bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request)).run();
  if(result.meta?.changes!==1)return reply({error:"Record conflict"},409);
  return reply({ok:true,id:record.id,revision:revision+1});
 }
@@ -719,6 +719,7 @@ async function nxCloudFile(request,env,url){
  if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
  const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
  if(!user||user.status!=="active"||!["super_admin","admin","manager","staff","viewer"].includes(user.role)||request.headers.get("X-Nexura-User")!==String(user.id))return reply({error:"Access denied"},403);
+ if(request.method!=="GET"&&nxGenerationHeader(request)!==await nxGeneration(env.DB,user.id))return reply({error:"Workspace changed; reload"},409);
  const id=url.searchParams.get("id")||"";
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(id))return reply({error:"Invalid ID"},400);
  const max=20*1024*1024, chunkSize=256*1024;
@@ -741,13 +742,15 @@ async function nxCloudFile(request,env,url){
    if(!meta)return reply({error:"Missing metadata"},409);
    const counts=await env.DB.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(length(bytes)),0) AS size FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=?").bind(user.id,id).first();
    if(counts.n!==Math.ceil(meta.size/chunkSize)||counts.size!==meta.size)return reply({error:"Incomplete file"},409);
-   await env.DB.prepare("UPDATE nx_cloud_files SET complete=1 WHERE owner_id=? AND file_id=?").bind(user.id,id).run();
+   const done=await env.DB.prepare("UPDATE nx_cloud_files SET complete=1 WHERE owner_id=? AND file_id=? AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?").bind(user.id,id,user.id,nxGenerationHeader(request)).run();
+   if(done.meta?.changes!==1)return reply({error:"Workspace changed"},409);
    return reply({ok:true});
   }
   const {name,mime,size,digest}=data;
   if(typeof name!=="string"||!name||name.length>255||/[\x00-\x1f]/.test(name)||!["application/pdf","image/jpeg","image/png","image/gif","image/webp"].includes(mime)||!Number.isSafeInteger(size)||size<1||size>max||typeof digest!=="string"||! /^[a-f0-9]{64}$/.test(digest))return reply({error:"Invalid metadata"},400);
   if(meta&&(meta.digest!==digest||meta.size!==size||meta.mime!==mime))return reply({error:"File ID conflict"},409);
-  await env.DB.prepare("INSERT INTO nx_cloud_files(owner_id,file_id,name,mime,size,digest) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING").bind(user.id,id,name,mime,size,digest).run();
+  const created=await env.DB.prepare("INSERT INTO nx_cloud_files(owner_id,file_id,name,mime,size,digest) SELECT ?,?,?,?,?,? WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? ON CONFLICT DO NOTHING").bind(user.id,id,name,mime,size,digest,user.id,nxGenerationHeader(request)).run();
+  if(!meta&&created.meta?.changes!==1)return reply({error:"Workspace or attachment changed"},409);
   return reply({ok:true,complete:!!meta?.complete});
  }
  if(request.method==="PUT"){
@@ -760,10 +763,49 @@ async function nxCloudFile(request,env,url){
   const old=await env.DB.prepare("SELECT bytes FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=? AND part=?").bind(user.id,id,Number(part)).first();
   if(old){const a=new Uint8Array(old.bytes),b=new Uint8Array(bytes);if(a.length!==b.length||a.some((v,i)=>v!==b[i]))return reply({error:"Part conflict"},409);return reply({ok:true});}
   if(meta.complete)return reply({error:"File immutable"},409);
-  await env.DB.prepare("INSERT INTO nx_cloud_file_parts(owner_id,file_id,part,bytes) VALUES(?,?,?,?) ON CONFLICT DO NOTHING").bind(user.id,id,Number(part),bytes).run();
+  const saved=await env.DB.prepare("INSERT INTO nx_cloud_file_parts(owner_id,file_id,part,bytes) SELECT ?,?,?,? WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? ON CONFLICT DO NOTHING").bind(user.id,id,Number(part),bytes,user.id,nxGenerationHeader(request)).run();
+  if(saved.meta?.changes!==1)return reply({error:"Workspace or attachment changed"},409);
   return reply({ok:true});
  }
  return reply({error:"Method not allowed"},405);
+}
+
+
+async function nxGeneration(db,id){
+ const row=await db.prepare("SELECT generation FROM nx_business_reset WHERE owner_id=?").bind(id).first();
+ return row?.generation||0;
+}
+const nxGenerationHeader=request=>{const v=request.headers.get("X-Nexura-Generation")||"0";return /^[0-9]{1,12}$/.test(v)?Number(v):-1;};
+async function nxResetBusiness(request,env,url){
+ if(request.method!=="POST")return reply({error:"Method not allowed"},405);
+ if(request.headers.get("Origin")!==url.origin)return reply({error:"Invalid origin"},403);
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
+ const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
+ if(user?.role!=="super_admin"||user.status!=="active")return reply({error:"Super Admin required"},403);
+ const generation=await nxGeneration(env.DB,user.id);
+ if(nxGenerationHeader(request)!==generation)return reply({error:"Workspace changed; reload"},409);
+ const shared=await env.DB.prepare("SELECT 1 AS shared FROM nx_workspaces w JOIN nx_workspace_members m ON m.workspace_id=w.id WHERE w.created_by=? AND m.user_id<>? LIMIT 1").bind(user.id,user.id).first();
+ if(shared)return reply({error:"Shared workspace reset requires separate review"},409);
+ if(Number(request.headers.get("Content-Length")||0)>2048)return reply({error:"Too large"},413);
+ const raw=await request.text();if(encoder.encode(raw).length>2048)return reply({error:"Too large"},413);
+ let input;try{input=JSON.parse(raw)}catch{return reply({error:"Invalid JSON"},400);}
+ const now=Date.now();
+ if(input?.action==="prepare"){
+  const challenge=crypto.randomUUID();
+  const result=await env.DB.prepare("INSERT INTO nx_business_reset(owner_id,generation,challenge,session_id,ready_at,expires_at) VALUES(?,0,?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET challenge=excluded.challenge,session_id=excluded.session_id,ready_at=excluded.ready_at,expires_at=excluded.expires_at WHERE generation=?").bind(user.id,challenge,session.jti,now+10000,now+120000,generation).run();
+  if(result.meta?.changes!==1)return reply({error:"Workspace changed; reload"},409);
+  return reply({ok:true,challenge,waitSeconds:10});
+ }
+ if(input?.action!=="confirm"||input.confirmation!=="RESET ALL BUSINESS DATA"||typeof input.challenge!=="string")return reply({error:"Confirmation required"},400);
+ const execution=crypto.randomUUID();
+ const guard="EXISTS (SELECT 1 FROM nx_business_reset WHERE owner_id=? AND execution_id=?)";
+ const statements=[env.DB.prepare(`UPDATE nx_business_reset SET generation=generation+1,challenge=NULL,session_id=NULL,ready_at=NULL,expires_at=NULL,execution_id=? WHERE owner_id=? AND generation=? AND challenge=? AND session_id=? AND ready_at<=? AND expires_at>=? AND NOT EXISTS(SELECT 1 FROM nx_workspaces w JOIN nx_workspace_members m ON m.workspace_id=w.id WHERE w.created_by=? AND m.user_id<>?) AND EXISTS(SELECT 1 FROM users WHERE id=? AND role='super_admin' AND status='active')`).bind(execution,user.id,generation,input.challenge,session.jti,now,now,user.id,user.id,user.id)];
+ for(const table of ["nx_cloud_file_parts","nx_cloud_files","nx_account_records","tasks"])statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE owner_id=? AND ${guard}`).bind(user.id,user.id,execution));
+ statements.push(env.DB.prepare(`DELETE FROM nx_workspace_records WHERE workspace_id IN (SELECT id FROM nx_workspaces WHERE created_by=?) AND ${guard}`).bind(user.id,user.id,execution));
+ const results=await env.DB.batch(statements);
+ if(results[0].meta?.changes!==1)return reply({error:"Confirmation expired, too early, or already used"},409);
+ return reply({ok:true,generation:generation+1,deleted:results.slice(1).reduce((n,r)=>n+(r.meta?.changes||0),0)});
 }
 
 const nexuraWorker = {
@@ -772,6 +814,7 @@ const nexuraWorker = {
     const path = url.pathname;
 
 
+    if(path==="/api/admin/reset-business"){try{return await nxResetBusiness(request,env,url);}catch{return reply({error:"Reset unavailable; no success confirmed"},503);}}
     if (path === "/api/workspace/staff") {
       return nxStaffWriteAPI(request,env,url);
     }
@@ -1093,6 +1136,7 @@ const nexuraWorker = {
         const headers=renew?{"Set-Cookie":makeCookie(SESSION_COOKIE,await createSession(user,env.SESSION_SECRET,session),Math.min(SESSION_SECONDS,session.absoluteExp-now))}:{};
         return reply({
           authenticated: true,
+          generation: await nxGeneration(env.DB,user.id),
           user: {
             id: user.id,
             email: user.email,
@@ -1401,8 +1445,9 @@ if (request.method === "GET" &&
   if (page.split(marker).length !== 2)
     return reply({error:"Account context missing"},503);
 
+  const generation=await nxGeneration(env.DB,accountId);
   const meta = '<meta name="nx-account-id" content="' +
-    encodeURIComponent(accountId) + '">';
+    encodeURIComponent(accountId) + '"><meta name="nx-generation" content="'+generation+'">';
 
   const output = new Headers(asset.headers);
 
