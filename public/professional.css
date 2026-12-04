@@ -129,3 +129,23 @@ body.nx-workspace-mode #nav .nx-sidebar-close{display:block;background:#edf3fa!i
 .nx-sync-panel{flex:1 1 100%;background:#ffffff0c;border:1px solid #ffffff30;border-radius:12px;padding:12px;min-width:0}.nx-sync-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:14px}.nx-sync-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.nx-sync-item{display:flex;flex-direction:column;gap:6px;padding:10px;background:#ffffff0b;border-radius:8px;min-width:0}.nx-sync-item>span:first-child{font-size:12px;font-weight:700;color:#fff}#nx-sync-feedback{display:block;font-size:11px;margin-top:6px;color:#dce9fa}#nx-sync-all:disabled{opacity:.55;cursor:default}@media(max-width:600px){.nx-sync-grid{grid-template-columns:1fr}.nx-sync-panel{padding:10px}.nx-sync-item{padding:8px}}
 
 #nx-conflicts:empty{display:none}#nx-conflicts details{background:#fff8ec;color:#51391b;border:1px solid #efcf9e;margin:8px 0 0}#nx-conflicts section{padding:10px 0;border-top:1px solid #e5d4bb}#nx-conflicts p{font-size:12px;overflow-wrap:anywhere;margin:6px 0}#nx-conflicts button{margin:4px 6px 0 0}#nx-conflicts summary{color:#71470d!important}
+
+/* Compact sync tile and single reporting action surface */
+.nx-sync-source{display:none!important}
+.nx-sync-grid{grid-template-columns:1fr!important;gap:8px}
+.nx-sync-item{padding:8px 10px!important}
+.nx-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px;font-size:12px;color:#dce9fa}
+.nx-metric{background:#ffffff0b;border:1px solid #ffffff15;border-radius:7px;padding:7px 4px;text-align:center;display:flex;flex-direction:column;gap:4px;min-width:0}
+.nx-metric span{font-size:10px;line-height:1.2;overflow-wrap:anywhere}
+.nx-metric strong{font-size:19px;line-height:1.3;color:white;font-variant-numeric:tabular-nums}
+.nx-metric-warning strong{color:#ffd28c}
+.nx-sync-heading{font-size:16px}
+#nx-sync-feedback:empty,#nx-conflicts:empty{display:none!important}
+body.nx-session-locked .nx-sync-panel{display:none!important}
+#app :is(#taskCsv,#taskPdf,#staffCsv,#staffPdf,#clientCsv,#clientPdf,#nx-premium-csv,#nx-premium-pdf,[data-export],[data-print]){display:none!important}
+#app .nx-premium-actions{display:none!important}
+#app .row:has(>#staffCsv):has(>#staffPdf){display:none!important}
+#nav .nx-sidebar-heading{display:flex;align-items:center;justify-content:space-between;padding:4px 2px 12px;color:#173b67;border-bottom:1px solid #dfe7f0;margin-bottom:6px}
+body.nx-workspace-mode #nav .nx-sidebar-close{display:inline-flex!important;align-items:center;justify-content:center;width:40px;min-height:40px!important;height:40px;padding:0!important;font-size:26px!important;line-height:1!important;border-radius:10px!important;text-align:center!important}
+.nx-logo-title{font-size:27px!important;font-weight:850!important;letter-spacing:1.8px}
+@media(max-width:420px){.nx-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.nx-metric span{font-size:11px}.nx-brand{align-items:center}.nx-logo-title{font-size:24px!important}}
