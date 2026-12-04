@@ -172,6 +172,8 @@ body.nx-session-locked #modal {
   const logout = document.getElementById("nx-logout");
   const eventKey = "nexura_session_logout_event";
 
+  let lastActivity=Date.now();
+  for(const event of ['pointerdown','keydown','touchstart'])window.addEventListener(event,()=>{lastActivity=Date.now();},{passive:true});
   let checking = false;
   let pageActive = true;
   let ending = false;
@@ -214,15 +216,15 @@ body.nx-session-locked #modal {
       return;
     }
 
-    if (lockFirst) lock("Verifying session...");
-
     if (checking) return;
+    if (lockFirst && document.body.classList.contains("nx-session-locked")) lock("Verifying session...");
     checking = true;
 
     try {
       const response = await fetch("/api/auth/me", {
         credentials: "same-origin",
         cache: "no-store",
+        headers: {"X-Nexura-Active": !document.hidden && Date.now()-lastActivity<15*60*1000 ? "1":"0"},
         signal: AbortSignal.timeout(10000)
       });
 
