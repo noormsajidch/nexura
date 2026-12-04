@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFile} from 'node:fs/promises';
+
+const source=await readFile(new URL('../worker.js',import.meta.url),'utf8');
+const {default:worker}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const sql=new DatabaseSync(':memory:');
+sql.exec(`
+CREATE TABLE users(id TEXT PRIMARY KEY,google_sub TEXT,role TEXT,status TEXT,email TEXT,name TEXT);
+CREATE TABLE tasks(id TEXT PRIMARY KEY,owner_id TEXT,title TEXT,description TEXT,status TEXT,due_date TEXT,task_data TEXT,revision INTEGER DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE nx_session_revocations(token_id TEXT PRIMARY KEY,user_id TEXT,expires_at INTEGER);
+INSERT INTO users VALUES('owner','owner-sub','super_admin','active','owner@example.test','Owner'),('other','other-sub','admin','active','other@example.test','Other');
+`);
+for(const name of ['0001_workspace_foundation.sql','0005_account_records.sql','0006_cloud_files.sql','0007_business_reset.sql']){
+ sql.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
+}
+sql.exec(`
+INSERT INTO nx_workspaces(id,name,created_by) VALUES('own','Own','owner'),('other-workspace','Other','other');
+INSERT INTO nx_workspace_members VALUES('own','owner','owner'),('other-workspace','other','owner');
+INSERT INTO nx_workspace_records(workspace_id,collection,record_id,data_json,updated_by) VALUES('own','staff','old-staff','{"id":"old-staff"}','owner'),('other-workspace','staff','other-staff','{"id":"other-staff"}','other');
+INSERT INTO nx_account_records VALUES('owner','staff','old-record','{"id":"old-record"}',1),('other','staff','other-record','{"id":"other-record"}',1);
+INSERT INTO tasks(id,owner_id,title,status,task_data) VALUES('old-task-1','owner','Old task','Planned','{"id":"old-task-1"}'),('other-task','other','Other task','Planned','{"id":"other-task"}');
+INSERT INTO nx_cloud_files(owner_id,file_id,name,mime,size,digest,complete) VALUES('owner','old-file-1','old.pdf','application/pdf',1,'hash',1);
+INSERT INTO nx_cloud_file_parts VALUES('owner','old-file-1',0,X'01');
+`);
+function prep(query,args=[]){
+ return {bind(...v){return prep(query,v);},async first(){return sql.prepare(query).get(...args)||null;},async all(){return {results:sql.prepare(query).all(...args)};},async run(){return {meta:{changes:Number(sql.prepare(query).run(...args).changes)}};}};
+}
+const db={prepare:prep,async batch(stmts){sql.exec('BEGIN');try{const results=[];for(const stmt of stmts)results.push(await stmt.run());sql.exec('COMMIT');return results;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+const origin='https://example.test',secret='test-secret';
+const env={DB:db,SESSION_SECRET:secret};
+async function cookie(id){
+ const payload={id,sub:id+'-sub',ver:2,jti:crypto.randomUUID(),exp:Math.floor(Date.now()/1000)+600};
+ const body=Buffer.from(JSON.stringify(payload)).toString('base64url');
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const sig=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(body));
+ return body+'.'+Buffer.from(sig).toString('base64url');
+}
+const owner=await cookie('owner'),other=await cookie('other');
+async function req(path,body,{token=owner,generation=0,from=origin,method='POST'}={}){
+ return worker.fetch(new Request(origin+path,{method,headers:{Origin:from,Cookie:'nx_session='+token,'Content-Type':'application/json','X-Nexura-User':'owner','X-Nexura-Generation':String(generation)},body:JSON.stringify(body)}),env);
+}
+const reset='/api/admin/reset-business';
+const count=(table,where)=>sql.prepare('SELECT COUNT(*) AS n FROM '+table+' WHERE '+where).get().n;
+test('reset is restricted, countdown enforced, atomic and single use; stale writes blocked',async()=>{
+ assert.equal((await req(reset,{action:'prepare'},{token:other})).status,403);
+ assert.equal((await req(reset,{action:'prepare'},{from:'https://foreign.test'})).status,403);
+ sql.exec("INSERT INTO nx_workspace_members VALUES('own','other','viewer')");
+ assert.equal((await req(reset,{action:'prepare'})).status,409);
+ sql.exec("DELETE FROM nx_workspace_members WHERE workspace_id='own' AND user_id='other'");
+ const prepared=await req(reset,{action:'prepare'});assert.equal(prepared.status,200);
+ const {challenge,waitSeconds}=await prepared.json();assert.equal(waitSeconds,10);
+ const confirm={action:'confirm',challenge,confirmation:'RESET ALL BUSINESS DATA'};
+ assert.equal((await req(reset,confirm)).status,409);
+ assert.equal(count('tasks',"owner_id='owner'"),1);
+ sql.exec("UPDATE nx_business_reset SET ready_at=0 WHERE owner_id='owner'");
+ assert.equal((await req(reset,{...confirm,confirmation:'wrong'})).status,400);
+ const response=await req(reset,confirm);assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await response.json()).generation,1);
+ for(const table of ['tasks','nx_account_records','nx_cloud_files','nx_cloud_file_parts'])assert.equal(count(table,"owner_id='owner'"),0,table);
+ assert.equal(count('nx_workspace_records',"workspace_id='own'"),0);
+ assert.equal(count('nx_workspace_records',"workspace_id='other-workspace'"),1);
+ assert.equal(count('users','1=1'),2);
+ assert.equal(count('tasks',"owner_id='other'"),1);
+ assert.equal(count('nx_account_records',"owner_id='other'"),1);
+ assert.equal((await req(reset,confirm,{generation:1})).status,409);
+ const task={id:'new-task-1',title:'Task',status:'Planned'};
+ assert.equal((await req('/api/tasks/v2',{id:task.id,revision:0,task_data:task})).status,409);
+ assert.equal((await req('/api/cloud/records?collection=staff',{record:{id:'new-record'},revision:0})).status,409);
+ assert.equal((await req('/api/cloud/file?id=new-file-1',{name:'new.pdf',mime:'application/pdf',size:1,digest:'a'.repeat(64)})).status,409);
+ assert.equal((await req('/api/tasks/v2',{id:task.id,revision:0,task_data:task},{generation:1})).status,201);
+ assert.equal((await req('/api/cloud/records?collection=staff',{record:{id:'new-record'},revision:0},{generation:1})).status,200);
+ assert.equal(count('tasks',"owner_id='owner'"),1);
+ assert.equal(count('nx_account_records',"owner_id='owner'"),1);
+});
