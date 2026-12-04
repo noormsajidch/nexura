@@ -219,10 +219,11 @@
 
   function showConflicts(){
     const root=document.getElementById('nx-conflicts');if(!root)return;
+    const wasOpen=root.querySelector('details')?.open===true;
     root.replaceChildren();
     if(!conflicts.length)return;
     const details=document.createElement('details'),summary=document.createElement('summary');
-    summary.textContent='Review '+conflicts.length+' task conflict(s)';details.append(summary);
+    summary.textContent='Review '+conflicts.length+' task conflict(s)';details.open=wasOpen;details.append(summary);
     for(const item of conflicts){
       const section=document.createElement('section'),title=document.createElement('strong');
       title.textContent=item.local.title||item.remote.title||'Task';section.append(title);
@@ -262,7 +263,7 @@
       nxAccount.write('taskQueue',queue);nxAccount.write('taskRevisions',bases);
       if(tile===0&&document.getElementById('modal')?.classList.contains('hidden'))render();
     }catch(e){alert('Conflict not resolved: '+e.message);}
-    finally{busy=false;refresh();}
+    finally{busy=false;const recover=recoveryRequested;recoveryRequested=false;refresh(recover);}
   }
 
   window.NexuraTaskReview=
