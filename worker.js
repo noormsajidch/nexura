@@ -4,6 +4,7 @@ const ADMIN_EMAIL = "noormsajid.ch@gmail.com";
 const SESSION_COOKIE = "nx_session";
 const STATE_COOKIE = "nx_oauth_state";
 const SESSION_SECONDS = 8 * 60 * 60;
+const IDLE_SECONDS = 2 * 60 * 60;
 
 function reply(data, status = 200, headers = {}) {
   return Response.json(data, {
@@ -85,7 +86,7 @@ async function createSession(user, secret, previous=null, activityAge=0) {
     sub: user.google_sub,
     exp: Math.min(Math.floor(Date.now()/1000)+SESSION_SECONDS, previous?.absoluteExp||Math.floor(Date.now()/1000)+24*60*60),
     absoluteExp: previous?.absoluteExp||Math.floor(Date.now()/1000)+24*60*60,
-    idleExp: Math.floor(Date.now()/1000)+600-activityAge,
+    idleExp: Math.floor(Date.now()/1000)+IDLE_SECONDS-activityAge,
     ver: 2,
     jti: previous?.jti||crypto.randomUUID()
   };
@@ -1135,8 +1136,8 @@ const nexuraWorker = {
 
         const now=Math.floor(Date.now()/1000);
         const ageRaw=request.headers.get("X-Nexura-Activity-Age");
-        const age=ageRaw!==null&&/^[0-9]{1,3}$/.test(ageRaw)?Number(ageRaw):600;
-        const renew=request.headers.get("X-Nexura-Active")==="1" && age<600 && (session.absoluteExp??now+SESSION_SECONDS)>now && (!session.idleExp||now+600-age>session.idleExp+5||session.exp-now<SESSION_SECONDS-300);
+        const age=ageRaw!==null&&/^[0-9]{1,4}$/.test(ageRaw)?Number(ageRaw):IDLE_SECONDS;
+        const renew=request.headers.get("X-Nexura-Active")==="1" && age<IDLE_SECONDS && (session.absoluteExp??now+SESSION_SECONDS)>now && (!session.idleExp||now+IDLE_SECONDS-age>session.idleExp+5||session.exp-now<SESSION_SECONDS-300);
         const headers=renew?{"Set-Cookie":makeCookie(SESSION_COOKIE,await createSession(user,env.SESSION_SECRET,session,age),Math.min(SESSION_SECONDS,(session.absoluteExp??now+SESSION_SECONDS)-now))}:{};
         return reply({
           authenticated: true,
