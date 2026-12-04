@@ -58,7 +58,10 @@
     .nx-report-menu[open] {flex:1 0 100%;max-width:100%;}
     .nx-report-menu[open] > summary {width:max-content;}
     .nx-report-search-field {display:flex;flex-direction:column;gap:5px;flex:1 1 180px;min-width:0!important;}
-    .nx-report-search-field input {max-width:none!important;width:100%;}
+    .nx-report-search-field input {max-width:none!important;width:100%;min-width:0!important;}
+    .nx-report-toolbar > .nx-report-search-field {flex:1 0 100%;width:100%;margin:0!important;}
+    .nx-report-toolbar > .nx-report-menu {flex-shrink:0;}
+    .nx-report-menu > summary {background:#2563EB!important;color:white!important;}
     .nx-report-menu > summary {
       list-style:none;
       cursor:pointer;
@@ -623,9 +626,7 @@
       const q = search.value.trim().toLowerCase();
 
       filtered = original.filter(row => {
-        const haystack = searchField.value === "all"
-          ? Array.from(row.cells).map(txt).join(" ")
-          : txt(row.cells[Number(searchField.value)]);
+        const haystack = Array.from(row.cells).map(txt).join(" ");
 
         if (!haystack.toLowerCase().includes(q)) {
           return false;
