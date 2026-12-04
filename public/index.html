@@ -174,7 +174,7 @@ body.nx-session-locked #modal {
   const logout = document.getElementById("nx-logout");
   const eventKey = "nexura_session_logout_event";
 
-  const idleLimit=10*60*1000;
+  const idleLimit=2*60*60*1000;
   let lastActivity=Date.now();
   let verified=false;
   let idleEnding=false;
@@ -223,7 +223,7 @@ body.nx-session-locked #modal {
     if(ending||idleEnding||!verified||Date.now()-lastActivity<idleLimit)return;
     idleEnding=true;ending=true;lock("Session expired");
     try{await fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",signal:AbortSignal.timeout(10000)});}catch{}
-    goLogin("You were inactive for 10 minutes. Sign in again to continue.");
+    goLogin("You were inactive for 2 hours. Sign in again to continue.");
   }
 
   async function checkSession(lockFirst = false) {
