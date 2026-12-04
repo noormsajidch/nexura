@@ -79,13 +79,14 @@ async function hmacKey(secret) {
   );
 }
 
-async function createSession(user, secret) {
+async function createSession(user, secret, previous=null) {
   const payload = {
     id: user.id,
     sub: user.google_sub,
-    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS,
+    exp: Math.min(Math.floor(Date.now()/1000)+SESSION_SECONDS, previous?.absoluteExp||Math.floor(Date.now()/1000)+24*60*60),
+    absoluteExp: previous?.absoluteExp||Math.floor(Date.now()/1000)+24*60*60,
     ver: 2,
-    jti: crypto.randomUUID()
+    jti: previous?.jti||crypto.randomUUID()
   };
 
   const body = base64url(
@@ -1087,6 +1088,9 @@ const nexuraWorker = {
           }, 401);
         }
 
+        const now=Math.floor(Date.now()/1000);
+        const renew=request.headers.get("X-Nexura-Active")==="1" && Number.isSafeInteger(session.absoluteExp) && session.absoluteExp>now && session.exp-now<SESSION_SECONDS-300;
+        const headers=renew?{"Set-Cookie":makeCookie(SESSION_COOKIE,await createSession(user,env.SESSION_SECRET,session),Math.min(SESSION_SECONDS,session.absoluteExp-now))}:{};
         return reply({
           authenticated: true,
           user: {
@@ -1095,7 +1099,7 @@ const nexuraWorker = {
             name: user.name,
             role: user.role
           }
-        });
+        },200,headers);
       } catch {
         return reply({
           error: "Authentication check failed"
@@ -1143,7 +1147,7 @@ const nexuraWorker = {
           ).bind(
             session.jti,
             session.id,
-            session.exp
+            session.absoluteExp || session.exp
           ).run();
         }
       } catch {
