@@ -691,7 +691,7 @@ async function nxRecordCloud(request,env,url){
  if(!user||user.status!=="active"||!["super_admin","admin","manager","staff","viewer"].includes(user.role))return reply({error:"Access denied"},403);
  if(request.headers.get("X-Nexura-User")!==String(user.id))return reply({error:"Account mismatch"},403);
  const collection=url.searchParams.get("collection");
- const allowed=["staff","customers","policies","criteria","targets","cashbooks","transactions","files","movements","renewals","events","attachments","performanceEntries"];
+ const allowed=["staff","customers","policies","criteria","targets","cashbooks","transactions","files","movements","renewals","events","attachments","performanceEntries","dispatches","customLists","customRows"];
  const valid=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(v)&&!["constructor","prototype","__proto__"].includes(v);
  if(!allowed.includes(collection))return reply({error:"Invalid collection"},400);
  if(request.method==="GET"){
