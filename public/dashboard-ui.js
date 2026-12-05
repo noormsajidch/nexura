@@ -13,7 +13,7 @@
   const b=document.getElementById('nx-record-sync').textContent.match(/(\d+) synced \| (\d+) held \| (\d+) errors/);
   const root=document.getElementById('nx-combined-metrics');
   const pairs=[['Synced',a&&b?+a[1]+ +b[1]:null],['Device only',a?+a[2]:null],['Cloud only',a?+a[3]:null],['Conflicts',a?+a[4]:null],['Held',b?+b[2]:null],['Errors',b?+b[3]:null],['Invalid',a?+a[5]:null]];
-  root.replaceChildren(...pairs.map(([label,n])=>{const d=document.createElement('div'),l=document.createElement('span'),v=document.createElement('strong');d.className='nx-metric';l.textContent=label;v.textContent=n===null?'—':n;if(n>0&&['Conflicts','Held','Errors','Invalid'].includes(label))d.classList.add('nx-metric-warning');d.append(l,v);return d;}));
+  root.replaceChildren(...pairs.map(([label,n])=>{const d=document.createElement('div'),l=document.createElement('span'),v=document.createElement('strong');d.className='nx-metric';l.textContent=label;v.textContent=n===null?'—':n;if(n>0&&['Conflicts','Held','Errors','Invalid'].includes(label))d.classList.add('nx-metric-warning');d.append(l,v);if(n>0&&['Held','Errors'].includes(label)){d.setAttribute('role','button');d.tabIndex=0;const open=()=>{const detail=document.getElementById(label==='Errors'?'nx-error-details':'nx-held-details');if(detail&&!detail.hidden){detail.open=true;detail.scrollIntoView({block:'nearest'});}};d.onclick=open;d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}};}return d;}));
   root.setAttribute('aria-label',pairs.map(([k,v])=>k+': '+(v??'unavailable')).join(', '));
  }
  for(const id of ['nx-sync-review','nx-record-sync'])new MutationObserver(metrics).observe(document.getElementById(id),{childList:true,subtree:true,characterData:true});
