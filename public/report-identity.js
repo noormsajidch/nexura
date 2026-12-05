@@ -12,11 +12,13 @@ function setUser(value){
  const phone=field('Phone number',profile.phone,'tel',false),office=field('Office name',profile.office,'text',false);
  const save=document.createElement('button');save.type='submit';save.className='primary';save.textContent='Save profile';form.append(save);
  const status=document.createElement('p');status.setAttribute('role','status');form.append(status);
- form.onsubmit=e=>{e.preventDefault();if(!user||document.body.classList.contains('nx-session-locked'))return;try{const next={phone:phone.value.trim(),office:office.value.trim()};nxAccount.write('reportIdentity',next);profile=next;status.textContent='Saved on this device.';}catch{status.textContent='Could not save profile.';}};
+ form.onsubmit=e=>{e.preventDefault();if(!user||document.body.classList.contains('nx-session-locked'))return;try{const next={phone:phone.value.trim(),office:office.value.trim()};nxAccount.write('reportIdentity',next);profile=next;status.textContent='Saved on this device.';collapse();}catch{status.textContent='Could not save profile.';}};
  panel.append(form);
 }
 button.addEventListener('click',()=>{if(!user||document.body.classList.contains('nx-session-locked'))return;panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));});
-function clear(){user=null;profile={};panel.hidden=true;panel.replaceChildren();button.setAttribute('aria-expanded','false');}
+function collapse(){panel.hidden=true;button.setAttribute('aria-expanded','false');}
+function clear(){user=null;profile={};collapse();panel.replaceChildren();}
+document.addEventListener('click',e=>{if(!panel.hidden&&!panel.contains(e.target)&&!button.contains(e.target))collapse();},true);
 function get(){return user?{name:user.name,phone:profile.phone||'',office:profile.office||''}:{name:'',phone:'',office:''};}
-window.NexuraReportIdentity=Object.freeze({setUser,clear,get});
+window.NexuraReportIdentity=Object.freeze({setUser,clear,get,collapse});
 })();
