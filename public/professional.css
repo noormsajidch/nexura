@@ -207,3 +207,10 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
 #nx-auth-email{background:transparent!important;border:0!important;text-align:left;font-weight:650;color:var(--brand-navy)!important;width:auto}
 #nx-account-profile{flex:1 1 100%;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
 #nx-account-profile form{display:grid;gap:10px}#nx-account-profile label{display:grid;gap:4px}#nx-account-profile[hidden]{display:none!important}
+
+/* Staff profile */
+.nx-staff-hero{text-align:center;padding:18px 12px;overflow-wrap:anywhere}.nx-staff-hero h2{margin:12px 0 6px}.nx-staff-hero p{margin:6px 0;color:#475569}.nx-staff-avatar{margin:auto;width:84px;height:84px;border-radius:50%;background:#e0f2f1;color:#0f766e;display:grid;place-items:center;font-size:27px;font-weight:700}.nx-staff-identifiers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px 0}.nx-staff-identifiers>div{min-width:0;overflow-wrap:anywhere}.nx-staff-identifiers small,.nx-staff-identifiers strong{display:block}.nx-staff-identifiers small{color:#475569;margin-bottom:4px}.nx-staff-section{border:1px solid #dce4ee;border-radius:10px;padding:14px;margin:12px 0}.nx-staff-section summary{font-weight:650;cursor:pointer}.nx-staff-linked-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #edf0f4}.nx-staff-linked-row span{min-width:0;overflow-wrap:anywhere}.nx-staff-linked-row button{flex-shrink:0}@media(max-width:480px){.nx-staff-linked-row{align-items:flex-start}.nx-staff-linked-row button{font-size:12px;padding:6px}}
+
+.nx-nav-icon{width:17px;height:17px;min-width:17px;vertical-align:-3px;margin-inline-end:7px;color:#0875c1;display:inline-block;pointer-events:none}#nav button.active .nx-nav-icon{color:inherit}.tabs button.active .nx-nav-icon{color:inherit}.nx-staff-section summary .nx-nav-icon{width:16px;height:16px;min-width:16px}
+
+.nx-rate-warning{color:#b91c1c;font-size:13px;font-weight:600;line-height:1.5}button.primary .nx-nav-icon,button.danger .nx-nav-icon{color:inherit}

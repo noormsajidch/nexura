@@ -31,7 +31,7 @@
  }
  async function download(id){
   try{
-   const meta=await call(id);if(!meta.ok||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>20*1024*1024)return null;
+   const meta=await call(id);if(!meta.ok||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>50*1024*1024)return null;
    const parts=[];for(let i=0;i<Math.ceil(meta.size/chunk);i++)parts.push(await call(id,'GET',undefined,i));
    const blob=new Blob(parts,{type:meta.mime});
    if(blob.size!==meta.size||await digest(blob)!==meta.digest||await attachmentType(blob)!==meta.mime)return null;
