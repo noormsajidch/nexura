@@ -34,6 +34,7 @@
  bindGlobal=function(){oldBind();const b=document.getElementById('nx-bulk-staff');if(b)b.onclick=openBulkStaff;};
  const oldProfile=staffProfile;
  staffProfile=function(i){
+  if(window.NexuraStaffProfile){oldProfile(i);return;}
   oldProfile(i);const s=get('staff',i);if(!s)return;
   const body=document.getElementById('modalBody');if(!body)return;
   const h=body.querySelector('h2');if(h)h.textContent=s.name||'Staff Profile';
