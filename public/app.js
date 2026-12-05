@@ -207,7 +207,7 @@ try{const type=await attachmentType(file);
 const safeFile=new File([file],file.name,{type});
 const fid=await storeAttachment(safeFile);const previous=old.attachmentId;update(collection,recordId,{attachmentId:fid,attachmentName:file.name,attachment:file.name});if(previous){try{await removeAttachment(previous)}catch(e){console.warn('Old attachment cleanup failed',e)}}return true}catch(e){alert('File could not be stored: '+e.message);return false}}
 function modal(title,html,onSubmit){$('#modalBody').innerHTML=`<div class="row"><h2>${esc(title)}</h2><button class="secondary small" id="closeModal">Close</button></div><form id="editForm">${html}<div class="row start"><button class="primary" type="submit">Save</button></div></form>`;$('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;$('#editForm').onsubmit=async e=>{e.preventDefault();const form=e.target,button=form.querySelector('[type=submit]');button.disabled=true;try{const data=formData(form);if(await onSubmit(data,form)!==false){closeModal();render()}}catch(err){alert('Save failed: '+err.message)}finally{button.disabled=false}}}
-function closeModal(){$('#modal').classList.add('hidden')}
+function closeModal(){if(window.NexuraStaffProfile?.returnToStaff())return;$('#modal').classList.add('hidden')}
 function table(headers,records,renderRow){return `<div class="scroll"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${records.length?records.map(renderRow).join(''):`<tr><td colspan="${headers.length}" class="empty">No records yet</td></tr>`}</tbody></table></div>`}
 
 // NEXURA Security Patch 04
