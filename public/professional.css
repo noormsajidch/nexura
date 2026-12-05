@@ -199,3 +199,11 @@ body.nx-workspace-mode #nav .nx-sidebar-close{background:var(--surface-dark)!imp
  table.nx-mobile-cards td button{margin:3px 6px 3px 0;white-space:normal}
  .scroll:has(>table.nx-mobile-cards){overflow-x:visible!important;min-width:0!important;border:0!important;background:transparent!important}
 }
+
+/* Account identity and unified menu control */
+.nx-logo-title{background:var(--surface)!important;color:var(--brand-navy)!important;padding:8px!important}
+.nx-brand-accent{color:#0f766e!important}
+body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:white!important;border:1px solid #334155!important;text-align:left;margin-bottom:6px}
+#nx-auth-email{background:transparent!important;border:0!important;text-align:left;font-weight:650;color:var(--brand-navy)!important;width:auto}
+#nx-account-profile{flex:1 1 100%;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+#nx-account-profile form{display:grid;gap:10px}#nx-account-profile label{display:grid;gap:4px}#nx-account-profile[hidden]{display:none!important}
