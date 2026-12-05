@@ -1,6 +1,6 @@
 "use strict";
 (function(){
- const collections=['staff','customers','policies','criteria','targets','cashbooks','transactions','files','movements','renewals','events','attachments','performanceEntries'];
+ const collections=['staff','customers','policies','criteria','targets','cashbooks','transactions','files','movements','renewals','events','attachments','performanceEntries','dispatches','customLists','customRows'];
  const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
  const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
  const clone=v=>JSON.parse(JSON.stringify(v));
@@ -55,7 +55,13 @@
       if(!alive())return;
       if(!valid(id)){held++;continue;}
       const local=db[collection].find(x=>x.id===id),row=remote.get(id),prior=Object.hasOwn(base,id)?base[id]:null;
-      const action=decide(local,row,prior,recover);
+      let action=decide(local,row,prior,recover);
+      if(collection==='files'){
+       if(row?.record.deletedAt&&!local?.deletedAt)action='download';
+       else if(local?.deletedAt&&!row)action='create';
+       else if(local?.deletedAt&&row&&!row.record.deletedAt)action='update';
+       else if(local?.deletedAt&&row?.record.deletedAt&&!equal(local,row.record))action='download';
+      }
       if(action==='matching'){if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId)){held++;continue;}base[id]=clone(row);synced++;}
       else if(action==='download'){
        if(!local)db[collection].push(clone(row.record));else db[collection][db[collection].indexOf(local)]=clone(row.record);

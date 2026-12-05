@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const src=await readFile(new URL('../public/promotion-engine.js',import.meta.url),'utf8');
+const root={};new Function('window',src)(root);
+const evaluate=root.NexuraPromotionEngine.evaluate;
+const staff={id:'s',designation:'Senior Sales Manager',education:'Matric',mmsc:'yes',ssmSince:'2024-01-01',ssmContinuous:'yes'};
+const row=y=>({staff:'s',kind:'period',verified:'yes',note:'Verified annual statement',periodStart:y+'-01-01',cutoff:y+'-12-31',fresh:12000000,persistency:80,distinctLives:325,juniorsPromotion:3});
+const records=[row(2024),row(2025),{...row(2026),fresh:16000000,renewal:4000000,renewalPersistency:90,productiveSR:25,srQuotaVerified:'yes',salarySavingVerified:'yes',sourceConfirmed:'yes',livesYear:'2026',smYear:'2025',fypThreshold:'33190924',aggregate:50,interview:5}];
+const criterion=category=>({regularPromotion:{category}});
+test('verified complete evidence qualifies recorded A and B requirements',()=>{for(const c of ['A','B'])assert.equal(evaluate(staff,criterion(c),records,'2027-01-01').complete,true);});
+test('missing, duplicate, future or unverified annual evidence cannot qualify',()=>{for(const entries of [records.slice(0,2),[...records,records[0]],records.map(r=>({...r,verified:'no'}))])assert.equal(evaluate(staff,criterion('A'),entries,'2027-01-01').complete,false);assert.equal(evaluate(staff,criterion('A'),records,'2026-12-05').complete,false);});
+test('different A and B thresholds and unresolved source conflict',()=>{const rows=records.map(r=>({...r,distinctLives:250,juniorsPromotion:2,productiveSR:20}));assert.equal(evaluate(staff,criterion('A'),rows,'2027-01-01').complete,false);assert.equal(evaluate(staff,criterion('B'),rows,'2027-01-01').complete,true);rows[2].sourceConfirmed='';assert.equal(evaluate(staff,criterion('B'),rows,'2027-01-01').complete,false);});
