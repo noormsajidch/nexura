@@ -9,7 +9,7 @@ case'performanceEntries':tile=1;tab='';render();performanceForm(r.staff,k);break
 case'customers':tile=2;tab=stages.includes(r.stage)?r.stage:stages[0];selectedClientStaff=r.staff||'';render();clientProfile(k);break;
 case'policies':tile=2;tab='Policy Records';selectedClientStaff=r.staff||'';render();if(get('customers',r.customer))clientProfile(r.customer);else detail(c,r);break;
 case'cashbooks':case'transactions':tile=3;tab='Cashbooks';selectedBook=c==='cashbooks'?k:r.book;render();if(c==='transactions')detail(c,r);break;
-case'files':tile=4;tab='File Records';render();fileForm(k);break;
+case'files':tile=4;tab=r.type==='Reference Document'?'Reference Library':'File Records';render();if(r.type==='Reference Document')window.NexuraReferenceLibrary.open(k);else fileForm(k);break;
 case'dispatches':tile=4;tab='Head Office Dispatch';render();window.NexuraOfficeTools.openDispatch(k);break;
 case'customLists':case'customRows':tile=4;tab='Custom Lists';render();if(c==='customLists')window.NexuraOfficeTools.openList(k);else window.NexuraOfficeTools.openRow(r.listId,k);break;
 }}
