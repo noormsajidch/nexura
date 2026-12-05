@@ -811,12 +811,42 @@ async function nxResetBusiness(request,env,url){
  return reply({ok:true,generation:generation+1,deleted:results.slice(1).reduce((n,r)=>n+(r.meta?.changes||0),0)});
 }
 
+
+async function nxManageAccounts(request,env,url){
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
+ const admin=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
+ if(admin?.role!=="super_admin"||admin.status!=="active")return reply({error:"Super Admin required"},403);
+ if(request.method==="GET"){
+  const rows=await env.DB.prepare("SELECT id,email,name,role,status FROM users ORDER BY email LIMIT 501").all();
+  return reply({ok:true,users:rows.results.slice(0,500),truncated:rows.results.length>500});
+ }
+ if(request.method!=="POST"||request.headers.get("Origin")!==url.origin)return reply({error:"Access denied"},403);
+ const raw=await request.text();if(raw.length>4096)return reply({error:"Request too large"},413);
+ let p;try{p=JSON.parse(raw)}catch{return reply({error:"Invalid JSON"},400);}
+ const roles=["admin","manager","staff","viewer"];
+ if(p?.action==="invite"){
+  const email=String(p.email||"").trim().toLowerCase();
+  if(email.length>254||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||!roles.includes(p.role))return reply({error:"Invalid email or role"},400);
+  const existing=await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE").bind(email).first();
+  if(existing)return reply({error:"Account already exists"},409);
+  const result=await env.DB.prepare("INSERT INTO users(id,email,name,role,status) SELECT ?,?,?,?,'active' WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND google_sub=? AND role='super_admin' AND status='active')").bind(crypto.randomUUID(),email,email,p.role,session.id,session.sub).run();
+  return result.meta?.changes===1?reply({ok:true}):reply({error:"Access changed"},403);
+ }
+ if(p?.action==="role"&&roles.includes(p.role)&&typeof p.id==="string"&&p.id!==session.id){
+  const result=await env.DB.prepare("UPDATE users SET role=? WHERE id=? AND role<>'super_admin' AND EXISTS(SELECT 1 FROM users WHERE id=? AND google_sub=? AND role='super_admin' AND status='active')").bind(p.role,p.id,session.id,session.sub).run();
+  return result.meta?.changes===1?reply({ok:true}):reply({error:"Account not updated"},409);
+ }
+ return reply({error:"Invalid action"},400);
+}
+
 const nexuraWorker = {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
 
 
+    if(path==="/api/admin/accounts"){try{return await nxManageAccounts(request,env,url);}catch{return reply({error:"Account management unavailable"},503);}}
     if(path==="/api/admin/reset-business"){try{return await nxResetBusiness(request,env,url);}catch{return reply({error:"Reset unavailable; no success confirmed"},503);}}
     if (path === "/api/workspace/staff") {
       return nxStaffWriteAPI(request,env,url);
