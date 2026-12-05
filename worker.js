@@ -726,7 +726,7 @@ async function nxCloudFile(request,env,url){
  if(request.method!=="GET"&&nxGenerationHeader(request)!==await nxGeneration(env.DB,user.id))return reply({error:"Workspace changed; reload"},409);
  const id=url.searchParams.get("id")||"";
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(id))return reply({error:"Invalid ID"},400);
- const max=20*1024*1024, chunkSize=256*1024;
+ const max=50*1024*1024, chunkSize=256*1024;
  const meta=await env.DB.prepare("SELECT name,mime,size,digest,complete FROM nx_cloud_files WHERE owner_id=? AND file_id=?").bind(user.id,id).first();
  if(request.method==="GET"){
   if(!meta?.complete)return reply({error:"File unavailable"},404);
