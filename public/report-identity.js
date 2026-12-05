@@ -15,10 +15,12 @@ function setUser(value){
  form.onsubmit=e=>{e.preventDefault();if(!user||document.body.classList.contains('nx-session-locked'))return;try{const next={phone:phone.value.trim(),office:office.value.trim()};nxAccount.write('reportIdentity',next);profile=next;status.textContent='Saved on this device.';collapse();}catch{status.textContent='Could not save profile.';}};
  panel.append(form);
 }
-button.addEventListener('click',()=>{if(!user||document.body.classList.contains('nx-session-locked'))return;panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));});
-function collapse(){panel.hidden=true;button.setAttribute('aria-expanded','false');}
+button.addEventListener('click',()=>{if(!user||document.body.classList.contains('nx-session-locked'))return;if(panel.hidden){panel.hidden=false;panel.style.removeProperty('display');button.setAttribute('aria-expanded','true');}else collapse();});
+function collapse(){panel.hidden=true;panel.style.setProperty('display','none','important');button.setAttribute('aria-expanded','false');}
 function clear(){user=null;profile={};collapse();panel.replaceChildren();}
-document.addEventListener('click',e=>{if(!panel.hidden&&!panel.contains(e.target)&&!button.contains(e.target))collapse();},true);
+for(const event of ['pointerdown','click'])document.addEventListener(event,e=>{if(!panel.hidden&&!panel.contains(e.target)&&!button.contains(e.target))collapse();},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')collapse();});
+collapse();
 function get(){return user?{name:user.name,phone:profile.phone||'',office:profile.office||''}:{name:'',phone:'',office:''};}
 window.NexuraReportIdentity=Object.freeze({setUser,clear,get,collapse});
 })();
