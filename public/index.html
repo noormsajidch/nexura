@@ -146,8 +146,8 @@ body.nx-session-locked #modal {
 <section id="nx-session-screen" class="panel" hidden style="max-width:440px;margin:32px auto;text-align:center"><h2>Session expired</h2><p></p><button class="primary" type="button">Sign in again</button></section>
 <script src="account-storage.js?v=nx-35"></script>
 <script src="promotion-engine.js?v=2"></script>
-<script src="app.js?v=nx-36"></script>
-<script src="workspace-ui.js?v=nx-32"></script>
+<script src="app.js?v=nx-37"></script>
+<script src="workspace-ui.js?v=nx-37"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
 <script src="promotion-review.js?v=8"></script>
@@ -168,7 +168,7 @@ body.nx-session-locked #modal {
 <script src="business-reset.js?v=1"></script>
 <script src="mobile-record-cards.js?v=1"></script>
 <script src="account-management.js?v=1"></script>
-<script src="report-identity.js?v=1"></script>
+<script src="report-identity.js?v=2"></script>
 <script src="office-tools.js?v=2"></script>
 <script src="global-search.js?v=1"></script>
 <script>
@@ -337,6 +337,20 @@ body.nx-session-locked #modal {
       checking = false;
     }
   }
+
+  // Native file pickers suspend the page and temporarily clear the UI role.
+  // Reuse the existing verification flow, never trust the pre-picker role.
+  window.NexuraVerifyImportAdmin = async function(){
+    const deadline=Date.now()+45000;
+    while(!ending&&!accountChanged&&Date.now()<deadline&&(document.hidden||!pageActive||checking)){
+      await new Promise(resolve=>setTimeout(resolve,150));
+    }
+    if(ending||accountChanged||document.hidden||!pageActive)throw Error("Session unavailable. Reopen NEXURA and sign in again.");
+    await checkSession(true);
+    if(ending||accountChanged||document.body.classList.contains("nx-session-locked"))throw Error("Session verification could not complete. Retry connection before importing.");
+    if(!["admin","super_admin"].includes(document.body.dataset.nxRole))throw Error("An authorized admin account is required.");
+    return true;
+  };
 
   logout.addEventListener("click", async () => {
     if (ending) return;
