@@ -1,6 +1,7 @@
 "use strict";
 (()=>{
  const panel=document.getElementById('nx-sync-panel'),header=document.querySelector('.nx-account'),admin=document.getElementById('nx-admin'),nav=document.getElementById('nav'),toggle=document.getElementById('nx-menu-toggle');
+ function park(){if(panel.parentNode!==header)header.append(panel);panel.hidden=true;}
  function place(){
   const host=document.getElementById('nx-dashboard-sync');
   if(host){if(panel.parentNode!==host)host.append(panel);panel.hidden=false;}
@@ -16,7 +17,7 @@
   root.setAttribute('aria-label',pairs.map(([k,v])=>k+': '+(v??'unavailable')).join(', '));
  }
  for(const id of ['nx-sync-review','nx-record-sync'])new MutationObserver(metrics).observe(document.getElementById(id),{childList:true,subtree:true,characterData:true});
- window.NexuraDashboard=Object.freeze({place});
+ window.NexuraDashboard=Object.freeze({place,park});
  place();metrics();
  if(!document.body.classList.contains('nx-workspace-mode')){const btn=nav.querySelector('[data-tile="6"]');if(btn)btn.click();}
 })();

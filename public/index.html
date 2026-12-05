@@ -122,7 +122,7 @@ body.nx-session-locked #modal {
   <small id="nx-sync-feedback" role="status"></small>
 </section>
     <button class="secondary" id="nx-admin" type="button" hidden style="display:none!important">Admin</button>
-    <button id="nx-logout" type="button">Logout</button>
+    <button id="nx-logout" type="button">Sign Out</button>
   </div>
 </header>
 
@@ -145,7 +145,7 @@ body.nx-session-locked #modal {
 
 <section id="nx-session-screen" class="panel" hidden style="max-width:440px;margin:32px auto;text-align:center"><h2>Session expired</h2><p></p><button class="primary" type="button">Sign in again</button></section>
 <script src="account-storage.js?v=nx-reset-23"></script>
-<script src="app.js?v=nx-25-hotfix"></script>
+<script src="app.js?v=nx-26"></script>
 <script src="workspace-ui.js?v=nx-24"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
@@ -163,7 +163,7 @@ body.nx-session-locked #modal {
 <script src="record-cloud-sync.js?v=19"></script>
 <script src="task-sync-review.js?v=nx-19-conflict"></script>
 <script src="sync-panel.js?v=21"></script>
-<script src="dashboard-ui.js?v=21"></script>
+<script src="dashboard-ui.js?v=26"></script>
 <script src="business-reset.js?v=1"></script>
 <script>
 // NEXURA Security Patch 05
@@ -226,6 +226,24 @@ body.nx-session-locked #modal {
     goLogin("You were inactive for 2 hours. Sign in again to continue.");
   }
 
+  async function verifyRequest(){
+    let failure;
+    for(let attempt=0;attempt<3;attempt++){
+      if(ending||document.hidden||!pageActive)throw Error("Verification interrupted");
+      try{
+        const response=await fetch("/api/auth/me",{
+          credentials:"same-origin",cache:"no-store",
+          headers:{"X-Nexura-Active":Date.now()-lastActivity<idleLimit?"1":"0","X-Nexura-Activity-Age":String(Math.max(0,Math.floor((Date.now()-lastActivity)/1000)))},
+          signal:AbortSignal.timeout(12000)
+        });
+        if(response.ok||response.status===401||response.status===403)return response;
+        failure=Error("Authentication service returned HTTP "+response.status);
+        if(response.status<500&&response.status!==429)throw failure;
+      }catch(error){failure=error;}
+      if(attempt<2)await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)));
+    }
+    throw failure;
+  }
   async function checkSession(lockFirst = false) {
     if (ending || accountChanged || document.hidden) return;
     if(verified&&Date.now()-lastActivity>=idleLimit){checkIdle();return;}
@@ -240,12 +258,7 @@ body.nx-session-locked #modal {
     checking = true;
 
     try {
-      const response = await fetch("/api/auth/me", {
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: {"X-Nexura-Active": !document.hidden && Date.now()-lastActivity<idleLimit ? "1":"0","X-Nexura-Activity-Age":String(Math.max(0,Math.floor((Date.now()-lastActivity)/1000)))},
-        signal: AbortSignal.timeout(10000)
-      });
+      const response = await verifyRequest();
 
       if (ending) return;
 
@@ -272,7 +285,7 @@ body.nx-session-locked #modal {
 
       if (userId !== null && userId !== currentId) {
         accountChanged = true;
-        lock("Account changed. Please log out.");
+        lock("Account changed. Please sign out.");
         return;
       }
 
@@ -304,7 +317,7 @@ body.nx-session-locked #modal {
       }
 
     } catch (error) {
-      if (!ending) {
+      if (!ending && !document.hidden && pageActive) {
         lock("Session verification unavailable");
         const screen=document.getElementById("nx-session-screen");screen.hidden=false;
         screen.querySelector("h2").textContent="Connection unavailable";
@@ -347,7 +360,7 @@ body.nx-session-locked #modal {
     } catch (error) {
       ending = false;
       logout.disabled = false;
-      lock("Logout failed. Please retry.");
+      lock("Sign out failed. Please retry.");
       checkSession(true);
     }
   });
