@@ -4,11 +4,13 @@
  const mobile=matchMedia('(max-width: 800px)');
  let entered=false,open=false;
  function ensureClose(){
-  if(nav.querySelector('.nx-sidebar-heading'))return;
-  const heading=document.createElement('div');heading.className='nx-sidebar-heading';heading.textContent='Menu';nav.prepend(heading);
+  nav.querySelector('.nx-sidebar-heading')?.remove();
+  if(toggle.parentNode===nav)return;
+  if(open)nav.prepend(toggle);
  }
  function setOpen(value){
   open=!!value;body.classList.toggle('nx-sidebar-open',open);
+  if(!open&&toggle.parentNode===nav)document.querySelector('.nx-brand').prepend(toggle);
   ensureClose();
   toggle.setAttribute('aria-expanded',String(open));
   toggle.setAttribute('aria-label',open?'Close navigation':'Open navigation');
@@ -44,6 +46,7 @@
  let lastTile=tile,lastTab=tab;
  const previousRender=render;
  render=function(){
+  if(toggle.parentNode===nav)document.querySelector('.nx-brand').prepend(toggle);
   previousRender();
   if(entered)ensureClose();
   normalize(app);panels();
