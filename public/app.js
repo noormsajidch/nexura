@@ -149,7 +149,7 @@ async function removeAttachment(fid){if(fid)await fileOperation('readwrite',fid,
 
 // NEXURA Security Patch 02
 async function attachmentType(file) {
-  if (!file || !file.size || file.size > 20 * 1024 * 1024)
+  if (!file || !file.size || file.size > 50 * 1024 * 1024)
     return null;
 
   const b = new Uint8Array(
@@ -187,7 +187,7 @@ async function attachmentAllowed(file, collection) {
   const type = await attachmentType(file);
   if (!type || (collection === 'staff' &&
                 type !== 'application/pdf')) {
-    alert('Unsupported or invalid file. Maximum size: 20 MB. Staff: PDF only. Other records: PDF, JPEG, PNG, GIF or WebP.');
+    alert('Unsupported or invalid file. Maximum size: 50 MB. Staff: PDF only. Other records: PDF, JPEG, PNG, GIF or WebP.');
     return false;
   }
   return true;
@@ -723,7 +723,7 @@ $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=asyn
   if(!f)return;
 
   try {
-    if(f.size > 20 * 1024 * 1024)
+    if(f.size > 50 * 1024 * 1024)
       throw Error('Backup exceeds 20 MB');
 
     const payload=JSON.parse(await f.text());
