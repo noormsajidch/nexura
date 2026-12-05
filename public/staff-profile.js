@@ -1,0 +1,81 @@
+(()=>{'use strict';
+const allowed=()=>!document.body.classList.contains('nx-session-locked')&&document.body.dataset.nxRole!=='viewer';
+const initials=n=>String(n||'').trim().split(/\s+/).filter(Boolean).slice(0,3).map(w=>Array.from(w)[0]).join('').toUpperCase()||'?';
+const codes=s=>Array.isArray(s.previousCodes)?s.previousCodes:[];
+function syncPreviousCodes(s){
+ if(!s?.id)return;
+ for(const c of codes(s)){
+  if(!c.expiryDate||!/^\d{4}-\d{2}-\d{2}$/.test(c.expiryDate))continue;
+  const date=new Date(c.expiryDate+'T12:00:00Z');if(!Number.isFinite(date.getTime()))continue;
+  date.setUTCDate(date.getUTCDate()-7);
+  for(const [suffix,due,title] of [['warning',date.toISOString().slice(0,10),'Previous code expiry in 7 days'],['due',c.expiryDate,'Previous code expiry']]){
+   const key='previous-code-'+s.id+'-'+c.id+'-'+suffix;
+   const task=db.tasks.find(t=>t.autoKey===key||t.id===key);
+   const fields={title:title+' · '+s.name+' ('+c.code+')',due,reminder:due+'T09:00',staff:s.id,autoKey:key,note:'Previous '+c.designation+' code. Verify whether renewal is required.'};
+   if(task){if(task.due!==due){Object.assign(task,fields);task.status='Planned';delete task.completedAt;}else Object.assign(task,fields);}
+   else if(due>=now()){db.tasks.push({id:id(),...fields,status:'Planned',createdAt:new Date().toISOString()});save(db.tasks.at(-1).id);}
+  }
+ }
+ save();
+}
+function codeForm(staffId,key=''){
+ const s=get('staff',staffId);if(!s||!allowed())return;const old=codes(s).find(c=>c.id===key)||{};
+ modal(key?'Edit Previous Code':'Add Previous Code',select('designation','Designation',[...new Set([...designations,'Sales Officer',old.designation].filter(Boolean))].map(x=>option(x,x)).join(''))+field('code','Code No.','text','required')+field('appointment','Join / Appointment Date','date','required')+field('expiryDate','Code Expiry Date','date'),d=>{
+  if(!allowed())return false;d.code=d.code.trim();if(!d.code||d.code===String(s.code)||codes(s).some(c=>c.id!==key&&c.code===d.code)){alert('Enter a unique previous code for this staff member.');return false;}
+  if(d.expiryDate&&d.expiryDate<d.appointment){alert('Expiry cannot precede appointment.');return false;}
+  const next={...old,...d,id:old.id||id()},before=s.previousCodes;
+  s.previousCodes=key?codes(s).map(c=>c.id===key?next:c):[...codes(s),next];
+  if(!save()){s.previousCodes=before;return false;}
+  syncPreviousCodes(s);return true;
+ });
+ for(const k of ['designation','code','appointment','expiryDate'])if(old[k])$('#editForm').elements[k].value=old[k];
+}
+const recent=rows=>[...rows].sort((a,b)=>String(b.createdAt||b.date||b.cutoff||b.due||b.appointment||'').localeCompare(String(a.createdAt||a.date||a.cutoff||a.due||a.appointment||'')));
+function open(i){
+ const s=get('staff',i);if(!s)return;const body=$('#modalBody');
+ const q=staffQualification(s),safe=x=>esc(x||'—'),line=(label,value)=>'<div><small>'+esc(label)+'</small><strong>'+safe(value)+'</strong></div>';
+ const btn=(label,action,key='')=>'<button type="button" class="secondary small" data-sp-action="'+action+'" data-sp-key="'+esc(key)+'">'+label+'</button>';
+ body.innerHTML='<div class="row"><h2>Staff Profile</h2><button class="secondary small" id="closeModal">Close</button></div><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(initials(s.name))+'</div><h2>'+safe(s.name)+'</h2><p>'+safe(s.phone)+'</p><p>'+safe(s.address)+'</p><strong>'+safe(s.designation)+'</strong></div><div class="nx-staff-identifiers">'+line('Code No.',s.code)+line('Registration / National ID',s.nationalId)+'</div><div class="row start">'+btn('Edit Staff','edit')+'</div><section class="nx-staff-section"><h3>Performance</h3><div class="nx-staff-identifiers">'+line('Appointment / association',s.appointment||s.cadreSince)+line('Code expiry',s.expiryDate)+line('Fresh / FYP',money(q.ach.fresh))+line('Renewal',money(q.ach.renewal))+line('Policies',String(q.ach.nop))+'</div><div class="row start">'+btn('Add Previous Performance','performance')+btn('Add Previous Code','code')+'</div><p>Promotion: '+(q.promotion.map(c=>tickHTML(c,false)+' '+esc(c.title)).join(', ')||'Not yet verified')+'</p><p>Targets: '+(q.targets.map(t=>tickHTML(t,true)+' '+esc(t.title)).join(', ')||'Not yet verified')+'</p></section><div id="nx-linked-staff-records"></div>';
+ const host=$('#nx-linked-staff-records');
+ const groups=[];
+ function group(title,rows,describe,action){groups.push({title,rows:recent(rows),describe,action});}
+ group('Previous Codes',codes(s),c=>[c.designation,c.code,c.appointment,c.expiryDate].filter(Boolean).join(' · '),c=>codeForm(i,c.id));
+ group('Previous Performance / Opening Balance',db.performanceEntries.filter(e=>e.staff===i),e=>[e.kind,e.periodStart,e.cutoff,money(e.fresh),money(e.renewal),'NOP '+(e.nop||'0')].filter(Boolean).join(' · '),e=>performanceForm(i,e.id));
+ const linked=(collection,title,filter,describe)=>group(title,(db[collection]||[]).filter(r=>!r.deletedAt&&filter(r)),describe,r=>window.NexuraGlobalSearch.go(collection,r.id));
+ linked('tasks','To-Do’s / Diary / Tasks',r=>r.staff===i,r=>[r.title,r.due,r.status].filter(Boolean).join(' · '));
+ linked('staff','Reporting Team / Hierarchy',r=>r.manager===i||r.id===s.manager,r=>[r.name,r.code,r.designation].filter(Boolean).join(' · '));
+ linked('targets','Targets',r=>r.staff===i||(!r.staff&&r.designation===s.designation),r=>[r.title,r.metric,r.value,r.achieved].filter(Boolean).join(' · '));
+ linked('customers','Customers / Clients',r=>r.staff===i,r=>[r.name,r.stage,r.phone].filter(Boolean).join(' · '));
+ linked('customers','Linked Submissions',r=>r.staff===i&&r.submissionChecked,r=>[r.name,r.submissionDate,money(r.submissionAmount),db.policies.some(p=>p.customer===r.id)?'Issued':'Pending'].join(' · '));
+ linked('policies','Policies',r=>r.staff===i,r=>[clientName(r.customer),r.number,r.due].filter(Boolean).join(' · '));
+ linked('transactions','Finance Transactions',r=>r.personId===i&&r.personType==='Staff',r=>[r.date,r.type,money(r.amount)].join(' · '));
+ linked('files','File Records',r=>r.staff===i||db.movements.some(m=>m.file===r.id&&m.staff===i),r=>[r.number,r.title,r.status].filter(Boolean).join(' · '));
+ linked('customLists','Custom Lists',r=>r.staff===i,r=>r.title);
+ const criteria=(db.criteria||[]).filter(c=>c.designation===s.designation);
+ group('Promotion Criteria / Qualification Status',criteria,c=>c.title,c=>window.NexuraGlobalSearch.go('criteria',c.id));
+ let full=null;
+ function draw(){
+ host.replaceChildren();
+ groups.forEach((g,index)=>{
+  if(full!==null&&full!==index)return;
+  const d=document.createElement('details');d.className='nx-staff-section';d.open=full===index;
+  const summary=document.createElement('summary');summary.textContent=g.title+' ('+g.rows.length+')';d.append(summary);
+  for(const r of g.rows.slice(0,full===index?g.rows.length:5)){
+   const row=document.createElement('div');row.className='nx-staff-linked-row';const text=document.createElement('span');text.textContent=g.describe(r)||'—';const b=document.createElement('button');b.type='button';b.className='secondary small';b.textContent='View / Edit';b.onclick=()=>g.action(r);row.append(text,b);d.append(row);
+   if(g.title==='Promotion Criteria / Qualification Status'){
+    const result=(r.regularPromotion||r.fieldPromotion?.route)?window.NexuraPromotionEngine?.evaluate(s,r,db.performanceEntries||[]):null;
+    if(result){const detail=document.createElement('details');const h=document.createElement('summary');h.textContent=result.complete?'Recorded criteria met':'Review required';detail.append(h);const list=document.createElement('ul');for(const c of result.checks){const li=document.createElement('li');li.textContent=c.label+': '+c.actual+' / '+c.required+' — '+c.status;list.append(li);}detail.append(list);d.append(detail);}
+   }
+  }
+  if(!g.rows.length){const p=document.createElement('p');p.textContent='No linked records';d.append(p);}
+  if(g.rows.length>5||full===index){const b=document.createElement('button');b.type='button';b.className='secondary small';b.textContent=full===index?'Back to All Sections':'Show All';b.onclick=()=>{full=full===index?null:index;draw();};d.append(b);}
+  host.append(d);
+ });
+ if(full===null){const d=document.createElement('details');d.className='nx-staff-section';d.innerHTML='<summary>Attachments & Personal Note</summary><p>'+safe(s.attachmentName||s.attachment||'No attachment')+'</p><p>'+safe(s.personalNote)+'</p>'+(s.attachmentId?'<div class="row start">'+['preview','download','share','delete'].map(a=>'<button class="secondary small" data-file-action="'+a+'">'+a+'</button>').join('')+'</div>':'');host.append(d);attachFileButtons('staff',i);}
+ }
+ draw();body.querySelector('#closeModal').onclick=closeModal;
+ body.querySelectorAll('[data-sp-action]').forEach(b=>b.onclick=()=>{if(!allowed())return;switch(b.dataset.spAction){case'edit':staffForm(i);break;case'performance':performanceForm(i);break;case'code':codeForm(i);break;}});
+ $('#modal').classList.remove('hidden');
+}
+window.NexuraStaffProfile=Object.freeze({open,syncPreviousCodes,initials});
+})();
