@@ -724,7 +724,7 @@ $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=asyn
       throw Error('Backup exceeds 20 MB');
 
     const payload=JSON.parse(await f.text());
-    if(document.body.classList.contains('nx-session-locked')||!['admin','super_admin'].includes(document.body.dataset.nxRole))throw Error('Sign in with an authorized admin account before importing');
+    await window.NexuraVerifyImportAdmin();
     if(['nexura-policy-holder-import-v1','nexura-combined-import-v1'].includes(payload?.format)){
       await importPolicyHolderFiles(f);
       return;
