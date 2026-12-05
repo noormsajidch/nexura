@@ -723,9 +723,17 @@ $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=asyn
     if(f.size > 20 * 1024 * 1024)
       throw Error('Backup exceeds 20 MB');
 
-    const next=validateNexuraBackup(
-      JSON.parse(await f.text())
-    );
+    const payload=JSON.parse(await f.text());
+    if(document.body.classList.contains('nx-session-locked')||!['admin','super_admin'].includes(document.body.dataset.nxRole))throw Error('Sign in with an authorized admin account before importing');
+    if(['nexura-policy-holder-import-v1','nexura-combined-import-v1'].includes(payload?.format)){
+      await importPolicyHolderFiles(f);
+      return;
+    }
+    if(['nexura-unified-promotion-v2','nexura-field-promotion-v1','nexura-regular-promotion-v1'].includes(payload?.format)){
+      await importRegularCriteria(f);
+      return;
+    }
+    const next=validateNexuraBackup(payload);
 
     if(!confirm(
       'Replace current records with this verified backup?'
