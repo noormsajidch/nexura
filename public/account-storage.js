@@ -9,6 +9,7 @@
     taskSnapshot: "task-snapshot",
     taskRevisions: "task-revisions",
     reportSettings: "report-settings",
+    reportIdentity: "report-identity",
     premiumSettings: "premium-settings"
   });
 
