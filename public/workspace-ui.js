@@ -43,14 +43,14 @@
    if((tile!==5||tab!==name)&&!panel.hidden)panel.hidden=true;
   }
  }
- let lastTile=tile,lastTab=tab;
+ let lastTile=tile,lastTab=tab,lastSubtab=subtab;
  const previousRender=render;
  render=function(){
   if(toggle.parentNode===nav)document.querySelector('.nx-brand').prepend(toggle);
   previousRender();
   if(entered)ensureClose();
   normalize(app);panels();
-  if(tile!==lastTile||tab!==lastTab){lastTile=tile;lastTab=tab;window.scrollTo({top:0,behavior:'instant'});}
+  if(tile!==lastTile||tab!==lastTab||subtab!==lastSubtab){window.NexuraReportIdentity?.collapse();lastTile=tile;lastTab=tab;lastSubtab=subtab;window.scrollTo({top:0,behavior:'instant'});}
  };
  app.addEventListener('click',e=>{
   const trigger=e.target.closest('[data-nx-tool]');if(!trigger)return;
