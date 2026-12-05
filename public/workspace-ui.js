@@ -5,7 +5,7 @@
  let entered=false,open=false;
  function ensureClose(){
   if(nav.querySelector('.nx-sidebar-heading'))return;
-  const heading=document.createElement('div');heading.className='nx-sidebar-heading';heading.textContent='Workspace';nav.prepend(heading);
+  const heading=document.createElement('div');heading.className='nx-sidebar-heading';heading.textContent='Menu';nav.prepend(heading);
  }
  function setOpen(value){
   open=!!value;body.classList.toggle('nx-sidebar-open',open);
