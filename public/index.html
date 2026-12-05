@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=nx-28">
+<link rel="stylesheet" href="professional.css?v=nx-32">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -110,7 +110,7 @@ body.nx-session-locked #modal {
     <small>Version 2.0</small>
   </div>
   <div class="nx-account">
-    <span id="nx-auth-email" aria-live="polite">Loading account...</span>
+    <button type="button" id="nx-auth-email" aria-expanded="false" aria-controls="nx-account-profile">Loading account...</button><section id="nx-account-profile" hidden></section>
 <section id="nx-sync-panel" class="nx-sync-panel" aria-label="Database synchronization">
   <div class="nx-sync-heading"><strong>Records Sync</strong><button id="nx-sync-all" type="button" class="secondary small" disabled>Sync Now</button></div>
   <div id="nx-combined-metrics" class="nx-metrics" role="status">Waiting for sync</div>
@@ -146,14 +146,14 @@ body.nx-session-locked #modal {
 <section id="nx-session-screen" class="panel" hidden style="max-width:440px;margin:32px auto;text-align:center"><h2>Session expired</h2><p></p><button class="primary" type="button">Sign in again</button></section>
 <script src="account-storage.js?v=nx-reset-23"></script>
 <script src="promotion-engine.js?v=2"></script>
-<script src="app.js?v=nx-31"></script>
-<script src="workspace-ui.js?v=nx-31"></script>
+<script src="app.js?v=nx-32"></script>
+<script src="workspace-ui.js?v=nx-32"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-19"></script>
 <script src="promotion-review.js?v=8"></script>
 <script src="promotion-integration.js?v=4"></script>
 <script src="tile1-diary-premiums.js?v=nx-19"></script>
-<script src="reports-upgrade.js?v=nx-24"></script>
+<script src="reports-upgrade.js?v=nx-32"></script>
 <script src="staff-enhancements.js?v=nx-24"></script>
 
 
@@ -161,13 +161,14 @@ body.nx-session-locked #modal {
 <script src="task-sync-v2.js?v=16"></script>
 <script src="task-upload-engine.js?v=nx-17"></script>
 <script src="cloud-files.js?v=17"></script>
-<script src="record-cloud-sync.js?v=19"></script>
+<script src="record-cloud-sync.js?v=32"></script>
 <script src="task-sync-review.js?v=nx-19-conflict"></script>
 <script src="sync-panel.js?v=21"></script>
 <script src="dashboard-ui.js?v=26"></script>
 <script src="business-reset.js?v=1"></script>
 <script src="mobile-record-cards.js?v=1"></script>
 <script src="account-management.js?v=1"></script>
+<script src="report-identity.js?v=1"></script>
 <script>
 // NEXURA Security Patch 05
 (function () {
@@ -205,6 +206,7 @@ body.nx-session-locked #modal {
     const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=true;
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
+    window.NexuraReportIdentity?.clear();
     window.NexuraTaskReview?.clear();
     window.NexuraRecordSync?.clear();
   }
@@ -306,7 +308,8 @@ body.nx-session-locked #modal {
         return;
       }
 
-      email.textContent = data.user.email;
+      email.textContent = data.user.name || data.user.email;
+      try{window.NexuraReportIdentity?.setUser(data.user);}catch(error){console.error("Account profile:",error);}
       document.getElementById("nx-admin").hidden = !["super_admin","admin"].includes(data.user.role);
       try{window.NexuraDashboard?.place();}catch(error){console.error('Dashboard layout:',error);}
 
