@@ -521,7 +521,7 @@ function nextFileNumber(){
 async function importPolicyHolderFiles(file){
  if(!file||file.size>5000000)throw Error('Select a valid policy holder JSON file under 5 MB');
  const p=JSON.parse(await file.text());
- if(p.format!=='nexura-policy-holder-import-v1'||!Array.isArray(p.files)||p.files.length>10000)throw Error('Invalid policy holder package');
+ if(!['nexura-policy-holder-import-v1','nexura-combined-import-v1'].includes(p.format)||!Array.isArray(p.files)||p.files.length>10000)throw Error('Invalid policy holder package');
  const incoming=[],seen=new Set();
  for(const row of p.files){
  const fields=['id','number','name','phone','code','address','title','date','status','note'];
@@ -531,16 +531,25 @@ async function importPolicyHolderFiles(file){
  if(existing){if(existing.id!==row.id)throw Error('File ID collision: '+row.number+' — import cancelled');continue;}
  incoming.push(Object.fromEntries([...fields,'type'].map(k=>[k,row[k]])));
  }
- if(!incoming.length){alert('No new records to import.');return;}
- if(!confirm('Import '+incoming.length+' policy holder files? Existing records and promotion criteria will remain unchanged.'))return;
- db.files.push(...incoming);save();render();alert('Imported '+incoming.length+' records locally. Check Records Sync for cloud confirmation.');
+ const criteria=[];
+ if(p.format==='nexura-combined-import-v1'){
+ const routes={'regular-sr-sm':['Sales Representative','regular-sr-sm'],'regular-sm-ssm':['Sales Manager','regular-sm-ssm'],'regular-ssm-am-a':['Senior Sales Manager','am-a'],'regular-ssm-am-b':['Senior Sales Manager','am-b'],'fast-sr-sm':['Sales Representative','fast-sr-sm'],'fast-sm-ssm':['Sales Manager','fast-sm-ssm']};
+ if(!Array.isArray(p.criteria)||p.criteria.length!==6||new Set(p.criteria.map(x=>x?.id)).size!==6)throw Error('Invalid criteria package');
+ for(const r of p.criteria){const f=r.fieldPromotion;if(!Object.hasOwn(routes,r.id)||r.designation!==routes[r.id][0]||f?.route!==routes[r.id][1]||typeof r.title!=='string'||r.title.length>200||!Array.isArray(f.rules)||!f.rules.length||f.rules.length>30||f.rules.some(v=>typeof v!=='string'||v.length>2000)||typeof f.note!=='string'||f.note.length>3000)throw Error('Invalid criterion');
+ if(db.criteria.some(x=>x.id===r.id))continue;
+ const color=badgeColors.find(([v])=>!db.criteria.some(x=>x.color===v)&&!criteria.some(x=>x.color===v))?.[0];if(!color)throw Error('Not enough unused criteria colors');
+ criteria.push({id:r.id,title:r.title,designation:r.designation,color,fresh:'',renewal:'',persistency:'',nop:'',yearRules:[],fieldPromotion:{route:f.route,rules:f.rules,note:f.note}});
+ }}
+ if(!incoming.length&&!criteria.length){alert('No new records to import.');return;}
+ if(!confirm('Import '+incoming.length+' files and '+criteria.length+' criteria? Existing records will remain unchanged.'))return;
+ const oldFiles=db.files,oldCriteria=db.criteria;db.files=[...oldFiles,...incoming];db.criteria=[...oldCriteria,...criteria];if(!save()){db.files=oldFiles;db.criteria=oldCriteria;return;}render();alert('Imported '+incoming.length+' files and '+criteria.length+' criteria locally. Use Sync Now to confirm cloud upload.');
 }
 document.getElementById('app').addEventListener('click',e=>{
  if(!e.target.closest('#nx-import-policy-files'))return;
  const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.onchange=()=>importPolicyHolderFiles(input.files[0]).catch(err=>alert(err.message));input.click();
 });
 
-function files(){return main('File Management',tab==='File Records'?'<button class="primary" data-open-file="">+ Add File</button><button class="secondary" id="nx-import-policy-files">Import Office Records JSON</button>':'',tabs(['File Records','Head Office Dispatch','Custom Lists'])+(tab==='File Records'?'<div class="panel"><div class="row"><input id="fileSearch" type="search" placeholder="Live Search"></div><div id="fileTable"></div></div>':'<div id="nx-office-tools"></div>'))}
+function files(){return main('File Management',tab==='File Records'?'<button class="primary" data-open-file="">+ Add File</button><button class="secondary" id="nx-import-policy-files">Import Office Records / Complete JSON</button>':'',tabs(['File Records','Head Office Dispatch','Custom Lists'])+(tab==='File Records'?'<div class="panel"><div class="row"><input id="fileSearch" type="search" placeholder="Live Search"></div><div id="fileTable"></div></div>':'<div id="nx-office-tools"></div>'))}
 function fileForm(recordId=''){const r=get('files',recordId)||{},number=r.number||nextFileNumber();modal(r.id?'Edit File':'Add File',`<div class="grid">${field('name','Name/Father/Spouse Name')}${field('phone','Phone number','tel')}${note('address','Address')}${field('code','Code Number / Policy Number')}<div><label>File ID (automatic)</label><input name="number" readonly value="${esc(number)}"></div>${field('title','File Title','text','required')}${field('date','Date','date')}${select('status','File Status',Array.from(new Set(['Available','Issued Out','Returned','Archived',...(r.status?[r.status]:[])])).map(x=>option(x,x)).join(''))}${attachmentControls(r,'files')}${note('note','NOTE')}<details class="wide"><summary>Details</summary>${select('staff','Linked Staff / Team',staffOptions())}${select('customer','Linked Customers / Clients',clientOptions())}${note('details','Additional file-handling information')}</details></div>`,async d=>{const file=$('#recordFile')?.files?.[0];delete d.recordFile;d.type=r.type||'File Record';if(!await attachmentAllowed(file,'files'))return false;d.number=r.number||nextFileNumber();if(db.files.some(f=>String(f.number)===d.number&&f.id!==r.id)){alert('Duplicate file ID');return false}const saved=r.id?update('files',r.id,d):add('files',d);if(file&&!await saveRecordAttachment('files',saved.id,file))return false;});$('#editForm').elements.date.value=now();for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}if(r.id)attachFileButtons('files',r.id);}
 function movementForm(i){const f=get('files',i);if(!f)return;modal('File Movement — '+f.number,`<div class="grid">${select('action','Action',['Issued Out','Returned','Transfer','Archived','Available'].map(x=>option(x,x)).join(''))}${select('staff','Issued To / Transferred To',staffOptions())}${field('issueDate','Issue Date','date')}${field('expected','Expected Return Date','date')}${field('returned','Actual Return Date','date')}${note('note','Movement Notes')}</div>`,d=>{if(d.action==='Issued Out'&&!d.staff){alert('Select Issued To');return false}add('movements',{...d,file:i});update('files',i,{status:d.action==='Transfer'?'Issued Out':d.action})});$('#editForm').elements.issueDate.value=now()}
 // dynamic list renderers
