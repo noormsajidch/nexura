@@ -15,7 +15,7 @@ render=function(){previousRender();const next=route();if(!restoring&&!equal(last
 function restore(r){
  if(!r)return;
  if(r.tile===5&&!['admin','super_admin'].includes(document.body.dataset.nxRole))r={...initial,tile:6,tab:'Dashboard',subtab:''};
- restoring=true;try{({tile,tab,subtab,selectedStaff,selectedBook,selectedClientStaff}=r);window.NexuraStaffProfile?.clearReturn();modalEl.classList.add('hidden');render();last=route();}finally{restoring=false;}
+ restoring=true;try{({tile,tab,subtab,selectedStaff,selectedBook,selectedClientStaff}=r);window.NexuraClientProfile?.clearReturn();window.NexuraStaffProfile?.clearReturn();modalEl.classList.add('hidden');wasOpen=false;render();last=route();}finally{restoring=false;}
 }
 let wasOpen=isOpen();
 new MutationObserver(()=>{
@@ -27,7 +27,8 @@ new MutationObserver(()=>{
 window.addEventListener('popstate',()=>{
  const state=current();
  if(!state)return;
- if(document.body.classList.contains('nx-session-locked')){window.NexuraStaffProfile?.clearReturn();modalEl.classList.add('hidden');return;}
+ if(document.body.classList.contains('nx-session-locked')){window.NexuraClientProfile?.clearReturn();window.NexuraStaffProfile?.clearReturn();modalEl.classList.add('hidden');return;}
+ if(isOpen()&&window.NexuraClientProfile?.hasReturn()&&equal(state.route,route())){window.NexuraClientProfile.returnToClient();put('modal',route());return;}
  if(isOpen()&&window.NexuraStaffProfile?.hasReturn()&&equal(state.route,route())){
   window.NexuraStaffProfile.returnToStaff();put('modal',route());return;
  }

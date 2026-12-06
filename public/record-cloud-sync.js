@@ -38,7 +38,7 @@
   if(!active())return;
   if(recover)localStorage.setItem(recoveryKey,'yes');
   recover=localStorage.getItem(recoveryKey)==='yes';
-  if(busy){requested=requested||recover;return;}
+  if(busy){requested=true;return;}
   busy=true;const ticket=generation;
   const alive=()=>ticket===generation&&active();
   const label=document.getElementById('nx-record-sync');
@@ -66,8 +66,9 @@
       }
       if(action==='matching'){if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId)){hold(collection,id,'Attachment not available in cloud');continue;}base[id]=clone(row);synced++;}
       else if(action==='download'){
+       const before=db[collection].slice();
        if(!local)db[collection].push(clone(row.record));else db[collection][db[collection].indexOf(local)]=clone(row.record);
-       nxAccount.write('records',db);base[id]=clone(row);changed=true;synced++;
+       try{nxAccount.write('records',db);}catch(e){db[collection]=before;throw e;}base[id]=clone(row);changed=true;synced++;
       }else if(action==='create'||action==='update'){
        const record=clone(local);const revision=action==='create'?0:row.revision;
        if(record.attachmentId&&!await window.NexuraCloudFiles?.ensure(record.attachmentId)){hold(collection,id,'Attachment not available in cloud');continue;}
@@ -84,7 +85,7 @@
    if(alive()&&label){label.textContent='Records: '+synced+' synced | '+held+' held | '+failed+' errors | '+conflicts.length+' conflicts';reviews=conflicts;showHeld(holds);showErrors(errors);showConflicts(conflicts);}
    if(changed&&alive()&&document.getElementById('modal')?.classList.contains('hidden')&&!document.activeElement?.matches('input,select,textarea'))render();
   }catch{if(alive()&&label)label.textContent='Record sync unavailable; local data retained.';}
-  finally{busy=false;if(requested){requested=false;queueMicrotask(()=>refresh(true));}}
+  finally{busy=false;if(requested){requested=false;queueMicrotask(()=>refresh(false));}}
  }
  function showHeld(holds){
   const panel=document.getElementById('nx-sync-panel');if(!panel)return;
@@ -104,8 +105,9 @@
  if(!active()||ticket!==generation)return;
  const bases=JSON.parse(localStorage.getItem(key)||'{}');const base=bases[collection]||={};
  if(choice==='cloud'){
+ const before=db[collection].slice();
  if(local)db[collection][db[collection].indexOf(local)]=clone(remote.record);else db[collection].push(clone(remote.record));
- nxAccount.write('records',db);base[id]=clone(remote);
+ try{nxAccount.write('records',db);}catch(e){db[collection]=before;throw e;}base[id]=clone(remote);
  }else{
  if(!local||['transactions','events','renewals','policies'].includes(collection)||remote.record.deletedAt)throw Error('This record requires controlled reconciliation');
  if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId))throw Error('Attachment unavailable');

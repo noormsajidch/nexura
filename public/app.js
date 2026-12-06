@@ -104,7 +104,7 @@ function add(collection, fields) {
   };
 
   db[collection].push(r);
-  save(collection === 'tasks' ? r.id : null);
+  if(!save(collection === 'tasks' ? r.id : null)){db[collection]=db[collection].filter(x=>x!==r);throw Error('Record was not saved. Free local storage and retry.');}
 
   return r;
 }
@@ -112,6 +112,7 @@ function update(collection, recordId, fields) {
   const r = db[collection].find(x => x.id === recordId);
 
   if (r) {
+    const snapshot={...r};
     const previous = r.status;
 
     Object.assign(r, fields);
@@ -124,7 +125,7 @@ function update(collection, recordId, fields) {
       }
     }
 
-    save();
+    if(!save()){for(const k of Object.keys(r))delete r[k];Object.assign(r,snapshot);throw Error('Changes were not saved. Retry after freeing storage.');}
 
   }
 
@@ -596,8 +597,9 @@ function staffAchievements(staffId){
  const adjustments=entries.filter(x=>x.kind==='adjustment');
  const liveEvents=new Map();
  for(const e of (db.events||[]))if(e.kind==='business'&&e.staff===staffId&&e.policy&&(!cutoff||e.risk>cutoff)&&['issued','workflow','direct'].includes(get('policies',e.policy)?.source))liveEvents.set(e.policy,e);
- const sum=(items,k)=>items.reduce((n,x)=>n+(Number(x[k])||0),0);
- return {fresh:(Number(baseline?.fresh)||0)+sum(adjustments,'fresh')+sum([...liveEvents.values()],'amount'),renewal:(Number(baseline?.renewal)||0)+sum(adjustments,'renewal')+sum((db.renewals||[]).filter(e=>e.staff===staffId&&(!cutoff||e.date>cutoff)),'amount'),nop:(Number(baseline?.nop)||0)+sum(adjustments,'nop')+liveEvents.size,persistency:baseline?.persistency||'',cutoff};
+ const sum=(items,k)=>items.reduce((n,x)=>n+(Number.isFinite(Number(x[k]))?Number(x[k]):0),0);
+ const renewals=new Map();for(const e of db.renewals||[])if(e.staff===staffId&&(!cutoff||e.date>cutoff)&&get('policies',e.policy))renewals.set(e.paymentId||e.id,e);
+ return {fresh:(Number(baseline?.fresh)||0)+sum(adjustments,'fresh')+sum([...liveEvents.values()],'amount'),renewal:(Number(baseline?.renewal)||0)+sum(adjustments,'renewal')+sum([...renewals.values()],'amount'),nop:(Number(baseline?.nop)||0)+sum(adjustments,'nop')+liveEvents.size,persistency:baseline?.persistency||'',cutoff};
 }
 function requirementMet(rule,ach){
  if(rule.regularPromotion||rule.fieldPromotion)return false; // source-specific eligibility requires verified evidence
@@ -725,7 +727,7 @@ $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=asyn
 
   try {
     if(f.size > 50 * 1024 * 1024)
-      throw Error('Backup exceeds 20 MB');
+      throw Error('Backup exceeds 50 MB');
 
     const payload=JSON.parse(await f.text());
     await window.NexuraVerifyImportAdmin();
@@ -739,12 +741,17 @@ $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=asyn
     }
     const next=validateNexuraBackup(payload);
 
-    if(!confirm(
-      'Replace current records with this verified backup?'
-    ))return;
-
-    localStorage.setItem(KEY,JSON.stringify(next));
-    db=next;
+    // Restore is deliberately non-destructive: never remove or overwrite existing IDs.
+    const merged={...db};let added=0,skipped=0;
+    for(const key of Object.keys(next)){
+      const existing=new Set(db[key].map(r=>r.id));
+      const incoming=next[key].filter(r=>!existing.has(r.id));
+      added+=incoming.length;skipped+=next[key].length-incoming.length;
+      merged[key]=[...db[key],...incoming];
+    }
+    if(!confirm('Recover '+added+' missing records? '+skipped+' existing IDs will be retained. This does not replace cloud records or restore binary attachments.'))return;
+    const before=db;
+    try{localStorage.setItem(KEY,JSON.stringify(merged));db=merged;}catch(e){db=before;throw e;}
     save();
     render();
   }catch(err){
