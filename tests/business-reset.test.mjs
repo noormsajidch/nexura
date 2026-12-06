@@ -12,7 +12,7 @@ CREATE TABLE tasks(id TEXT PRIMARY KEY,owner_id TEXT,title TEXT,description TEXT
 CREATE TABLE nx_session_revocations(token_id TEXT PRIMARY KEY,user_id TEXT,expires_at INTEGER);
 INSERT INTO users VALUES('owner','owner-sub','super_admin','active','owner@example.test','Owner'),('other','other-sub','admin','active','other@example.test','Other');
 `);
-for(const name of ['0001_workspace_foundation.sql','0005_account_records.sql','0006_cloud_files.sql','0007_business_reset.sql']){
+for(const name of ['0001_workspace_foundation.sql','0005_account_records.sql','0006_cloud_files.sql','0007_business_reset.sql','0008_profile_guest.sql','0009_record_collections.sql']){
  sql.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
 }
 sql.exec(`
@@ -39,7 +39,7 @@ async function cookie(id){
 }
 const owner=await cookie('owner'),other=await cookie('other');
 async function req(path,body,{token=owner,generation=0,from=origin,method='POST'}={}){
- return worker.fetch(new Request(origin+path,{method,headers:{Origin:from,Cookie:'nx_session='+token,'Content-Type':'application/json','X-Nexura-User':'owner','X-Nexura-Generation':String(generation)},body:JSON.stringify(body)}),env);
+ return worker.fetch(new Request(origin+path,{method,headers:{Origin:from,Cookie:'nx_session='+token,'Content-Type':'application/json','X-Nexura-User':'owner','X-Nexura-Generation':String(generation)},body:method==='GET'?undefined:JSON.stringify(body)}),env);
 }
 const reset='/api/admin/reset-business';
 const count=(table,where)=>sql.prepare('SELECT COUNT(*) AS n FROM '+table+' WHERE '+where).get().n;
@@ -73,4 +73,23 @@ test('reset is restricted, countdown enforced, atomic and single use; stale writ
  assert.equal((await req('/api/cloud/records?collection=staff',{record:{id:'new-record'},revision:0},{generation:1})).status,200);
  assert.equal(count('tasks',"owner_id='owner'"),1);
  assert.equal(count('nx_account_records',"owner_id='owner'"),1);
+});
+
+test('D1 API round trip, stale revisions and owner isolation',async()=>{
+ const path='/api/cloud/records?collection=dispatches';
+ const record={id:'audit-dispatch',title:'Synthetic dispatch',items:'Test'};
+ assert.equal((await req(path,{record,revision:0},{generation:1})).status,200);
+ let result=await req(path,undefined,{method:'GET',generation:1});assert.equal(result.status,200);
+ let row=(await result.json()).records.find(r=>r.id===record.id);assert.equal(row.revision,1);assert.deepEqual(JSON.parse(row.data_json),record);
+ assert.equal((await req(path,{record:{...record,title:'Updated'},revision:1},{generation:1})).status,200);
+ assert.equal((await req(path,{record,revision:1},{generation:1})).status,409);
+ assert.equal((await req(path,undefined,{method:'GET',token:other})).status,403);
+ assert.equal((await req(path,{record,revision:2},{generation:1,from:'https://foreign.test'})).status,403);
+ result=await req(path,undefined,{method:'GET',generation:1});row=(await result.json()).records.find(r=>r.id===record.id);assert.equal(row.revision,2);assert.equal(JSON.parse(row.data_json).title,'Updated');
+});
+test('cloud profile persists across requests and rejects stale revision',async()=>{
+ const path='/api/profile';
+ assert.equal((await req(path,{phone:'+923001234567',office:'Synthetic office',revision:0},{generation:1})).status,200);
+ const r=await req(path,undefined,{method:'GET',generation:1});assert.equal(r.status,200);assert.equal((await r.json()).profile.office,'Synthetic office');
+ assert.equal((await req(path,{phone:'',office:'',revision:0},{generation:1})).status,409);
 });
