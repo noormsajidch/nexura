@@ -476,7 +476,7 @@
       button("CSV", () => exportFile("csv")),
       button("HTML", () => exportFile("html")),
       button("Excel", () => exportFile("xls")),
-      button("PDF Download", downloadPDF),
+      button("PDF", downloadPDF),
       Object.assign(button("Print", printReport), {className:"nx-report-print"})
     );
 
