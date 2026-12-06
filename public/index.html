@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=nx-46">
+<link rel="stylesheet" href="professional.css?v=nx-47">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -146,7 +146,7 @@ body.nx-session-locked #modal {
 <section id="nx-session-screen" class="panel" hidden style="max-width:440px;margin:32px auto;text-align:center"><h2>Session expired</h2><p></p><button class="primary" type="button">Sign in again</button></section>
 <script src="account-storage.js?v=nx-35"></script>
 <script src="promotion-engine.js?v=2"></script>
-<script src="app.js?v=nx-45"></script>
+<script src="app.js?v=nx-47"></script>
 <script src="workspace-ui.js?v=nx-37"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-43"></script>
@@ -154,7 +154,7 @@ body.nx-session-locked #modal {
 <script src="promotion-integration.js?v=4"></script>
 <script src="tile1-diary-premiums.js?v=nx-43"></script>
 <script src="report-pdf.js?v=1"></script>
-<script src="reports-upgrade.js?v=nx-46"></script>
+<script src="reports-upgrade.js?v=nx-47"></script>
 <script src="staff-enhancements.js?v=nx-41"></script>
 
 
@@ -162,14 +162,14 @@ body.nx-session-locked #modal {
 <script src="task-sync-v2.js?v=16"></script>
 <script src="task-upload-engine.js?v=nx-17"></script>
 <script src="cloud-files.js?v=nx-45"></script>
-<script src="record-cloud-sync.js?v=nx-39"></script>
+<script src="record-cloud-sync.js?v=nx-47"></script>
 <script src="task-sync-review.js?v=nx-19-conflict"></script>
 <script src="sync-panel.js?v=21"></script>
-<script src="dashboard-ui.js?v=nx-39"></script>
+<script src="dashboard-ui.js?v=nx-47"></script>
 <script src="business-reset.js?v=1"></script>
 <script src="mobile-record-cards.js?v=1"></script>
 <script src="account-management.js?v=1"></script>
-<script src="report-identity.js?v=3-redeploy1"></script>
+<script src="report-identity.js?v=nx-47"></script>
 <script src="office-tools.js?v=nx-42"></script>
 <script src="global-search.js?v=nx-45"></script>
 <script src="staff-profile.js?v=nx-43"></script>
@@ -177,6 +177,7 @@ body.nx-session-locked #modal {
 <script src="client-profile.js?v=nx-45"></script>
 <script src="navigation-history.js?v=1"></script>
 <script src="reference-library.js?v=1"></script>
+<script src="guest-inbox.js?v=1"></script>
 <script src="navigation-icons.js?v=nx-46"></script>
 <script>
 // NEXURA Security Patch 05
@@ -216,7 +217,7 @@ body.nx-session-locked #modal {
     const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=true;
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
-    window.NexuraReportIdentity?.clear();
+    window.NexuraReportIdentity?.clear();window.NexuraGuests?.clear();
     window.NexuraTaskReview?.clear();
     window.NexuraRecordSync?.clear();
   }
@@ -319,7 +320,7 @@ body.nx-session-locked #modal {
       }
 
       email.textContent = data.user.name || data.user.email;
-      try{window.NexuraReportIdentity?.setUser(data.user);}catch(error){console.error("Account profile:",error);}
+      try{window.NexuraReportIdentity?.setUser(data.user);queueMicrotask(()=>window.NexuraGuests?.refresh());}catch(error){console.error("Account profile:",error);}
       document.getElementById("nx-admin").hidden = !["super_admin","admin"].includes(data.user.role);
       try{window.NexuraDashboard?.place();}catch(error){console.error('Dashboard layout:',error);}
 
