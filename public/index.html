@@ -162,10 +162,10 @@ body.nx-session-locked #modal {
 <script src="task-sync-v2.js?v=16"></script>
 <script src="task-upload-engine.js?v=nx-17"></script>
 <script src="cloud-files.js?v=nx-45"></script>
-<script src="record-cloud-sync.js?v=nx-48"></script>
+<script src="record-cloud-sync.js?v=nx-47"></script>
 <script src="task-sync-review.js?v=nx-19-conflict"></script>
 <script src="sync-panel.js?v=21"></script>
-<script src="dashboard-ui.js?v=nx-48"></script>
+<script src="dashboard-ui.js?v=nx-47"></script>
 <script src="business-reset.js?v=1"></script>
 <script src="mobile-record-cards.js?v=1"></script>
 <script src="account-management.js?v=1"></script>
@@ -214,10 +214,11 @@ body.nx-session-locked #modal {
     delete document.body.dataset.nxRole;
     document.querySelectorAll('[data-dashboard-admin]').forEach(b=>b.hidden=true);
     window.NexuraBusinessReset?.updateVisibility();
-    const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=true;
+    if(tile===6&&data.user.role==="super_admin"&&!document.querySelector('[data-tab="Guest Visitors"]'))render();window.NexuraGuests?.refresh();
+        const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=true;
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
-    window.NexuraReportIdentity?.clear();
+    window.NexuraReportIdentity?.clear();window.NexuraGuests?.clear?.();
     window.NexuraTaskReview?.clear();
     window.NexuraRecordSync?.clear();
   }
@@ -320,7 +321,7 @@ body.nx-session-locked #modal {
       }
 
       email.textContent = data.user.name || data.user.email;
-      try{window.NexuraReportIdentity?.setUser(data.user);}catch(error){console.error("Account profile:",error);}
+      try{window.NexuraReportIdentity?.setUser(data.user);queueMicrotask(()=>window.NexuraGuests?.refresh());}catch(error){console.error("Account profile:",error);}
       document.getElementById("nx-admin").hidden = !["super_admin","admin"].includes(data.user.role);
       try{window.NexuraDashboard?.place();}catch(error){console.error('Dashboard layout:',error);}
 
