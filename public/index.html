@@ -213,8 +213,7 @@ body.nx-session-locked #modal {
     document.body.classList.add("nx-session-locked");
     delete document.body.dataset.nxRole;
     document.querySelectorAll('[data-dashboard-admin]').forEach(b=>b.hidden=true);
-    window.NexuraBusinessReset?.updateVisibility();
-    if(tile===6&&data.user.role==="super_admin"&&!document.querySelector('[data-tab="Guest Visitors"]'))render();window.NexuraGuests?.refresh();
+    try{window.NexuraBusinessReset?.updateVisibility();}catch(error){console.error("Reset visibility:",error);}
         const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=true;
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
@@ -331,6 +330,8 @@ body.nx-session-locked #modal {
           "nx-session-locked"
         );
         for(const engine of [window.NexuraTaskReview,window.NexuraRecordSync]){Promise.resolve().then(()=>engine?.refresh()).catch(error=>console.error("Sync check:",error));}
+        // Refresh the role-dependent dashboard only after authentication succeeds.
+        try{if(typeof tile!=="undefined"&&tile===6&&data.user.role==="super_admin"&&!document.querySelector('[data-tab="Guest Visitors"]'))render();window.NexuraGuests?.refresh();}catch(error){console.error("Guest dashboard:",error);}
         const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=false;
       }
 
