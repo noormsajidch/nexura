@@ -1335,7 +1335,7 @@ if (!session || !session.id || !session.sub) {
     return env.ASSETS.fetch(request);
   }
 
-  if (path === "/" || path === "/index.html") return env.ASSETS.fetch(new Request(new URL("/guest.html",url.origin),{method:"GET"}));
+  if (path === "/" || path === "/index.html") {const page=await env.ASSETS.fetch(new Request(new URL("/guest.html",url.origin),{method:"GET"}));return new Response((await page.text()).replace("TURNSTILE_SITE_KEY",String(env.TURNSTILE_SITE_KEY||"").replace(/[^A-Za-z0-9_-]/g,"")),{headers:{"Content-Type":"text/html; charset=UTF-8","Cache-Control":"no-store"}});}
 
   return new Response("Authentication required", {
     status: 401
@@ -1478,7 +1478,7 @@ async function nxProfileGuest(request,env,url){
   if(method!=="POST")return reply({error:"Method not allowed"},405);
   const p=await payload(),id=str(p.id,80),name=str(p.name,160),number=str(p.phone,20),expect=str(p.expect,100);
   if(!/^[a-f0-9-]{36}$/i.test(id)||!name||!phone(number)||!expect||p.consent!==true||p.website)return reply({error:"Invalid submission"},400);
-  if(env.TURNSTILE_SECRET){const v=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:str(p.token,2048)})});if(!(await v.json()).success)return reply({error:"Verification failed"},403);}
+  if(!env.TURNSTILE_SECRET||!env.TURNSTILE_SITE_KEY)return reply({error:"Visitor verification is not configured"},503);{const v=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:str(p.token,2048)})});const verification=await v.json();if(!verification.success||verification.hostname!==url.hostname)return reply({error:"Verification failed"},403);}
   const hour=Math.floor(Date.now()/3600000),ip=request.headers.get("CF-Connecting-IP")||"unknown";
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip+":"+hour+":"+env.SESSION_SECRET))),x=>x.toString(16).padStart(2,"0")).join("");
   const rate=await env.DB.prepare("INSERT INTO nx_guest_rate(bucket,hits,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits").bind(hash,hour+2).first();
