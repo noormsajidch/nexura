@@ -214,7 +214,8 @@ body.nx-session-locked #modal {
     delete document.body.dataset.nxRole;
     document.querySelectorAll('[data-dashboard-admin]').forEach(b=>b.hidden=true);
     window.NexuraBusinessReset?.updateVisibility();
-    const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=true;
+    if(tile===6&&data.user.role==="super_admin"&&!document.querySelector('[data-tab="Guest Visitors"]'))render();window.NexuraGuests?.refresh();
+        const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=true;
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
     window.NexuraReportIdentity?.clear();window.NexuraGuests?.clear();
