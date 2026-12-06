@@ -9,6 +9,10 @@
   if (!app) return;
 
   const installed = new WeakSet();
+  function collapseMenu(menu){menu.querySelectorAll("details[open]").forEach(d=>d.open=false);menu.open=false;}
+  document.addEventListener("pointerdown",e=>{for(const menu of app.querySelectorAll(".nx-report-menu[open]"))if(!menu.contains(e.target))collapseMenu(menu);},true);
+  document.addEventListener("keydown",e=>{if(e.key==="Escape")for(const menu of app.querySelectorAll(".nx-report-menu[open]"))collapseMenu(menu);});
+  document.addEventListener("toggle",e=>{if(e.target.matches?.(".nx-report-menu")&&!e.target.open)e.target.querySelectorAll("details[open]").forEach(d=>d.open=false);},true);
   const STORE = nxAccount.key('reportSettings');
 
   const style = document.createElement("style");
@@ -281,7 +285,7 @@
 
     const menu = node("details");
     menu.className = "nx-report-menu";
-    menu.append(node("summary", "Actions ▾"));
+    menu.append(node("summary", "Actions"));
 
     const actions = node("div");
     actions.className = "nx-report-actions";
@@ -472,7 +476,8 @@
       button("CSV", () => exportFile("csv")),
       button("HTML", () => exportFile("html")),
       button("Excel", () => exportFile("xls")),
-      button("PDF / Print", printReport)
+      button("PDF Download", downloadPDF),
+      Object.assign(button("Print", printReport), {className:"nx-report-print"})
     );
 
     const paging = node("div");
@@ -877,6 +882,12 @@ ${htmlTable()}
       }
     }
 
+    function downloadPDF() {
+      try {
+        const blob=window.NexuraReportPDF.generate({...data(),paper:paper.value,orientation:orientation.value,identity:window.NexuraReportIdentity?.get()||{},stamp:stamp()});
+        download("nexura-report.pdf",blob,"application/pdf");
+      } catch(e) { alert("PDF download failed: "+e.message); }
+    }
     function printReport() {
       const win = window.open("", "_blank");
 
