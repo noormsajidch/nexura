@@ -841,12 +841,62 @@ async function nxManageAccounts(request,env,url){
  return reply({error:"Invalid action"},400);
 }
 
+
+async function nxGuestProfileAPI(request,env,url){
+ const path=url.pathname,method=request.method;
+ if(!env.DB)return reply({error:'Unavailable'},503);
+ if(method!=='GET'&&request.headers.get('Origin')!==url.origin)return reply({error:'Invalid origin'},403);
+ let p={};if(method!=='GET'){const raw=await request.text();if(raw.length>16000)return reply({error:'Request too large'},413);try{p=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400)}}
+ const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
+ if(path==='/api/guest/submit'){
+  if(method!=='POST')return reply({error:'Method not allowed'},405);
+  if(!env.TURNSTILE_SECRET_KEY)return reply({error:'Visitor submissions temporarily unavailable'},503);
+  const verified=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:new URLSearchParams({secret:env.TURNSTILE_SECRET_KEY,response:clean(p.token,2048)})}).then(r=>r.json());
+  if(!verified.success||verified.hostname!==url.hostname)return reply({error:'Please complete verification'},400);
+  const data={name:clean(p.name,150),guardian:clean(p.guardian,150),phone:clean(p.phone,20),address:clean(p.address,500),expect:clean(p.expect,100),note:clean(p.note,2000),status:'New',consent:true};
+  if(!data.name||!/^\+[1-9]\d{7,14}$/.test(data.phone)||!data.expect||p.consent!==true||!/^[a-f0-9-]{36}$/.test(p.id||''))return reply({error:'Check required fields'},400);
+  const ip=request.headers.get('CF-Connecting-IP')||'unknown',hour=Math.floor(Date.now()/3600000);
+  const bucket=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip+'|'+hour+'|'+env.SESSION_SECRET))),b=>b.toString(16).padStart(2,'0')).join('');
+  const count=await env.DB.prepare('INSERT INTO nx_guest_limits(bucket,hits,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits').bind(bucket,hour+2).first();
+  await env.DB.prepare('DELETE FROM nx_guest_limits WHERE expires<?').bind(hour).run();
+  if(count.hits>10)return reply({error:'Too many requests'},429);
+  await env.DB.prepare('INSERT INTO nx_guest_responses(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING').bind(p.id,JSON.stringify(data)).run();
+  return reply({ok:true});
+ }
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session?.id||!session?.sub)return reply({error:'Unauthorized'},401);
+ const user=await env.DB.prepare('SELECT id,role,status FROM users WHERE id=? AND google_sub=?').bind(session.id,session.sub).first();
+ if(!user||user.status!=='active')return reply({error:'Access denied'},403);
+ if(path==='/api/account/profile'){
+  const row=await env.DB.prepare('SELECT phone,office,revision FROM nx_user_profiles WHERE owner_id=?').bind(user.id).first();
+  if(method==='GET')return reply({ok:true,profile:row||{phone:'',office:'',revision:0}});
+  if(method!=='POST')return reply({error:'Method not allowed'},405);
+  if(!Number.isSafeInteger(p.revision)||p.revision<0)return reply({error:'Invalid revision'},400);
+  const phone=clean(p.phone,30),office=clean(p.office,200);
+  const result=p.revision===0?await env.DB.prepare('INSERT INTO nx_user_profiles(owner_id,phone,office) VALUES(?,?,?) ON CONFLICT DO NOTHING').bind(user.id,phone,office).run():await env.DB.prepare('UPDATE nx_user_profiles SET phone=?,office=?,revision=revision+1 WHERE owner_id=? AND revision=?').bind(phone,office,user.id,p.revision).run();
+  if(result.meta?.changes!==1)return reply({error:'Conflict'},409);
+  return reply({ok:true,profile:{phone,office,revision:p.revision+1}});
+ }
+ if(user.role!=='super_admin')return reply({error:'Access denied'},403);
+ if(method==='GET'){const rows=await env.DB.prepare("SELECT id,payload,revision,created_at FROM nx_guest_responses WHERE json_extract(payload,'$.status')!='Deleted' ORDER BY created_at DESC LIMIT 500").all();return reply({ok:true,records:rows.results.map(r=>({...JSON.parse(r.payload),id:r.id,revision:r.revision,createdAt:r.created_at}))});}
+ if(method!=='POST')return reply({error:'Method not allowed'},405);
+ const row=await env.DB.prepare('SELECT payload,revision FROM nx_guest_responses WHERE id=?').bind(clean(p.id,100)).first();
+ if(!row||row.revision!==p.revision)return reply({error:'Conflict'},409);
+ const data=JSON.parse(row.payload);if(data.status==='Deleted')return reply({error:'Deleted'},409);
+ for(const [k,n] of Object.entries({name:150,guardian:150,phone:20,address:500,expect:100,note:2000,staff:100,customer:100,due:10,reminder:30,task:100,file:100,list:100}))if(Object.hasOwn(p,k))data[k]=clean(p[k],n);
+ if(['New','Assigned','In Progress','Resolved','Deleted'].includes(p.status))data.status=p.status;
+ if(!data.name||!/^\+[1-9]\d{7,14}$/.test(data.phone))return reply({error:'Invalid name or phone'},400);
+ const result=await env.DB.prepare('UPDATE nx_guest_responses SET payload=?,revision=revision+1 WHERE id=? AND revision=?').bind(JSON.stringify(data),p.id,p.revision).run();
+ return result.meta?.changes===1?reply({ok:true}):reply({error:'Conflict'},409);
+}
+
 const nexuraWorker = {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
 
 
+    if(["/api/guest/submit","/api/admin/guests","/api/account/profile"].includes(path)){try{return await nxGuestProfileAPI(request,env,url);}catch{return reply({error:"Service unavailable"},503);}}
     if(path==="/api/admin/accounts"){try{return await nxManageAccounts(request,env,url);}catch{return reply({error:"Account management unavailable"},503);}}
     if(path==="/api/admin/reset-business"){try{return await nxResetBusiness(request,env,url);}catch{return reply({error:"Reset unavailable; no success confirmed"},503);}}
     if (path === "/api/workspace/staff") {
@@ -1335,6 +1385,10 @@ if (!session || !session.id || !session.sub) {
   }
 
   // Display a standalone Google Login page.
+  if ((path === "/" || path === "/index.html") && !url.searchParams.has("auth_error") && !url.searchParams.has("signin")) {
+    const page=await env.ASSETS.fetch(new Request(new URL("/guest.html",url.origin),{method:"GET"}));
+    if(page.ok)return new Response((await page.text()).replace("TURNSTILE_SITE_KEY",String(env.TURNSTILE_SITE_KEY||"").replace(/[^A-Za-z0-9_-]/g,"")),{headers:{"Content-Type":"text/html; charset=UTF-8","Cache-Control":"no-store"}});
+  }
   if (path === "/" || path === "/index.html") {
     return new Response(`
       <!DOCTYPE html>
