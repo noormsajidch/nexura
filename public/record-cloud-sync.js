@@ -6,7 +6,7 @@
  const clone=v=>JSON.parse(JSON.stringify(v));
  const valid=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(id)&&!['constructor','prototype','__proto__'].includes(id);
  const key=nxAccount.key('records')+':cloud-bases-v1';
- let busy=false,generation=0,requested=false;
+ let busy=false,generation=0,requested=false;let reviews=[];
  const recoveryKey=key+':approved';
  const active=()=>navigator.onLine&&!document.hidden&&!document.body.classList.contains('nx-session-locked')&&window.NexuraScopedReady===true;
  async function call(collection,method='GET',body,cursor=''){
@@ -42,7 +42,7 @@
   busy=true;const ticket=generation;
   const alive=()=>ticket===generation&&active();
   const label=document.getElementById('nx-record-sync');
-  let synced=0,held=0,changed=false,failed=0;const holds=[],errors=[];
+  let synced=0,held=0,changed=false,failed=0;const holds=[],errors=[],conflicts=[];
   const fail=(collection,id,e)=>{failed++;errors.push({collection,id:String(id||'Collection'),reason:e?.status?'HTTP '+e.status:e?.message==='Invalid acknowledgement'?'Invalid acknowledgement':e?.message==='Invalid cloud record'?'Invalid cloud record':'Connection or record processing failed'});};
   const hold=(collection,id,reason)=>{held++;holds.push({collection,id:String(id),reason});};
   try{
@@ -76,12 +76,12 @@
         if(ack.id!==id||ack.revision!==revision+1)throw Error('Invalid acknowledgement');
         base[id]={record,revision:ack.revision};synced++;
        }catch(e){if(e.status===409)hold(collection,id,'Cloud revision changed; review required');else fail(collection,id,e);}
-      }else hold(collection,id,action==='conflict'?'Local and cloud versions differ':action==='local-missing'?'Local record missing; cloud copy retained':action==='local-only'?'Local-only record; press Sync Now to approve upload':action);
+      }else if(action==='conflict'){conflicts.push({collection,id,local:local?clone(local):null,remote:row?clone(row):null});}else hold(collection,id,action==='conflict'?'Local and cloud versions differ':action==='local-missing'?'Local record missing; cloud copy retained':action==='local-only'?'Local-only record; press Sync Now to approve upload':action);
       localStorage.setItem(key,JSON.stringify(bases));
      }
     }catch(e){fail(collection,'',e);}
    }
-   if(alive()&&label){label.textContent='Records: '+synced+' synced | '+held+' held | '+failed+' errors';showHeld(holds);showErrors(errors);}
+   if(alive()&&label){label.textContent='Records: '+synced+' synced | '+held+' held | '+failed+' errors | '+conflicts.length+' conflicts';reviews=conflicts;showHeld(holds);showErrors(errors);showConflicts(conflicts);}
    if(changed&&alive()&&document.getElementById('modal')?.classList.contains('hidden')&&!document.activeElement?.matches('input,select,textarea'))render();
   }catch{if(alive()&&label)label.textContent='Record sync unavailable; local data retained.';}
   finally{busy=false;if(requested){requested=false;queueMicrotask(()=>refresh(true));}}
@@ -92,9 +92,31 @@
   box.replaceChildren();box.hidden=!holds.length;if(!holds.length)return;
   const heading=document.createElement('summary');heading.textContent='Review '+holds.length+' held record(s)';box.append(heading);
   for(const h of holds){const p=document.createElement('p');p.textContent=h.collection+' / '+h.id+' — '+h.reason;box.append(p);}
+  const retry=document.createElement('button');retry.textContent='Retry Held Records';retry.onclick=()=>refresh(true);box.append(retry);
  }
- function showErrors(errors){const panel=document.getElementById('nx-sync-panel');if(!panel)return;let box=document.getElementById('nx-error-details');if(!box){box=document.createElement('details');box.id='nx-error-details';panel.append(box);}box.replaceChildren();box.hidden=!errors.length;if(!errors.length)return;const title=document.createElement('summary');title.textContent='Review '+errors.length+' sync error(s)';box.append(title);for(const e of errors){const p=document.createElement('p');p.textContent=e.collection+' / '+e.id+' — '+e.reason;box.append(p);}}
- function clear(){generation++;showHeld([]);showErrors([]);const label=document.getElementById('nx-record-sync');if(label)label.textContent='Record sync paused';}
+ function showErrors(errors){const panel=document.getElementById('nx-sync-panel');if(!panel)return;let box=document.getElementById('nx-error-details');if(!box){box=document.createElement('details');box.id='nx-error-details';panel.append(box);}box.replaceChildren();box.hidden=!errors.length;if(!errors.length)return;const title=document.createElement('summary');title.textContent='Review '+errors.length+' sync error(s)';box.append(title);for(const e of errors){const p=document.createElement('p');p.textContent=e.collection+' / '+e.id+' — '+e.reason;box.append(p);}const retry=document.createElement('button');retry.textContent='Retry Errors';retry.onclick=()=>refresh(true);box.append(retry);}
+ async function resolveConflict(item,choice){
+ if(busy||!active()||document.body.dataset.nxRole!=='super_admin')return;
+ busy=true;const ticket=generation;
+ try{
+ const {collection,id}=item;const remote=(await read(collection)).get(id),local=db[collection].find(x=>x.id===id);
+ if(!remote||!equal(remote,item.remote)||!equal(local||null,item.local))throw Error('Record changed; refresh and review again');
+ if(!active()||ticket!==generation)return;
+ const bases=JSON.parse(localStorage.getItem(key)||'{}');const base=bases[collection]||={};
+ if(choice==='cloud'){
+ if(local)db[collection][db[collection].indexOf(local)]=clone(remote.record);else db[collection].push(clone(remote.record));
+ nxAccount.write('records',db);base[id]=clone(remote);
+ }else{
+ if(!local||['transactions','events','renewals','policies'].includes(collection)||remote.record.deletedAt)throw Error('This record requires controlled reconciliation');
+ if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId))throw Error('Attachment unavailable');
+ const ack=await call(collection,'POST',{record:local,revision:remote.revision});if(ack.id!==id||ack.revision!==remote.revision+1)throw Error('Invalid acknowledgement');
+ base[id]={record:clone(local),revision:ack.revision};
+ }
+ localStorage.setItem(key,JSON.stringify(bases));
+ }catch(e){alert(e.message);}finally{busy=false;refresh();}
+ }
+ function showConflicts(items){const panel=document.getElementById('nx-sync-panel');if(!panel)return;let box=document.getElementById('nx-record-conflicts');if(!box){box=document.createElement('details');box.id='nx-record-conflicts';panel.append(box);}box.replaceChildren();box.hidden=!items.length;if(!items.length)return;const h=document.createElement('summary');h.textContent='Review '+items.length+' record conflict(s)';box.append(h);for(const item of items){const d=document.createElement('details'),title=document.createElement('summary');title.textContent=item.collection+' / '+item.id;d.append(title);for(const [label,value] of [['Device',item.local],['Cloud',item.remote?.record]]){const p=document.createElement('pre');p.style.whiteSpace='pre-wrap';p.style.overflowWrap='anywhere';p.textContent=label+': '+JSON.stringify(value,null,2);d.append(p);}for(const choice of ['cloud','device']){if(choice==='device'&&(!item.local||['transactions','events','renewals','policies'].includes(item.collection)||item.remote?.record.deletedAt))continue;const b=document.createElement('button');b.textContent='Keep '+choice;b.onclick=()=>{if(confirm('Apply '+choice+' version?'))resolveConflict(item,choice);};d.append(b);}box.append(d);}}
+ function clear(){generation++;reviews=[];showConflicts([]);showHeld([]);showErrors([]);const label=document.getElementById('nx-record-sync');if(label)label.textContent='Record sync paused';}
  window.NexuraRecordSync=Object.freeze({refresh,clear,decide,isBusy:()=>busy||requested});
 
 })();
