@@ -596,8 +596,9 @@ function staffAchievements(staffId){
  const adjustments=entries.filter(x=>x.kind==='adjustment');
  const liveEvents=new Map();
  for(const e of (db.events||[]))if(e.kind==='business'&&e.staff===staffId&&e.policy&&(!cutoff||e.risk>cutoff)&&['issued','workflow','direct'].includes(get('policies',e.policy)?.source))liveEvents.set(e.policy,e);
- const sum=(items,k)=>items.reduce((n,x)=>n+(Number(x[k])||0),0);
- return {fresh:(Number(baseline?.fresh)||0)+sum(adjustments,'fresh')+sum([...liveEvents.values()],'amount'),renewal:(Number(baseline?.renewal)||0)+sum(adjustments,'renewal')+sum((db.renewals||[]).filter(e=>e.staff===staffId&&(!cutoff||e.date>cutoff)),'amount'),nop:(Number(baseline?.nop)||0)+sum(adjustments,'nop')+liveEvents.size,persistency:baseline?.persistency||'',cutoff};
+ const sum=(items,k)=>items.reduce((n,x)=>n+(Number.isFinite(Number(x[k]))?Number(x[k]):0),0);
+ const renewals=new Map();for(const e of db.renewals||[])if(e.staff===staffId&&(!cutoff||e.date>cutoff)&&get('policies',e.policy))renewals.set(e.paymentId||e.id,e);
+ return {fresh:(Number(baseline?.fresh)||0)+sum(adjustments,'fresh')+sum([...liveEvents.values()],'amount'),renewal:(Number(baseline?.renewal)||0)+sum(adjustments,'renewal')+sum([...renewals.values()],'amount'),nop:(Number(baseline?.nop)||0)+sum(adjustments,'nop')+liveEvents.size,persistency:baseline?.persistency||'',cutoff};
 }
 function requirementMet(rule,ach){
  if(rule.regularPromotion||rule.fieldPromotion)return false; // source-specific eligibility requires verified evidence
