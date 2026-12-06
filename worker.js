@@ -847,6 +847,7 @@ const nexuraWorker = {
     const path = url.pathname;
 
 
+    if(path==="/api/profile"||path==="/api/guest"||path==="/api/admin/guests"){try{return await nxProfileGuest(request,env,url);}catch{return reply({error:"Service unavailable"},503);}}
     if(path==="/api/admin/accounts"){try{return await nxManageAccounts(request,env,url);}catch{return reply({error:"Account management unavailable"},503);}}
     if(path==="/api/admin/reset-business"){try{return await nxResetBusiness(request,env,url);}catch{return reply({error:"Reset unavailable; no success confirmed"},503);}}
     if (path === "/api/workspace/staff") {
@@ -1327,84 +1328,14 @@ const session = await readSession(request, env.SESSION_SECRET, env.DB);
 if (!session || !session.id || !session.sub) {
   // Allow only the login page and its required assets.
   const publicFiles = new Set([
-    "/local-login-trial.js"
+    "/local-login-trial.js","/guest.html","/guest.js"
   ]);
 
   if (publicFiles.has(path)) {
     return env.ASSETS.fetch(request);
   }
 
-  // Display a standalone Google Login page.
-  if (path === "/" || path === "/index.html") {
-    return new Response(`
-      <!DOCTYPE html>
-      <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport"
-              content="width=device-width, initial-scale=1">
-        <title>NEXURA — Secure Login</title>
-        <style>
-          body {
-            margin: 0;
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: #F8FAFC;
-            font-family: Arial, sans-serif;
-          }
-          .card {
-            background: white;
-            border:1px solid #E2E8F0;
-            border-radius: 10px;
-            padding: 32px 24px;
-            max-width: 400px;
-            width: 85%;
-            text-align: center;
-            box-shadow: 0 15px 45px rgba(0,0,0,.25);
-          }
-          h1 { color: white; background:#0B162B; padding:20px 12px; border-radius:10px; display:flex; align-items:center; justify-content:center; gap:10px; font-size:30px; } h1 span span {color:#2DD4BF;} .tagline{color:#0B162B;font-weight:600;} a:focus-visible{outline:3px solid #2563EB;outline-offset:4px;}
-          p { color: #64748b; }
-          a {
-            display: block;
-            padding: 14px;
-            margin-top: 25px;
-            background: #2563eb;
-            color: white;
-            text-decoration: none;
-            border-radius: 10px;
-            font-weight: bold;
-          }
-          .error { color: #dc2626; }
-        </style>
-      </head>
-      <body>
-        <div class="card">
-          <h1><svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><path d="M12 8V56M52 8V56" stroke="#2563EB" stroke-width="7" stroke-linecap="round"/><path d="M12 8L52 56" stroke="#2DD4BF" stroke-width="7" stroke-linecap="round"/></svg><span>NEX<span>URA</span></span></h1><p class="tagline">The Future of Intelligent Business Management.</p>
-          <p>Secure Workspace Login</p>
-          <p>Sign in with your authorized Google Account.</p>
-          <p class="error" id="error" hidden>
-            Login failed or access is not approved.
-          </p>
-          <a href="/api/auth/google/start">
-            Continue with Google
-          </a>
-        </div>
-        <script>
-          if (new URLSearchParams(location.search).has("auth_error")) {
-            document.getElementById("error").hidden = false;
-          }
-        </script>
-      </body>
-      </html>
-    `, {
-      headers: {
-        "Content-Type": "text/html; charset=UTF-8",
-        "Cache-Control": "no-store"
-      }
-    });
-  }
+  if (path === "/" || path === "/index.html") return env.ASSETS.fetch(new Request(new URL("/guest.html",url.origin),{method:"GET"}));
 
   return new Response("Authentication required", {
     status: 401
@@ -1535,3 +1466,50 @@ export default {
     });
   }
 };
+
+async function nxProfileGuest(request,env,url){
+ const method=request.method, path=url.pathname;
+ if(!env.DB)return reply({error:"Database unavailable"},503);
+ if(method!=="GET"&&request.headers.get("Origin")!==url.origin)return reply({error:"Invalid origin"},403);
+ async function payload(){const raw=await request.text();if(raw.length>12000)throw Error("Too large");return JSON.parse(raw);}
+ const str=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
+ const phone=v=>/^\+[1-9]\d{6,14}$/.test(v);
+ if(path==="/api/guest"){
+  if(method!=="POST")return reply({error:"Method not allowed"},405);
+  const p=await payload(),id=str(p.id,80),name=str(p.name,160),number=str(p.phone,20),expect=str(p.expect,100);
+  if(!/^[a-f0-9-]{36}$/i.test(id)||!name||!phone(number)||!expect||p.consent!==true||p.website)return reply({error:"Invalid submission"},400);
+  if(env.TURNSTILE_SECRET){const v=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:str(p.token,2048)})});if(!(await v.json()).success)return reply({error:"Verification failed"},403);}
+  const hour=Math.floor(Date.now()/3600000),ip=request.headers.get("CF-Connecting-IP")||"unknown";
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip+":"+hour+":"+env.SESSION_SECRET))),x=>x.toString(16).padStart(2,"0")).join("");
+  const rate=await env.DB.prepare("INSERT INTO nx_guest_rate(bucket,hits,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits").bind(hash,hour+2).first();
+  if(rate.hits>10)return reply({error:"Please try later"},429);
+  await env.DB.prepare("DELETE FROM nx_guest_rate WHERE expires<?").bind(hour).run();
+  const data={id,name,phone:number,guardian:str(p.guardian,160),address:str(p.address,600),expect,note:str(p.note,2000),consent:true};
+  await env.DB.prepare("INSERT INTO nx_guest_inbox(id,data_json) VALUES(?,?) ON CONFLICT(id) DO NOTHING").bind(id,JSON.stringify(data)).run();
+  return reply({ok:true});
+ }
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session?.id)return reply({error:"Unauthorized"},401);
+ const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
+ if(!user||user.status!=="active")return reply({error:"Access denied"},403);
+ if(path==="/api/profile"){
+  const current=await env.DB.prepare("SELECT phone,office,revision FROM nx_user_profile WHERE owner_id=?").bind(user.id).first();
+  if(method==="GET")return reply({ok:true,profile:current||{phone:"",office:"",revision:0}});
+  if(method!=="POST")return reply({error:"Method not allowed"},405);
+  const p=await payload(),number=str(p.phone,20),office=str(p.office,200);
+  if((number&&!phone(number))||!Number.isInteger(p.revision)||p.revision<0)return reply({error:"Invalid profile"},400);
+  const result=p.revision===0?await env.DB.prepare("INSERT INTO nx_user_profile(owner_id,phone,office) VALUES(?,?,?) ON CONFLICT DO NOTHING").bind(user.id,number,office).run():await env.DB.prepare("UPDATE nx_user_profile SET phone=?,office=?,revision=revision+1 WHERE owner_id=? AND revision=?").bind(number,office,user.id,p.revision).run();
+  if(result.meta?.changes!==1)return reply({error:"Profile conflict"},409);
+  return reply({ok:true,profile:{phone:number,office,revision:p.revision+1}});
+ }
+ if(user.role!=="super_admin")return reply({error:"Access denied"},403);
+ if(method==="GET"){const result=await env.DB.prepare("SELECT id,data_json,status,revision,created_at FROM nx_guest_inbox WHERE status<>'Deleted' ORDER BY created_at DESC LIMIT 500").all();return reply({ok:true,records:result.results});}
+ if(method!=="POST")return reply({error:"Method not allowed"},405);
+ const p=await payload();const current=await env.DB.prepare("SELECT data_json,revision FROM nx_guest_inbox WHERE id=? AND status<>'Deleted'").bind(str(p.id,80)).first();
+ if(!current||current.revision!==p.revision)return reply({error:"Record conflict"},409);
+ if(!["New","Assigned","In Progress","Resolved","Deleted"].includes(p.status))return reply({error:"Invalid status"},400);
+ const old=JSON.parse(current.data_json),data={...old,name:str(p.name,160)||old.name,guardian:str(p.guardian,160),phone:str(p.phone,20)||old.phone,address:str(p.address,600),expect:str(p.expect,100)||old.expect,note:str(p.note,2000),staff:str(p.staff,100),customer:str(p.customer,100)};
+ if(!phone(data.phone))return reply({error:"Invalid phone"},400);
+ const result=await env.DB.prepare("UPDATE nx_guest_inbox SET data_json=?,status=?,revision=revision+1 WHERE id=? AND revision=?").bind(JSON.stringify(data),p.status,p.id,p.revision).run();
+ return result.meta?.changes===1?reply({ok:true}):reply({error:"Record conflict"},409);
+}
