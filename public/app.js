@@ -104,7 +104,7 @@ function add(collection, fields) {
   };
 
   db[collection].push(r);
-  save(collection === 'tasks' ? r.id : null);
+  if(!save(collection === 'tasks' ? r.id : null)){db[collection]=db[collection].filter(x=>x!==r);throw Error('Record was not saved. Free local storage and retry.');}
 
   return r;
 }
@@ -112,6 +112,7 @@ function update(collection, recordId, fields) {
   const r = db[collection].find(x => x.id === recordId);
 
   if (r) {
+    const snapshot={...r};
     const previous = r.status;
 
     Object.assign(r, fields);
@@ -124,7 +125,7 @@ function update(collection, recordId, fields) {
       }
     }
 
-    save();
+    if(!save()){for(const k of Object.keys(r))delete r[k];Object.assign(r,snapshot);throw Error('Changes were not saved. Retry after freeing storage.');}
 
   }
 
