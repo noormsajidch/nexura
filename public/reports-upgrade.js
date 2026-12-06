@@ -163,7 +163,8 @@
   const select = values => {
     const e = node("select");
     values.forEach(([value, label]) => {
-      const option = node("option", label);
+      const symbols={sum:"Σ",average:"x̄",count:"#",min:"↓",max:"↑",bar:"▥",line:"↗",pie:"◕",asc:"↑",desc:"↓"};
+      const option = node("option", symbols[value] ? symbols[value]+"  "+label : label);
       option.value = value;
       e.append(option);
     });
@@ -480,6 +481,8 @@
       Object.assign(button("Print", printReport), {className:"nx-report-print"})
     );
 
+    // Move existing sections without rebuilding controls or changing their state.
+    actions.prepend(downloadSection, savedSection);
     const paging = node("div");
     paging.className = "nx-report-row";
 
@@ -564,7 +567,7 @@
 
       row.append(
         join, field, op, value,
-        button("Ã—", () => {
+        button("Remove Filter", () => {
           row.remove();
           filterControls.splice(
             filterControls.indexOf(entry), 1
