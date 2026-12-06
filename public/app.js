@@ -726,7 +726,7 @@ $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=asyn
 
   try {
     if(f.size > 50 * 1024 * 1024)
-      throw Error('Backup exceeds 20 MB');
+      throw Error('Backup exceeds 50 MB');
 
     const payload=JSON.parse(await f.text());
     await window.NexuraVerifyImportAdmin();
@@ -740,12 +740,17 @@ $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=asyn
     }
     const next=validateNexuraBackup(payload);
 
-    if(!confirm(
-      'Replace current records with this verified backup?'
-    ))return;
-
-    localStorage.setItem(KEY,JSON.stringify(next));
-    db=next;
+    // Restore is deliberately non-destructive: never remove or overwrite existing IDs.
+    const merged={...db};let added=0,skipped=0;
+    for(const key of Object.keys(next)){
+      const existing=new Set(db[key].map(r=>r.id));
+      const incoming=next[key].filter(r=>!existing.has(r.id));
+      added+=incoming.length;skipped+=next[key].length-incoming.length;
+      merged[key]=[...db[key],...incoming];
+    }
+    if(!confirm('Recover '+added+' missing records? '+skipped+' existing IDs will be retained. This does not replace cloud records or restore binary attachments.'))return;
+    const before=db;
+    try{localStorage.setItem(KEY,JSON.stringify(merged));db=merged;}catch(e){db=before;throw e;}
     save();
     render();
   }catch(err){
