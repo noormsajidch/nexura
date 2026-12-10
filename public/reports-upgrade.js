@@ -175,8 +175,9 @@
   const reportValue = (cell,header) => {
     if(!cell)return "N/A";
     const copy=cell.cloneNode(true);
-    copy.querySelectorAll("button,svg,input,select,textarea").forEach(e=>e.remove());
-    copy.querySelectorAll("br,small").forEach(e=>{e.before(document.createTextNode("\n"));});
+    copy.querySelectorAll("input,select,textarea").forEach(e=>{const v=e.tagName==="SELECT"?e.selectedOptions?.[0]?.textContent:e.type==="checkbox"?(e.checked?"Yes":"No"):e.value;e.replaceWith(document.createTextNode(v||""));});
+    copy.querySelectorAll("button,svg").forEach(e=>e.remove());
+    copy.querySelectorAll("br,small,div,p,li").forEach(e=>{e.before(document.createTextNode("\n"));});
     let value=copy.textContent.trim();
     if(/channel|hierarchy/i.test(header))value=value.replace(/\s+\/\s+/g,"\n");
     if(/name|staff|representative/i.test(header))value=value.replace(/\s+(\+\d{7,15})\b/g,"\n$1");
@@ -643,7 +644,7 @@
       const q = search.value.trim().toLowerCase();
 
       filtered = original.filter(row => {
-        const haystack = searchField.value==="all" ? Array.from(row.cells).map(txt).join(" ") : txt(row.cells[Number(searchField.value)]);
+        const haystack = searchField.value==="all" ? Array.from(row.cells).map((cell,i)=>reportValue(cell,headers[i])).join(" ") : reportValue(row.cells[Number(searchField.value)],headers[Number(searchField.value)]);
 
         if (!haystack.toLowerCase().includes(q)) {
           return false;
@@ -797,7 +798,8 @@
     }
 
     function data() {
-      const indexes = visibleIndexes().filter(i=>! /^(actions?|details|profile)$/i.test(headers[i]) || original.some(r=>reportValue(r.cells[i],headers[i])!=="N/A"));
+      apply();
+      const indexes = visibleIndexes().filter(i=>! /^(actions?|profile)$/i.test(headers[i]) || filtered.some(r=>reportValue(r.cells[i],headers[i])!=="N/A"));
 
       return {
         headers:indexes.map(i => headers[i]),
@@ -807,13 +809,14 @@
       };
     }
 
+    const columnWeight=h=>/address|note|channel|hierarchy/i.test(h)?2.4:/name|title/i.test(h)?1.6:/phone|whatsapp|code|date/i.test(h)?1.1:1;
     function htmlTable() {
       const d = data();
 
       if(d.rows.length===1)return `<table><thead><tr><th style="width:30%">Field</th><th>Details</th></tr></thead><tbody>${d.headers.map((h,i)=>`<tr><th>${escape(h)}</th><td>${escape(d.rows[0][i])}</td></tr>`).join("")}</tbody></table>`;
       return `<table><thead><tr>${
         d.headers.map(h =>
-          `<th style="width:${/address|note|channel|hierarchy/i.test(h)?22:/phone|whatsapp|code|date/i.test(h)?11:14}%">${escape(h)}</th>`
+          `<th style="width:${100*columnWeight(h)/d.headers.reduce((sum,x)=>sum+columnWeight(x),0)}%">${escape(h)}</th>`
         ).join("")
       }</tr></thead><tbody>${
         d.rows.map(row =>
@@ -834,7 +837,7 @@
 <style>
 body{font:${data().rows.length===1?14:12}px Arial;margin:18px;color:#172a43}
 table{width:100%;border-collapse:collapse}
-th,td{border:1px solid #aaa;padding:7px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}table{table-layout:auto}
+th,td{border:1px solid #aaa;padding:7px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}table{table-layout:fixed}
 th{background:#e9f1fb}
 .report-header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 12px;font-size:11px;flex-wrap:wrap}
 .report-footer{text-align:center;font-size:11px;margin-top:12px}
