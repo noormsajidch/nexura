@@ -8,6 +8,8 @@
  const key=nxAccount.key('records')+':cloud-bases-v1';
  let busy=false,generation=0,requested=false;let reviews=[];
  const recoveryKey=key+':approved';
+ const pendingKey=key+':new-records';
+ function approveNew(previous,current){const pending=JSON.parse(localStorage.getItem(pendingKey)||'{}');for(const c of collections){const old=new Set((previous[c]||[]).map(r=>r.id));for(const r of current[c]||[])if(valid(r.id)&&!old.has(r.id))(pending[c]||={})[r.id]=true;}localStorage.setItem(pendingKey,JSON.stringify(pending));}
  const active=()=>navigator.onLine&&!document.hidden&&!document.body.classList.contains('nx-session-locked')&&window.NexuraScopedReady===true;
  async function call(collection,method='GET',body,cursor=''){
   const url='/api/cloud/records?collection='+encodeURIComponent(collection)+(cursor?'&after='+encodeURIComponent(cursor):'');
@@ -57,7 +59,8 @@
       if(!alive())return;
       if(!valid(id)){hold(collection,id,'Invalid record ID');continue;}
       const local=db[collection].find(x=>x.id===id),row=remote.get(id),prior=Object.hasOwn(base,id)?base[id]:null;
-      let action=decide(local,row,prior,recover);
+      const pending=JSON.parse(localStorage.getItem(pendingKey)||'{}');
+      let action=decide(local,row,prior,recover||pending[collection]?.[id]===true);
       if(['files','customLists','customRows'].includes(collection)){
        if(row?.record.deletedAt&&!local?.deletedAt)action='download';
        else if(local?.deletedAt&&!row)action='create';
@@ -79,6 +82,7 @@
        }catch(e){if(e.status===409)hold(collection,id,'Cloud revision changed; review required');else fail(collection,id,e);}
       }else if(action==='conflict'){conflicts.push({collection,id,local:local?clone(local):null,remote:row?clone(row):null});}else hold(collection,id,action==='conflict'?'Local and cloud versions differ':action==='local-missing'?'Local record missing; cloud copy retained':action==='local-only'?'Local-only record; press Sync Now to approve upload':action);
       localStorage.setItem(key,JSON.stringify(bases));
+      if(base[id]&&pending[collection]?.[id]){const latest=JSON.parse(localStorage.getItem(pendingKey)||'{}');if(latest[collection])delete latest[collection][id];localStorage.setItem(pendingKey,JSON.stringify(latest));}
      }
     }catch(e){fail(collection,'',e);}
    }
@@ -119,6 +123,6 @@
  }
  function showConflicts(items){const panel=document.getElementById('nx-sync-panel');if(!panel)return;let box=document.getElementById('nx-record-conflicts');if(!box){box=document.createElement('details');box.id='nx-record-conflicts';panel.append(box);}box.replaceChildren();box.hidden=!items.length;if(!items.length)return;const h=document.createElement('summary');h.textContent='Review '+items.length+' record conflict(s)';box.append(h);for(const item of items){const d=document.createElement('details'),title=document.createElement('summary');title.textContent=item.collection+' / '+item.id;d.append(title);for(const [label,value] of [['Device',item.local],['Cloud',item.remote?.record]]){const p=document.createElement('pre');p.style.whiteSpace='pre-wrap';p.style.overflowWrap='anywhere';p.textContent=label+': '+JSON.stringify(value,null,2);d.append(p);}for(const choice of ['cloud','device']){if(choice==='device'&&(!item.local||['transactions','events','renewals','policies'].includes(item.collection)||item.remote?.record.deletedAt))continue;const b=document.createElement('button');b.textContent='Keep '+choice;b.onclick=()=>{if(confirm('Apply '+choice+' version?'))resolveConflict(item,choice);};d.append(b);}box.append(d);}}
  function clear(){generation++;reviews=[];showConflicts([]);showHeld([]);showErrors([]);const label=document.getElementById('nx-record-sync');if(label)label.textContent='Record sync paused';}
- window.NexuraRecordSync=Object.freeze({refresh,clear,decide,isBusy:()=>busy||requested});
+ window.NexuraRecordSync=Object.freeze({refresh,clear,decide,approveNew,isBusy:()=>busy||requested});
 
 })();
