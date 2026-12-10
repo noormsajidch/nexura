@@ -847,7 +847,7 @@ const nexuraWorker = {
     const path = url.pathname;
 
 
-    if(path==="/api/profile"||path==="/api/guest"||path==="/api/admin/guests"){try{return await nxProfileGuest(request,env,url);}catch{return reply({error:"Service unavailable"},503);}}
+    if(path==="/api/profile"||path==="/api/guest"||path==="/api/guest-office"||path==="/api/feedback-link"||path==="/api/admin/guests"){try{return await nxProfileGuest(request,env,url);}catch{return reply({error:"Service unavailable"},503);}}
     if(path==="/api/admin/accounts"){try{return await nxManageAccounts(request,env,url);}catch{return reply({error:"Account management unavailable"},503);}}
     if(path==="/api/admin/reset-business"){try{return await nxResetBusiness(request,env,url);}catch{return reply({error:"Reset unavailable; no success confirmed"},503);}}
     if (path === "/api/workspace/staff") {
@@ -1323,6 +1323,7 @@ const nexuraWorker = {
 
     // Serve the existing NEXURA website.
     // Protect the NEXURA website with a verified session.
+if(request.method==="GET"&&(/^\/feedback\/[a-f0-9-]{36}$/i.test(path)||path==="/guest.html")){const page=await env.ASSETS.fetch(new Request(new URL("/guest.html",url.origin),{method:"GET"}));return new Response(await page.text(),{status:page.status,headers:{"Content-Type":"text/html; charset=UTF-8","Cache-Control":"no-store"}});}
 const session = await readSession(request, env.SESSION_SECRET, env.DB);
 
 if (!session || !session.id || !session.sub) {
@@ -1474,24 +1475,36 @@ async function nxProfileGuest(request,env,url){
  async function payload(){const raw=await request.text();if(raw.length>12000)throw Error("Too large");return JSON.parse(raw);}
  const str=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
  const phone=v=>/^\+[1-9]\d{6,14}$/.test(v);
+ async function officeFor(slug){
+  if(slug){if(!/^[a-f0-9-]{36}$/i.test(slug))return null;return env.DB.prepare("SELECT u.id AS owner_id, p.office FROM nx_feedback_links l JOIN users u ON u.id=l.owner_id LEFT JOIN nx_user_profile p ON p.owner_id=u.id WHERE l.slug=? AND u.status='active' AND u.role<>'viewer'").bind(slug).first();}
+  return env.DB.prepare("SELECT u.id AS owner_id,p.office FROM users u LEFT JOIN nx_user_profile p ON p.owner_id=u.id WHERE u.role='super_admin' AND u.status='active' ORDER BY u.id LIMIT 1").first();
+ }
+ if(path==="/api/guest-office"){if(method!=="GET")return reply({error:"Method not allowed"},405);const office=await officeFor(url.searchParams.get("office")||"");return office?reply({ok:true,office:office.office||"Office Services"}):reply({error:"Feedback page unavailable"},404);}
  if(path==="/api/guest"){
   if(method!=="POST")return reply({error:"Method not allowed"},405);
   const p=await payload(),id=str(p.id,80),name=str(p.name,160),number=str(p.phone,20),expect=str(p.expect,100);
   if(!/^[a-f0-9-]{36}$/i.test(id)||!name||!phone(number)||!expect||p.consent!==true||p.website)return reply({error:"Invalid submission"},400);
-  if(!env.TURNSTILE_SECRET||!env.TURNSTILE_SITE_KEY)return reply({error:"Visitor verification is not configured"},503);{const v=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:str(p.token,2048)})});const verification=await v.json();if(!verification.success||verification.hostname!==url.hostname)return reply({error:"Verification failed"},403);}
+  const recipient=await officeFor(str(p.office,80));if(!recipient)return reply({error:"Feedback page unavailable"},404);
   const hour=Math.floor(Date.now()/3600000),ip=request.headers.get("CF-Connecting-IP")||"unknown";
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip+":"+hour+":"+env.SESSION_SECRET))),x=>x.toString(16).padStart(2,"0")).join("");
   const rate=await env.DB.prepare("INSERT INTO nx_guest_rate(bucket,hits,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits").bind(hash,hour+2).first();
   if(rate.hits>10)return reply({error:"Please try later"},429);
   await env.DB.prepare("DELETE FROM nx_guest_rate WHERE expires<?").bind(hour).run();
   const data={id,name,phone:number,guardian:str(p.guardian,160),address:str(p.address,600),expect,note:str(p.note,2000),consent:true};
-  await env.DB.prepare("INSERT INTO nx_guest_inbox(id,data_json) VALUES(?,?) ON CONFLICT(id) DO NOTHING").bind(id,JSON.stringify(data)).run();
+  const saved=await env.DB.prepare("INSERT INTO nx_guest_inbox(id,data_json,owner_id) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING").bind(id,JSON.stringify(data),recipient.owner_id).run();
+  if(saved.meta?.changes!==1){const prior=await env.DB.prepare("SELECT data_json FROM nx_guest_inbox WHERE id=? AND owner_id=?").bind(id,recipient.owner_id).first();if(!prior||prior.data_json!==JSON.stringify(data))return reply({error:"Submission ID conflict"},409);}
   return reply({ok:true});
  }
  const session=await readSession(request,env.SESSION_SECRET,env.DB);
  if(!session?.id)return reply({error:"Unauthorized"},401);
  const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
  if(!user||user.status!=="active")return reply({error:"Access denied"},403);
+ if(path==="/api/feedback-link"){
+  if(method!=="POST"||user.role==="viewer")return reply({error:"Access denied"},403);
+  await env.DB.prepare("INSERT INTO nx_feedback_links(owner_id,slug) VALUES(?,?) ON CONFLICT(owner_id) DO NOTHING").bind(user.id,crypto.randomUUID()).run();
+  const link=await env.DB.prepare("SELECT slug FROM nx_feedback_links WHERE owner_id=?").bind(user.id).first();
+  return reply({ok:true,path:"/feedback/"+link.slug});
+ }
  if(path==="/api/profile"){
   const current=await env.DB.prepare("SELECT phone,office,revision FROM nx_user_profile WHERE owner_id=?").bind(user.id).first();
   if(method==="GET")return reply({ok:true,profile:current||{phone:"",office:"",revision:0}});
@@ -1502,14 +1515,14 @@ async function nxProfileGuest(request,env,url){
   if(result.meta?.changes!==1)return reply({error:"Profile conflict"},409);
   return reply({ok:true,profile:{phone:number,office,revision:p.revision+1}});
  }
- if(user.role!=="super_admin")return reply({error:"Access denied"},403);
- if(method==="GET"){const result=await env.DB.prepare("SELECT id,data_json,status,revision,created_at FROM nx_guest_inbox WHERE status<>'Deleted' ORDER BY created_at DESC LIMIT 500").all();return reply({ok:true,records:result.results});}
+ if(user.role==="viewer")return reply({error:"Access denied"},403);
+ if(method==="GET"){const result=await env.DB.prepare("SELECT id,data_json,status,revision,created_at FROM nx_guest_inbox WHERE status<>'Deleted' AND (owner_id=? OR (owner_id IS NULL AND ?='super_admin')) ORDER BY created_at DESC LIMIT 500").bind(user.id,user.role).all();return reply({ok:true,records:result.results});}
  if(method!=="POST")return reply({error:"Method not allowed"},405);
- const p=await payload();const current=await env.DB.prepare("SELECT data_json,revision FROM nx_guest_inbox WHERE id=? AND status<>'Deleted'").bind(str(p.id,80)).first();
+ const p=await payload();const current=await env.DB.prepare("SELECT data_json,revision FROM nx_guest_inbox WHERE id=? AND status<>'Deleted' AND (owner_id=? OR (owner_id IS NULL AND ?='super_admin'))").bind(str(p.id,80),user.id,user.role).first();
  if(!current||current.revision!==p.revision)return reply({error:"Record conflict"},409);
  if(!["New","Assigned","In Progress","Resolved","Deleted"].includes(p.status))return reply({error:"Invalid status"},400);
  const old=JSON.parse(current.data_json),data={...old,name:str(p.name,160)||old.name,guardian:str(p.guardian,160),phone:str(p.phone,20)||old.phone,address:str(p.address,600),expect:str(p.expect,100)||old.expect,note:str(p.note,2000),staff:str(p.staff,100),customer:str(p.customer,100)};
  if(!phone(data.phone))return reply({error:"Invalid phone"},400);
- const result=await env.DB.prepare("UPDATE nx_guest_inbox SET data_json=?,status=?,revision=revision+1 WHERE id=? AND revision=?").bind(JSON.stringify(data),p.status,p.id,p.revision).run();
+ const result=await env.DB.prepare("UPDATE nx_guest_inbox SET data_json=?,status=?,revision=revision+1 WHERE id=? AND revision=? AND (owner_id=? OR (owner_id IS NULL AND ?='super_admin'))").bind(JSON.stringify(data),p.status,p.id,p.revision,user.id,user.role).run();
  return result.meta?.changes===1?reply({ok:true}):reply({error:"Record conflict"},409);
 }
