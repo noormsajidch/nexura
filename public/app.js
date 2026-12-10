@@ -230,7 +230,8 @@ function nxCsvCell(value) {
   return '"' + text.replace(/"/g,'""') + '"';
 }
 
-function csv(name,head,rows){const q=nxCsvCell;download(name+'.csv','\ufeff'+[head,...rows].map(a=>a.map(q).join(',')).join('\r\n'),'text/csv')}
+function nxReportFilename(label,subject=''){const d=new Date(),date=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');const clean=x=>String(x||'').normalize('NFKC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,65);return [clean(label)||'Report',clean(subject),date].filter(Boolean).join(' - ');}
+function csv(name,head,rows){const q=nxCsvCell;download(nxReportFilename(name.replace(/^nexura-/i,'').replace(/-/g,' '),rows.length===1?rows[0][0]:'')+'.csv','\ufeff'+[head,...rows].map(a=>a.map(q).join(',')).join('\r\n'),'text/csv')}
 function download(name,content,type){const u=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function nxFormatDateTime(value = new Date()) {
   const date = value instanceof Date ? value : new Date(value);
@@ -279,7 +280,7 @@ function pdf(title, headers, rows) {
     <html lang="en">
     <head>
       <meta charset="utf-8">
-      <title>${esc(identity.office||"Office report")} - ${safeTitle}</title>
+      <title>${esc(nxReportFilename(title,rows.length===1?rows[0][0]:''))}</title>
       <style>
         body {
           font: 12px Arial, sans-serif;
@@ -315,7 +316,7 @@ function pdf(title, headers, rows) {
         thead{display:table-header-group}tr{break-inside:avoid}
         footer{text-align:center;margin-top:12px;font-size:11px}
         @page {
-          size: A4 landscape;
+          size: A4 ${rows.length===1?'portrait':'landscape'};
           margin: 12mm;
         }
       </style>
@@ -355,7 +356,7 @@ function bindGlobal(){ $$('[data-open-task]').forEach(b=>b.onclick=()=>b.dataset
 function diary(){return main('Diary / Tasks','<button class="primary" data-open-task="">+ Add Diary / Task</button>',tabs(['Diary / Tasks','Premium Reminders'])+taskPanel())}
 function taskPanel(){return `<div class="panel"><div class="row"><span class="muted">${tab==="To-Do's"?'Overdue and today’s due or reminder tasks':'Diary and planned tasks'}</span><span id="taskOpenCount">0 open</span></div><div class="row start"><label style="flex:1">Live Search <input id="taskSearch" type="search" placeholder="Live Search"></label></div><div class="row start"><button type="button" class="secondary small" id="taskCsv">Download CSV</button><button type="button" class="secondary small" id="taskPdf">PDF / Print</button><span id="taskCount"></span></div><div id="taskTable"></div></div>`}
 
-function taskTable(rs){return table(['Title','Due Date','Reminder Date & Time','Assigned Staff Name/Phone Number','Status','Action'],rs,r=>`<tr class="${r.status==='Completed'?'task-completed':r.due&&r.due<now()?'task-overdue':r.due===now()?'task-today':'task-upcoming'}"><td>${esc(r.title)}${r.subtasks?.length?`<small class="muted"> (${r.subtasks.filter(x=>x.done).length}/${r.subtasks.length} subtasks)</small>`:''}</td><td>${esc(r.due||'—')}${r.due<now()&&r.status!=='Completed'?'<span class="warning"> · Overdue</span>':''}</td><td>${esc(r.reminder||'—')}</td><td>${esc(staffName(r.staff))} ${esc(get('staff',r.staff)?.phone||'')}</td><td>${esc(r.status||"Planned")}</td><td><button class="secondary small" data-open-task="${esc(r.id)}">Profile</button> <button class="secondary small" data-edit-task="${esc(r.id)}">Edit</button></td></tr>`)}
+function taskTable(rs){return table(['Title','Due Date','Reminder Date & Time','Assigned Staff Name/Phone Number','Status','Subtasks','NOTE','Action'],rs,r=>`<tr class="${r.status==='Completed'?'task-completed':r.due&&r.due<now()?'task-overdue':r.due===now()?'task-today':'task-upcoming'}"><td>${esc(r.title)}${r.subtasks?.length?`<small class="muted"> (${r.subtasks.filter(x=>x.done).length}/${r.subtasks.length} subtasks)</small>`:''}</td><td>${esc(r.due||'—')}${r.due&&r.due<now()&&r.status!=='Completed'?'<span class="warning"> · Overdue</span>':''}</td><td>${esc(r.reminder||'—')}</td><td>${esc(staffName(r.staff))} ${esc(get('staff',r.staff)?.phone||'')}</td><td>${esc(r.status||"Planned")}</td><td>${(r.subtasks||[]).map(x=>esc((x.done?"✓ ":"☐ ")+x.text)).join("<br>")||"—"}</td><td>${esc(r.note||"—")}</td><td><button class="secondary small" data-open-task="${esc(r.id)}">Profile</button> <button class="secondary small" data-edit-task="${esc(r.id)}">Edit</button></td></tr>`)}
 // Read-only task detail first; subtasks remain directly clickable without opening edit form.
 function taskView(recordId){
  const r=get('tasks',recordId);if(!r)return;
@@ -566,7 +567,7 @@ function movementForm(i){const f=get('files',i);if(!f)return;modal('File Movemen
 // dynamic list renderers
 // Search and exports are scoped to the visible To-Do's or Diary / Tasks tab.
 const taskExportHead=['Title','Due Date','Reminder Date & Time','Assigned Staff','Phone','Status','NOTE','Subtasks'];
-function taskExportRows(arr){return arr.map(t=>[t.title||'',t.due||'',t.reminder||'',get('staff',t.staff)?.name||'',get('staff',t.staff)?.phone||'',t.status||'',t.note||'',(t.subtasks||[]).map(x=>(x.done?'[x] ':'[ ] ')+x.text).join(' | ')])}
+function taskExportRows(arr){return arr.map(t=>[t.title||'',t.due||'',t.reminder||'',get('staff',t.staff)?.name||'',get('staff',t.staff)?.phone||'',t.status||'',t.note||'',(t.subtasks||[]).map(x=>(x.done?'[x] ':'[ ] ')+x.text).join('\n')])}
 function shareTaskReport(arr){const lines=[taskExportHead.join(' | '),...taskExportRows(arr).map(row=>row.join(' | '))];const content=lines.join('\n');if(navigator.share){navigator.share({title:'NEXURA '+tab,text:content}).catch(err=>{if(err.name!=='AbortError')alert('Sharing unavailable: '+err.message)})}else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(content).then(()=>alert('Report copied. Paste it into WhatsApp or email.')).catch(()=>alert('Use CSV download to share this report.'))}else alert('Use CSV download to share this report.')}
 const nxTaskFilterState={filter:'All',from:'',to:'',search:''};
 function renderTaskFilter(){
