@@ -12,7 +12,7 @@ CREATE TABLE tasks(id TEXT PRIMARY KEY,owner_id TEXT,title TEXT,description TEXT
 CREATE TABLE nx_session_revocations(token_id TEXT PRIMARY KEY,user_id TEXT,expires_at INTEGER);
 INSERT INTO users VALUES('owner','owner-sub','super_admin','active','owner@example.test','Owner'),('other','other-sub','admin','active','other@example.test','Other');
 `);
-for(const name of ['0001_workspace_foundation.sql','0005_account_records.sql','0006_cloud_files.sql','0007_business_reset.sql','0008_profile_guest.sql','0009_record_collections.sql','0011_workflow_collections.sql']){
+for(const name of ['0001_workspace_foundation.sql','0005_account_records.sql','0006_cloud_files.sql','0007_business_reset.sql','0008_profile_guest.sql','0009_record_collections.sql','0011_workflow_collections.sql','0012_office_access.sql']){
  sql.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
 }
 sql.exec(`
@@ -38,8 +38,8 @@ async function cookie(id){
  return body+'.'+Buffer.from(sig).toString('base64url');
 }
 const owner=await cookie('owner'),other=await cookie('other');
-async function req(path,body,{token=owner,generation=0,from=origin,method='POST'}={}){
- return worker.fetch(new Request(origin+path,{method,headers:{Origin:from,Cookie:'nx_session='+token,'Content-Type':'application/json','X-Nexura-User':'owner','X-Nexura-Generation':String(generation)},body:method==='GET'?undefined:JSON.stringify(body)}),env);
+async function req(path,body,{token=owner,generation=0,from=origin,method='POST',actor='owner'}={}){
+ return worker.fetch(new Request(origin+path,{method,headers:{Origin:from,Cookie:'nx_session='+token,'Content-Type':'application/json','X-Nexura-User':actor,'X-Nexura-Generation':String(generation)},body:method==='GET'?undefined:JSON.stringify(body)}),env);
 }
 const reset='/api/admin/reset-business';
 const count=(table,where)=>sql.prepare('SELECT COUNT(*) AS n FROM '+table+' WHERE '+where).get().n;
@@ -120,4 +120,28 @@ test('workflow records sync through the additive table',async()=>{
  assert.deepEqual(JSON.parse((await response.json()).records[0].data_json),record);
  assert.equal(count('nx_workflow_records',"record_id='test-occurrence'"),1);
  assert.equal(count('nx_account_records',"record_id='test-occurrence'"),0);
+});
+
+test('office assignments are private and scheduled blocks apply to existing sessions',async()=>{
+ const settings='/api/admin/accounts',path='/api/office-assignments';
+ const access={action:'access',id:'other',officeRole:'assistant',blocked:false,archived:false};
+ assert.equal((await req(settings,access)).status,200);
+ const send={action:'assign',assignee:'other',kind:'dispatch',title:'Prepare dispatch',instructions:'Review draft'};
+ assert.equal((await req(path,send)).status,200);
+ const staff={token:other,actor:'other'};
+ let result=await req(path,undefined,{...staff,method:'GET'});
+ const assignment=(await result.json()).records[0];
+ assert.equal(assignment.title,'Prepare dispatch');
+ assert.equal((await req(path,{...send,title:'Unauthorized'},staff)).status,400);
+ const progress={action:'progress',id:assignment.id,revision:1,status:'Submitted',response:'Ready for review'};
+ assert.equal((await req(path,progress)).status,409);
+ assert.equal((await req(path,progress,staff)).status,200);
+ assert.equal((await req(path,{...progress,revision:2,status:'Closed'})).status,200);
+ assert.equal((await req(settings,{...access,blockAt:Math.floor(Date.now()/1000)-1})).status,200);
+ assert.equal((await req(path,undefined,{...staff,method:'GET'})).status,401);
+ assert.equal((await req(settings,{...access,archived:true})).status,200);
+ assert.equal((await req(path,send)).status,409);
+ assert.equal((await req(settings,access)).status,200);
+ result=await req(path,undefined,{...staff,method:'GET'});
+ assert.equal((await result.json()).records[0].status,'Closed');
 });

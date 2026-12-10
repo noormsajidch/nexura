@@ -153,7 +153,7 @@ async function readSession(request, secret, db) {
      LIMIT 1`
   ).bind(payload.jti, now).first();
 
-  if (revoked) return null;
+  if (revoked || await nxAccountBlocked(db,payload.id,now)) return null;
 
   return payload;
 }
@@ -826,13 +826,58 @@ async function nxResetBusiness(request,env,url){
 }
 
 
+async function nxAccountBlocked(db,id,now=Math.floor(Date.now()/1000)){
+ const access=await db.prepare("SELECT blocked,archived,block_at FROM nx_account_access WHERE user_id=?").bind(id).first();
+ return Boolean(access&&(access.blocked||access.archived||(access.block_at!==null&&access.block_at<=now)));
+}
+
+async function nxOfficeAssignments(request,env,url){
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session)return reply({error:"Unauthorized"},401);
+ const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
+ if(user?.status!=="active")return reply({error:"Access denied"},403);
+ if(request.method==="GET"){
+  const rows=await env.DB.prepare("SELECT a.*,u.name AS assignee_name FROM nx_office_assignments a JOIN users u ON u.id=a.assignee_id WHERE a.assignee_id=? OR a.owner_id=? ORDER BY a.created_at DESC LIMIT 500").bind(user.id,user.id).all();
+  return reply({ok:true,records:rows.results});
+ }
+ if(request.method!=="POST"||request.headers.get("Origin")!==url.origin)return reply({error:"Access denied"},403);
+ const raw=await request.text();if(raw.length>12000)return reply({error:"Request too large"},413);
+ let p;try{p=JSON.parse(raw)}catch{return reply({error:"Invalid JSON"},400);}
+ const stamp=Math.floor(Date.now()/1000);
+ if(p?.action==="assign"&&user.role==="super_admin"){
+  const title=typeof p.title==="string"?p.title.trim():"";
+  const instructions=typeof p.instructions==="string"?p.instructions.trim():"";
+  const due=typeof p.due==="string"?p.due:"";
+  if(!title||title.length>200||instructions.length>4000||(due&&!/^\d{4}-\d{2}-\d{2}$/.test(due))||!["dispatch","task","policy"].includes(p.kind))
+   return reply({error:"Invalid assignment"},400);
+  const result=await env.DB.prepare(`INSERT INTO nx_office_assignments(id,owner_id,assignee_id,kind,title,instructions,due_date,created_at)
+   SELECT ?,?,?,?,?,?,?,? FROM users u JOIN nx_account_access a ON a.user_id=u.id
+   WHERE u.id=? AND u.status='active' AND a.office_role IS NOT NULL AND a.blocked=0 AND a.archived=0 AND (a.block_at IS NULL OR a.block_at>?)`)
+   .bind(crypto.randomUUID(),user.id,p.assignee,p.kind,title,instructions,due,stamp,p.assignee,stamp).run();
+  return result.meta?.changes===1?reply({ok:true}):reply({error:"Assignee is unavailable"},409);
+ }
+ if(p?.action==="progress"&&Number.isSafeInteger(p.revision)&&typeof p.id==="string"){
+  const response=typeof p.response==="string"?p.response.trim():"";
+  if(response.length>4000)return reply({error:"Response too long"},400);
+  let result;
+  if(["In progress","Submitted"].includes(p.status)){
+   result=await env.DB.prepare(`UPDATE nx_office_assignments SET status=?,response=?,revision=revision+1
+    WHERE id=? AND assignee_id=? AND revision=? AND status IN ('Assigned','In progress')`).bind(p.status,response,p.id,user.id,p.revision).run();
+  }else if(p.status==="Closed"&&user.role==="super_admin"){
+   result=await env.DB.prepare("UPDATE nx_office_assignments SET status='Closed',revision=revision+1 WHERE id=? AND owner_id=? AND revision=? AND status='Submitted'").bind(p.id,user.id,p.revision).run();
+  }
+  return result?.meta?.changes===1?reply({ok:true}):reply({error:"Assignment changed or access denied"},409);
+ }
+ return reply({error:"Invalid action"},400);
+}
+
 async function nxManageAccounts(request,env,url){
  const session=await readSession(request,env.SESSION_SECRET,env.DB);
  if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
  const admin=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
  if(admin?.role!=="super_admin"||admin.status!=="active")return reply({error:"Super Admin required"},403);
  if(request.method==="GET"){
-  const rows=await env.DB.prepare("SELECT id,email,name,role,status FROM users ORDER BY email LIMIT 501").all();
+  const rows=await env.DB.prepare("SELECT u.id,u.email,u.name,u.role,u.status,a.office_role,a.archived,a.blocked,a.block_at FROM users u LEFT JOIN nx_account_access a ON a.user_id=u.id ORDER BY u.email LIMIT 501").all();
   return reply({ok:true,users:rows.results.slice(0,500),truncated:rows.results.length>500});
  }
  if(request.method!=="POST"||request.headers.get("Origin")!==url.origin)return reply({error:"Access denied"},403);
@@ -846,6 +891,19 @@ async function nxManageAccounts(request,env,url){
   if(existing)return reply({error:"Account already exists"},409);
   const result=await env.DB.prepare("INSERT INTO users(id,email,name,role,status) SELECT ?,?,?,?,'active' WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND google_sub=? AND role='super_admin' AND status='active')").bind(crypto.randomUUID(),email,email,p.role,session.id,session.sub).run();
   return result.meta?.changes===1?reply({ok:true}):reply({error:"Access changed"},403);
+ }
+ if(p?.action==="access"&&typeof p.id==="string"&&p.id!==session.id){
+  const officeRole=p.officeRole||null;
+  const blockAt=p.blockAt??null;
+  if((officeRole!==null&&!["assistant","representative"].includes(officeRole))||
+   (blockAt!==null&&(!Number.isSafeInteger(blockAt)||blockAt<1))||
+   typeof p.blocked!=="boolean"||typeof p.archived!=="boolean")return reply({error:"Invalid access settings"},400);
+  const result=await env.DB.prepare(`INSERT INTO nx_account_access(user_id,office_role,blocked,archived,block_at,updated_at)
+   SELECT id,?,?,?,?,? FROM users WHERE id=? AND role<>'super_admin'
+   ON CONFLICT(user_id) DO UPDATE SET office_role=excluded.office_role,blocked=excluded.blocked,archived=excluded.archived,
+   block_at=excluded.block_at,updated_at=excluded.updated_at`)
+   .bind(officeRole,Number(p.blocked),Number(p.archived),blockAt,Math.floor(Date.now()/1000),p.id).run();
+  return result.meta?.changes===1?reply({ok:true}):reply({error:"Account not updated"},409);
  }
  if(p?.action==="role"&&roles.includes(p.role)&&typeof p.id==="string"&&p.id!==session.id){
   const result=await env.DB.prepare("UPDATE users SET role=? WHERE id=? AND role<>'super_admin' AND EXISTS(SELECT 1 FROM users WHERE id=? AND google_sub=? AND role='super_admin' AND status='active')").bind(p.role,p.id,session.id,session.sub).run();
@@ -861,6 +919,7 @@ const nexuraWorker = {
 
 
     if(path==="/api/profile"||path==="/api/guest"||path==="/api/guest-office"||path==="/api/feedback-link"||path==="/api/admin/guests"){try{return await nxProfileGuest(request,env,url);}catch{return reply({error:"Service unavailable"},503);}}
+    if(path==="/api/office-assignments"){try{return await nxOfficeAssignments(request,env,url);}catch{return reply({error:"Assignments unavailable"},503);}}
     if(path==="/api/admin/accounts"){try{return await nxManageAccounts(request,env,url);}catch{return reply({error:"Account management unavailable"},503);}}
     if(path==="/api/admin/reset-business"){try{return await nxResetBusiness(request,env,url);}catch{return reply({error:"Reset unavailable; no success confirmed"},503);}}
     if (path === "/api/workspace/staff") {
@@ -1061,7 +1120,8 @@ const nexuraWorker = {
 
         if (
           user.google_sub &&
-          user.google_sub !== identity.sub
+          user.google_sub !== identity.sub ||
+          await nxAccountBlocked(env.DB,user.id)
         ) {
           return redirect("/?auth_error=account_mismatch", [
             clearState

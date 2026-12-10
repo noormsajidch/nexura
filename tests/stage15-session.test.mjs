@@ -12,6 +12,7 @@ const user = {id:'test-user',google_sub:'test-sub',role:'admin',status:'active',
 const revoked = new Set();
 const env = {GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-google-secret',SESSION_SECRET:secret,DB:{prepare(sql){return {bind(...args){return {
 async first(){if(sql.includes('nx_session_revocations')) return revoked.has(args[0])?{token_id:args[0]}:null;
+if(sql.includes('nx_account_access')) return null;
 if(sql.includes('FROM users')) return user;
 if(sql.includes('nx_business_reset')) return {generation:0};
 throw Error('Unexpected query: '+sql);},

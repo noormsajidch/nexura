@@ -57,10 +57,10 @@
   const original=origin&&!origin.deletedAt?'<li>'+button(name(origin,modules[source.collection][1]),'open',[source.collection,source.recordId].join(':'))+'</li>':'';
   const relationList=related||derived||original?'<details open><summary>Linked records</summary><ul>'+related+derived+original+'</ul></details>':'';
   modal(name(record,modules[collection][1]),button('Open Original Record','open',[collection,key].join(':'))+relationList+
-   select('action','Action',option('copy','Copy linked record to tile')+option('move','Move workflow record to tile')+option('link','Link existing record')+option('task','Create linked task')+option('file','Create linked file'))+
-   select('destination','Destination tile',allowedTiles().map(([index,label])=>option(index,label)).join(''))+
+   select('action','Action',option('copy','Copy linked record to module')+option('move','Move workflow record to module')+option('link','Link existing record')+option('task','Create linked task')+option('file','Create linked file'))+
+   select('destination','Destination module',allowedTiles().map(([index,label])=>option(index,label)).join(''))+
    select('targetCollection','Linked record type',Object.entries(modules).map(([target,[,label]])=>option(target,label)).join(''))+
-   select('targetId','Linked record','')+'<p>Copies and moves appear under Workflow Records in the destination tile. Each opens the original business record.</p>',data=>{
+   select('targetId','Linked record','')+'<p>Copies and moves appear under Workflow Records in the destination module. Each opens the original business record.</p>',data=>{
     if(!canEditWorkflow()||!valid(collection,key))return false;
     const destination=Number(data.destination);
     if(data.action==='task'||data.action==='file'){
@@ -116,14 +116,17 @@
     (canEditWorkflow()?button('Actions','actions',[entry.collection,entry.recordId].join(':'))+
      button(entry.archivedAt?'Restore':'Archive','archive',entry.id):'')+'</li>';
   }).join('');
-  if(!host.dataset.initialized){
-   host.dataset.initialized='true';
-   host.hidden=false;
-  }
-  host.innerHTML='<details><summary>Workflow Records</summary>'+
-   (canEditWorkflow()?button('Record Actions','choose'):'')+
-   '<ul>'+lines(items.filter(entry=>!entry.archivedAt))+'</ul>'+
-   '<details><summary>Archived Workflow Records</summary><ul>'+lines(items.filter(entry=>entry.archivedAt))+'</ul></details></details>';
+  host.innerHTML=(canEditWorkflow()?button('Record Actions','choose'):'')+
+   button('Workflow Records','list')+button('Archived Workflow Records','archived');
+  host.querySelector('[data-workflow="list"]').onclick=()=>openList('Workflow Records',items.filter(entry=>!entry.archivedAt),lines);
+  host.querySelector('[data-workflow="archived"]').onclick=()=>openList('Archived Workflow Records',items.filter(entry=>entry.archivedAt),lines);
+ }
+ function openList(title,entries,lines){
+  const body=$('#modalBody');
+  body.innerHTML='<div class="row"><h2>'+esc(title)+'</h2><button type="button" class="secondary" id="closeModal">Close</button></div>'+
+   (entries.length?'<ul>'+lines(entries)+'</ul>':'<p>No records in this module.</p>');
+  $('#closeModal').onclick=closeModal;
+  $('#modal').classList.remove('hidden');
  }
  document.addEventListener('click',event=>{
   const target=event.target.closest('[data-workflow]');
@@ -137,6 +140,7 @@
    const entry=get('workflowLinks',collection);
    if(entry){
     update('workflowLinks',entry.id,{archivedAt:entry.archivedAt?'':new Date().toISOString()});
+    closeModal();
     render();
    }
   }

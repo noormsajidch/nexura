@@ -220,3 +220,8 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
 
 /* Natural page scrolling for expanded report controls */
 .nx-report-actions{max-height:none!important;height:auto!important;overflow:visible!important;overscroll-behavior:auto!important}.nx-report-menu[open]{overflow:visible!important}.nx-report-actions>details[open]{overflow:visible!important}
+
+.nx-module-actions { position: relative; }
+.nx-module-actions > summary { cursor: pointer; font-weight: 600; }
+.nx-module-action-list { position: absolute; z-index: 5; right: 0; min-width: 220px; max-width: min(90vw, 340px); }
+.nx-module-action-list button { display: block; width: 100%; margin: .25rem 0; text-align: left; }
