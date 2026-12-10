@@ -49,7 +49,9 @@
   const hold=(collection,id,reason)=>{held++;holds.push({collection,id:String(id),reason});};
   try{
    const bases=JSON.parse(localStorage.getItem(key)||'{}');
-   for(const collection of collections){
+   const pendingFirst=JSON.parse(localStorage.getItem(pendingKey)||'{}');
+   const ordered=[...collections].sort((a,b)=>Object.keys(pendingFirst[b]||{}).length-Object.keys(pendingFirst[a]||{}).length);
+   for(const collection of ordered){
     if(!alive())return;
     try{
      const remote=await read(collection);if(!alive())return;
@@ -82,7 +84,7 @@
        }catch(e){if(e.status===409)hold(collection,id,'Cloud revision changed; review required');else fail(collection,id,e);}
       }else if(action==='conflict'){conflicts.push({collection,id,local:local?clone(local):null,remote:row?clone(row):null});}else hold(collection,id,action==='conflict'?'Local and cloud versions differ':action==='local-missing'?'Local record missing; cloud copy retained':action==='local-only'?'Local-only record; press Sync Now to approve upload':action);
       localStorage.setItem(key,JSON.stringify(bases));
-      if(base[id]&&pending[collection]?.[id]){const latest=JSON.parse(localStorage.getItem(pendingKey)||'{}');if(latest[collection])delete latest[collection][id];localStorage.setItem(pendingKey,JSON.stringify(latest));}
+      if(base[id]&&['matching','create','update'].includes(action)&&equal(base[id].record,local)&&pending[collection]?.[id]){const latest=JSON.parse(localStorage.getItem(pendingKey)||'{}');if(latest[collection])delete latest[collection][id];localStorage.setItem(pendingKey,JSON.stringify(latest));}
      }
     }catch(e){fail(collection,'',e);}
    }
@@ -123,6 +125,8 @@
  }
  function showConflicts(items){const panel=document.getElementById('nx-sync-panel');if(!panel)return;let box=document.getElementById('nx-record-conflicts');if(!box){box=document.createElement('details');box.id='nx-record-conflicts';panel.append(box);}box.replaceChildren();box.hidden=!items.length;if(!items.length)return;const h=document.createElement('summary');h.textContent='Review '+items.length+' record conflict(s)';box.append(h);for(const item of items){const d=document.createElement('details'),title=document.createElement('summary');title.textContent=item.collection+' / '+item.id;d.append(title);for(const [label,value] of [['Device',item.local],['Cloud',item.remote?.record]]){const p=document.createElement('pre');p.style.whiteSpace='pre-wrap';p.style.overflowWrap='anywhere';p.textContent=label+': '+JSON.stringify(value,null,2);d.append(p);}for(const choice of ['cloud','device']){if(choice==='device'&&(!item.local||['transactions','events','renewals','policies'].includes(item.collection)||item.remote?.record.deletedAt))continue;const b=document.createElement('button');b.textContent='Keep '+choice;b.onclick=()=>{if(confirm('Apply '+choice+' version?'))resolveConflict(item,choice);};d.append(b);}box.append(d);}}
  function clear(){generation++;reviews=[];showConflicts([]);showHeld([]);showErrors([]);const label=document.getElementById('nx-record-sync');if(label)label.textContent='Record sync paused';}
+ window.addEventListener('online',()=>refresh());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
  window.NexuraRecordSync=Object.freeze({refresh,clear,decide,approveNew,isBusy:()=>busy||requested});
 
 })();
