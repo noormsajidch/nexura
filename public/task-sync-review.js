@@ -85,7 +85,7 @@
   let conflicts=[];
   let generation=0;
   let busy=false;
-  let recoveryRequested=false;
+  let recoveryRequested=false,refreshRequested=false;
 
   function clear(){
     generation++;
@@ -111,7 +111,7 @@
 
   async function refresh(importDeviceOnly=false){
     if(!active()) return;
-    if(busy){if(importDeviceOnly)recoveryRequested=true;return;}
+    if(busy){refreshRequested=true;if(importDeviceOnly)recoveryRequested=true;return;}
 
     const label=document.getElementById(
       "nx-sync-review"
@@ -212,7 +212,7 @@
           "Task sync unavailable. Records retained.";
     }finally{
       busy=false;
-      if(recoveryRequested){recoveryRequested=false;queueMicrotask(()=>refresh(true));}
+      if(recoveryRequested||refreshRequested){const recover=recoveryRequested;recoveryRequested=false;refreshRequested=false;queueMicrotask(()=>refresh(recover));}
     }
   }
 
