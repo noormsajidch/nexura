@@ -694,10 +694,11 @@ async function nxRecordCloud(request,env,url){
  const allowed=["staff","customers","policies","criteria","targets","cashbooks","transactions","files","movements","renewals","events","attachments","performanceEntries","dispatches","customLists","customRows","taskOccurrences","workflowLinks"];
  const valid=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(v)&&!["constructor","prototype","__proto__"].includes(v);
  if(!allowed.includes(collection))return reply({error:"Invalid collection"},400);
+ const table=["taskOccurrences","workflowLinks"].includes(collection)?"nx_workflow_records":"nx_account_records";
  if(request.method==="GET"){
   const after=url.searchParams.get("after")||"";
   if(after&&!valid(after))return reply({error:"Invalid cursor"},400);
-  const result=await env.DB.prepare("SELECT record_id AS id,data_json,revision FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id>? ORDER BY record_id LIMIT 101").bind(user.id,collection,after).all();
+  const result=await env.DB.prepare(`SELECT record_id AS id,data_json,revision FROM ${table} WHERE owner_id=? AND collection=? AND record_id>? ORDER BY record_id LIMIT 101`).bind(user.id,collection,after).all();
   const rows=result.results.slice(0,100);
   return reply({ok:true,records:rows,next_cursor:result.results.length>100?rows[99].id:null});
  }
@@ -723,7 +724,7 @@ async function nxRecordCloud(request,env,url){
  if(['customLists','customRows'].includes(collection)&&!record.deletedAt){const existing=await env.DB.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id=?").bind(user.id,collection,record.id).first();if(existing&&JSON.parse(existing.data_json).deletedAt)return reply({error:'File was deleted'},409);}
  const fileGuard=collection==='files'&&record.number
   ?" AND NOT EXISTS (SELECT 1 FROM nx_account_records WHERE owner_id=? AND collection='files' AND CAST(json_extract(data_json,'$.number') AS TEXT)=?)":"";
- const result=revision===0?await env.DB.prepare("INSERT INTO nx_account_records(owner_id,collection,record_id,data_json,revision) SELECT ?,?,?,?,1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?"+fileGuard+" ON CONFLICT DO NOTHING").bind(user.id,collection,record.id,data,user.id,nxGenerationHeader(request),...(fileGuard?[user.id,String(record.number)]:[])).run():await env.DB.prepare("UPDATE nx_account_records SET data_json=?,revision=revision+1 WHERE owner_id=? AND collection=? AND record_id=? AND revision=? AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? AND (collection NOT IN ('files','customLists','customRows') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)").bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data).run();
+ const result=revision===0?await env.DB.prepare(`INSERT INTO ${table}(owner_id,collection,record_id,data_json,revision) SELECT ?,?,?,?,1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?${fileGuard} ON CONFLICT DO NOTHING`).bind(user.id,collection,record.id,data,user.id,nxGenerationHeader(request),...(fileGuard?[user.id,String(record.number)]:[])).run():await env.DB.prepare(`UPDATE ${table} SET data_json=?,revision=revision+1 WHERE owner_id=? AND collection=? AND record_id=? AND revision=? AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? AND (collection NOT IN ('files','customLists','customRows') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)`).bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data).run();
  if(result.meta?.changes!==1)return reply({error:"Record conflict"},409);
  return reply({ok:true,id:record.id,revision:revision+1,...(collection==='files'?{number:record.number}:{})});
 }
@@ -817,7 +818,7 @@ async function nxResetBusiness(request,env,url){
  const execution=crypto.randomUUID();
  const guard="EXISTS (SELECT 1 FROM nx_business_reset WHERE owner_id=? AND execution_id=?)";
  const statements=[env.DB.prepare(`UPDATE nx_business_reset SET generation=generation+1,challenge=NULL,session_id=NULL,ready_at=NULL,expires_at=NULL,execution_id=? WHERE owner_id=? AND generation=? AND challenge=? AND session_id=? AND ready_at<=? AND expires_at>=? AND NOT EXISTS(SELECT 1 FROM nx_workspaces w JOIN nx_workspace_members m ON m.workspace_id=w.id WHERE w.created_by=? AND m.user_id<>?) AND EXISTS(SELECT 1 FROM users WHERE id=? AND role='super_admin' AND status='active')`).bind(execution,user.id,generation,input.challenge,session.jti,now,now,user.id,user.id,user.id)];
- for(const table of ["nx_cloud_file_parts","nx_cloud_files","nx_account_records","tasks"])statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE owner_id=? AND ${guard}`).bind(user.id,user.id,execution));
+ for(const table of ["nx_cloud_file_parts","nx_cloud_files","nx_account_records","nx_workflow_records","tasks"])statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE owner_id=? AND ${guard}`).bind(user.id,user.id,execution));
  statements.push(env.DB.prepare(`DELETE FROM nx_workspace_records WHERE workspace_id IN (SELECT id FROM nx_workspaces WHERE created_by=?) AND ${guard}`).bind(user.id,user.id,execution));
  const results=await env.DB.batch(statements);
  if(results[0].meta?.changes!==1)return reply({error:"Confirmation expired, too early, or already used"},409);

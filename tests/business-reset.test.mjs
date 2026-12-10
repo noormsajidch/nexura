@@ -110,3 +110,14 @@ test('file sync assigns stable distinct numbers and preserves legacy numbers',as
  const row=(await records.json()).records.find(item=>item.id==='draft-a');
  assert.deepEqual(JSON.parse(row.data_json),{id:'draft-a',number:'F-draft-a',title:'Edited'});
 });
+
+test('workflow records sync through the additive table',async()=>{
+ const path='/api/cloud/records?collection=taskOccurrences';
+ const record={id:'test-occurrence',taskId:'test-task',due:'2026-12-10'};
+ assert.equal((await req(path,{record,revision:0},{generation:1})).status,200);
+ const response=await req(path,undefined,{method:'GET',generation:1});
+ assert.equal(response.status,200);
+ assert.deepEqual(JSON.parse((await response.json()).records[0].data_json),record);
+ assert.equal(count('nx_workflow_records',"record_id='test-occurrence'"),1);
+ assert.equal(count('nx_account_records',"record_id='test-occurrence'"),0);
+});
