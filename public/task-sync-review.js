@@ -170,7 +170,7 @@
         }
         if(pending) continue;
         if(!local){
-          if(task.status==='Completed' && task.completedAt && Date.parse(task.completedAt)<=Date.now()-30*86400000) continue;
+          // Completed tasks remain recoverable in the permanent archive.
           db.tasks.push(task); changed=true;
         }else if(bases[row.id] && JSON.stringify(canonical(local))===JSON.stringify(canonical(bases[row.id].task)) && JSON.stringify(canonical(local))!==JSON.stringify(canonical(task))){
           db.tasks[db.tasks.indexOf(local)]=task; changed=true;
