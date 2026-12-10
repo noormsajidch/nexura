@@ -377,21 +377,93 @@ function taskPanel(){return `<div class="panel"><div class="row"><span class="mu
 
 function taskTable(rs){return table(['Title','Due Date','Reminder Date & Time','Assigned Staff Name/Phone Number','Status','Subtasks','NOTE','Action'],rs,r=>`<tr class="${r.status==='Completed'?'task-completed':r.due&&r.due<now()?'task-overdue':r.due===now()?'task-today':'task-upcoming'}"><td>${esc(r.title)}${r.subtasks?.length?`<small class="muted"> (${r.subtasks.filter(x=>x.done).length}/${r.subtasks.length} subtasks)</small>`:''}</td><td>${esc(r.due||'—')}${r.due&&r.due<now()&&r.status!=='Completed'?'<span class="warning"> · Overdue</span>':''}</td><td>${esc(r.reminder||'—')}</td><td>${esc(staffName(r.staff))} ${esc(get('staff',r.staff)?.phone||'')}</td><td>${esc(r.status||"Planned")}</td><td>${(r.subtasks||[]).map(x=>esc((x.done?"✓ ":"☐ ")+x.text)).join("<br>")||"—"}</td><td>${esc(r.note||"—")}</td><td><button class="secondary small" data-open-task="${esc(r.id)}">Profile</button> <button class="secondary small" data-edit-task="${esc(r.id)}">Edit</button></td></tr>`)}
 // Read-only task detail first; subtasks remain directly clickable without opening edit form.
+function pinnedStaffIds(customer){
+ return Array.isArray(customer?.pinnedStaffIds)?customer.pinnedStaffIds:[];
+}
+function canEditWorkflow(){
+ return !document.body.classList.contains('nx-session-locked')&&
+  ['admin','super_admin','editor','member','manager','staff'].includes(document.body.dataset.nxRole);
+}
+function setCustomerPin(customerId,staffId,pinned){
+ const customer=get('customers',customerId);
+ const staff=get('staff',staffId);
+ if(!canEditWorkflow()||!customer||customer.deletedAt||!staff||staff.deletedAt)return false;
+ const current=pinnedStaffIds(customer);
+ if(current.includes(staffId)===pinned)return true;
+ update('customers',customerId,{pinnedStaffIds:pinned?[...current,staffId]:current.filter(key=>key!==staffId)});
+ return true;
+}
+function completePolicyStep(taskId,index,text,policy,kind,date){
+ const task=get('tasks',taskId);
+ const step=task?.subtasks?.[index];
+ if(!canEditWorkflow()||!policy||policy.deletedAt||!step||step.text!==text||step.done||task.customer!==policy.customer||
+    task.status==='Completed'||(task.repeatUnit&&task.repeatUnit!=='none'))return false;
+ const subtasks=task.subtasks.map((item,i)=>i===index?{...item,done:true,policyId:policy.id,policyAction:kind,policyDate:date}:item);
+ update('tasks',taskId,{subtasks,status:subtasks.every(item=>item.done)?'Completed':task.status});
+ return true;
+}
+function choosePolicyStep(taskId){
+ const task=get('tasks',taskId);
+ const customer=get('customers',task?.customer);
+ if(!canEditWorkflow()||!customer)return;
+ const steps=task.subtasks.map((step,index)=>({step,index})).filter(({step})=>!step.done);
+ const policies=db.policies.filter(p=>!p.deletedAt&&p.customer===customer.id);
+ if(!steps.length)return;
+ modal('Complete Policy Subtask',
+  select('stepIndex','Subtask',steps.map(({step,index})=>option(index,step.text)).join(''),'required')+
+  select('action','Policy action',option('issue','Issue New Policy')+option('link','Link Already Issued Policy')+option('revival','Confirm Policy Revival'))+
+  select('policyId','Existing policy',option('','Select policy')+policies.map(p=>option(p.id,p.number)).join(''))+
+  field('confirmedDate','Revival confirmation date','date'), d=>{
+   const index=Number(d.stepIndex);
+   const choice=steps.find(item=>item.index===index);
+   if(!choice)return false;
+   const complete=(policy,kind,date)=>completePolicyStep(taskId,index,choice.step.text,policy,kind,date);
+   if(d.action==='issue'){
+    if(!window.NexuraClientProfile)return false;
+    if(!window.NexuraClientProfile.issue(customer,'',policy=>complete(policy,'issued',nxLocalDate())))alert('Policy issuance is unavailable. Check the customer’s assigned Sales Representative.');
+    return false;
+   }
+   const policy=get('policies',d.policyId);
+   if(!policy||(d.action==='revival'&&!d.confirmedDate)){alert('Select a policy and enter the revival date when applicable.');return false;}
+   if(!complete(policy,d.action==='revival'?'revived':'issued',d.action==='revival'?d.confirmedDate:nxLocalDate())){
+    alert('This subtask has changed. Open the task again.');
+    return false;
+   }
+   return true;
+  });
+ const form=$('#editForm');
+ const policy=form.elements.policyId,date=form.elements.confirmedDate;
+ const showFields=()=>{
+  policy.parentElement.hidden=form.elements.action.value==='issue';
+  date.parentElement.hidden=form.elements.action.value!=='revival';
+ };
+ date.value=nxLocalDate();
+ form.elements.action.onchange=showFields;
+ showFields();
+}
 function taskView(recordId){
  const r=get('tasks',recordId);if(!r)return;
  const sub=r.subtasks||[];
+ const customer=get('customers',r.customer);
+ const pinAvailable=canEditWorkflow()&&customer&&get('staff',r.staff);
+ const isPinned=pinnedStaffIds(customer).includes(r.staff);
  const linkedDispatches=db.dispatches.filter(d=>!d.deletedAt&&(d.taskId===r.id||Boolean(d.fileId&&get('files',d.fileId)?.taskId===r.id)));
- const rows=sub.length?sub.map((x,i)=>`<label class="task-check-row"><input type="checkbox" data-subcheck="${i}" ${x.done?'checked':''}><span class="${x.done?'task-done':''}">${esc(x.text)}</span></label>`).join(''):'<p class="muted">No subtasks added.</p>';
+ const rows=sub.length?sub.map((x,i)=>`<label class="task-check-row"><input type="checkbox" data-subcheck="${i}" ${x.done?'checked':''}><span class="${x.done?'task-done':''}">${esc(x.text)}${x.policyId?' · '+esc((x.policyAction==='revived'?'Revived':'Issued')+' · '+(get('policies',x.policyId)?.number||'Policy')+' · '+x.policyDate):''}</span></label>`).join(''):'<p class="muted">No subtasks added.</p>';
  const info=(label,value)=>`<div class="task-info"><strong>${label}</strong><span>${esc(value||'—')}</span></div>`;
  const content=`<div class="task-view">
- ${info('Title',r.title)}${info('Linked Customer',clientName(r.customer))}${info('Repeat',r.repeatUnit&&r.repeatUnit!=='none'?'Every '+r.repeatInterval+' '+r.repeatUnit+(r.repeatUnit==='weeks'&&r.repeatWeekdays?' · '+r.repeatWeekdays.split(',').map(day=>repeatWeekdayNames[Number(day)-1]).join(', '):''):'Does not repeat')}<div class="task-subtasks"><strong>Subtasks — tick to complete</strong>${rows}</div>
+ ${info('Title',r.title)}${info('Linked Customer',clientName(r.customer))}${customer?'<button type="button" class="secondary" id="nx-open-task-customer">Open Customer Profile</button>':''}${pinAvailable?'<button type="button" class="secondary" id="nx-pin-task-customer">'+(isPinned?'Unpin Assigned Customer':'Pin Customer to Assigned Staff')+'</button>':''}${info('Repeat',r.repeatUnit&&r.repeatUnit!=='none'?'Every '+r.repeatInterval+' '+r.repeatUnit+(r.repeatUnit==='weeks'&&r.repeatWeekdays?' · '+r.repeatWeekdays.split(',').map(day=>repeatWeekdayNames[Number(day)-1]).join(', '):''):'Does not repeat')}<div class="task-subtasks"><strong>Subtasks — tick to complete</strong>${rows}</div>
  ${info('Due Date',r.due)}${info('Reminder Date & Time',r.reminder)}${info('NOTE',r.note)}<details><summary>Linked Files (${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).length})</summary>${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).map(f=>'<button type="button" class="secondary" data-linked-file="'+esc(f.id)+'">'+esc(f.number+' — '+f.title)+'</button>').join('')||'<p>No linked files</p>'}</details><details><summary>Linked Dispatches (${linkedDispatches.length})</summary>${linkedDispatches.map(d=>'<button type="button" class="secondary" data-linked-dispatch="'+esc(d.id)+'">'+esc(d.title+' - '+d.date+(d.archivedAt?' (Archived)':''))+'</button>').join('')||'<p>No linked dispatches</p>'}</details><details><summary>Repeat history (${(r.repeatHistory||[]).length})</summary>${(r.repeatHistory||[]).map(h=>'<p>'+esc(h.due+' — completed '+h.completedAt)+'</p>').join('')}</details>
  <div class="task-info"><strong>Status</strong><select id="viewTaskStatus">${['Planned','In process','Completed'].map(x=>`<option ${x===r.status?'selected':''}>${x}</option>`).join('')}</select></div>
  <details><summary>Details</summary>${info('Assigned Staff',staffName(r.staff))}${info('Attachment',r.attachmentName||r.attachment)}${r.attachmentId?`<div class="row start"><button class="secondary small" data-file-action="preview">Preview</button><button class="secondary small" data-file-action="download">Download</button><button class="secondary small" data-file-action="share">Share</button><button class="secondary small" data-file-action="delete">Delete</button></div>`:''}${info('Personal Note (private)',r.personalNote)}</details>
- <div class="row start">${r.repeatUnit&&r.repeatUnit!=='none'&&!r.repeatEnded?'<button type="button" class="secondary" id="nx-end-repeat">End Repetition & Archive</button>':''}<button type="button" class="secondary" id="nx-linked-file">Create Linked File</button><button type="button" class="primary" id="editTaskDetails">Edit Task Details</button><button type="button" class="secondary" id="closeTaskView">Close</button></div></div>`;
+ <div class="row start">${r.repeatUnit&&r.repeatUnit!=='none'&&!r.repeatEnded?'<button type="button" class="secondary" id="nx-end-repeat">End Repetition & Archive</button>':''}<button type="button" class="secondary" id="nx-linked-file">Create Linked File</button>${canEditWorkflow()&&customer&&r.status!=='Completed'&&(!r.repeatUnit||r.repeatUnit==='none')&&sub.some(step=>!step.done)?'<button type="button" class="secondary" id="nx-task-policy-step">Complete Policy Subtask</button>':''}<button type="button" class="primary" id="editTaskDetails">Edit Task Details</button><button type="button" class="secondary" id="closeTaskView">Close</button></div></div>`;
  $('#modalBody').innerHTML=`<div class="row"><h2>Diary / Task Details</h2><button class="secondary small" id="closeModal">Close</button></div>${content}`;
  $('#modal').classList.remove('hidden');
  $('#closeModal').onclick=closeModal;$('#closeTaskView').onclick=closeModal;
+ $('#nx-open-task-customer')?.addEventListener('click',()=>clientProfile(customer.id));
+ $('#nx-pin-task-customer')?.addEventListener('click',()=>{
+  if(setCustomerPin(customer.id,r.staff,!isPinned))taskView(recordId);
+ });
+ $('#nx-task-policy-step')?.addEventListener('click',()=>choosePolicyStep(recordId));
  $('#nx-end-repeat')?.addEventListener('click',()=>{if(confirm('End all future repetitions and archive this task?')){update('tasks',recordId,{repeatEnded:true,status:'Completed'});render();taskView(recordId);}});$('#nx-linked-file')?.addEventListener('click',()=>{fileForm('',{taskId:r.id,staff:r.staff||'',customer:r.customer||'',title:r.title,name:get('customers',r.customer)?.name||'',phone:get('customers',r.customer)?.phone||'',address:get('customers',r.customer)?.address||''});});
  $$('[data-linked-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.linkedFile));
  $$('[data-linked-dispatch]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.openDispatch(b.dataset.linkedDispatch));
@@ -420,7 +492,7 @@ function taskForm(recordId=''){
  <details class="wide"><summary>Details</summary>${select('staff','Assigned Staff',staffOptions())}${attachmentControls(r,'task')}${note('personalNote','Personal Note (excluded from reports)')}</details>
  </div>`,async d=>{
   if(!d.title.trim())return false;
-  const subtasks=[...document.querySelectorAll('.subtask-row')].map(row=>({text:row.querySelector('input[type=text]').value.trim(),done:row.querySelector('input[type=checkbox]').checked})).filter(x=>x.text);
+  const subtasks=[...document.querySelectorAll('.subtask-row')].map(row=>({...sub[row.dataset.subIndex],text:row.querySelector('input[type=text]').value.trim(),done:row.querySelector('input[type=checkbox]').checked})).filter(x=>x.text);
   d.subtasks=subtasks;
   d.repeatWeekdays=d.repeatUnit==='weeks'?$$('#repeatWeekdays input:checked').map(input=>input.value).join(','):'';
   delete d.repeatDay;
@@ -446,7 +518,7 @@ const saved=r.id?update('tasks',r.id,d):add('tasks',d);
  f.elements.repeatUnit.addEventListener('change',showWeekdays);
  showWeekdays();
  if(r.reminder){const parts=r.reminder.split('T');f.elements.reminderDate.value=parts[0]||'';f.elements.reminderTime.value=parts[1]?.slice(0,5)||''}
- const addRow=(x={text:'',done:false})=>{const el=document.createElement('div');el.className='subtask-row';el.style.cssText='display:flex;gap:8px;align-items:center;margin:7px 0';el.innerHTML=`<input type="checkbox" style="width:22px" ${x.done?'checked':''} aria-label="Subtask complete"><input type="text" placeholder="Subtask" value="${esc(x.text)}" style="flex:1"><button type="button" class="secondary small">Remove</button>`;el.querySelector('button').onclick=()=>el.remove();$('#subtaskRows').append(el)};
+ const addRow=(x={text:'',done:false},index)=>{const el=document.createElement('div');if(index!==undefined)el.dataset.subIndex=index;el.className='subtask-row';el.style.cssText='display:flex;gap:8px;align-items:center;margin:7px 0';el.innerHTML=`<input type="checkbox" style="width:22px" ${x.done?'checked':''} aria-label="Subtask complete"><input type="text" placeholder="Subtask" value="${esc(x.text)}" style="flex:1"><button type="button" class="secondary small">Remove</button>`;el.querySelector('button').onclick=()=>el.remove();$('#subtaskRows').append(el)};
  sub.forEach(addRow);$('#addSubtask').onclick=()=>addRow();
  if(r.id)attachFileButtons('tasks',r.id);
 }
