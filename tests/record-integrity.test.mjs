@@ -17,7 +17,7 @@ test('migration preserves records and revisions; all 16 collections accepted',()
  assert.equal(sql.prepare("SELECT count(*) AS n FROM nx_account_records WHERE owner_id='b'").get().n,16);
  assert.throws(()=>sql.prepare("INSERT INTO nx_account_records VALUES(?,?,?,?,1)").run('b','unknown','x','{}'));
 });
-const ctx={window:{},nxAccount:{key:()=> 'test'}};
+const ctx={window:{addEventListener(){}},document:{addEventListener(){}},nxAccount:{key:()=> 'test'}};
 vm.runInNewContext(await load('public/record-cloud-sync.js'),ctx);
 const decide=ctx.window.NexuraRecordSync.decide;
 const r={record:{id:'a',name:'old'},revision:1},l={id:'a',name:'new'},c={record:{id:'a',name:'cloud'},revision:2};
