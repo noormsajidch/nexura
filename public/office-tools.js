@@ -1,5 +1,6 @@
 (()=>{'use strict';
 let selected='';
+let showArchivedDispatches=false;
 const writable=()=>!document.body.classList.contains('nx-session-locked')&&document.body.dataset.nxRole!=='viewer';
 const button=(label,action,key='')=>'<button type="button" class="secondary small" data-office-action="'+action+'" data-office-key="'+esc(key)+'">'+esc(label)+'</button>';
 const row=(values,actions)=>'<tr>'+values.map(v=>'<td>'+esc(v)+'</td>').join('')+'<td>'+actions+'</td></tr>';
@@ -12,7 +13,17 @@ function dispatchForm(key,seed={}){
   if(!items.length||d.items.length>20000){alert('Enter work details (maximum 20,000 characters).');return false;}
   return persist('dispatches',{...r,...d,id:r.id||id()},old);
  });
- const f=$('#editForm');f.elements.date.value=r.date||now();f.elements.title.value=r.title||'Head Office Dispatch';f.elements.note.value=r.note||'';
+ const f=$('#editForm');
+ const linkedFile=get('files',r.fileId);
+ if(linkedFile&&!linkedFile.deletedAt){
+  const openFile=document.createElement('button');
+  openFile.type='button';
+  openFile.className='secondary';
+  openFile.textContent='Open File: '+linkedFile.number+' - '+linkedFile.title;
+  openFile.onclick=()=>fileForm(linkedFile.id);
+  f.prepend(openFile);
+ }
+ f.elements.date.value=r.date||now();f.elements.title.value=r.title||'Head Office Dispatch';f.elements.note.value=r.note||'';
  const host=$('#nx-dispatch-items');
  const renumber=()=>[...host.children].forEach((x,i)=>x.querySelector('label').textContent=(i+1)+'. Work detail');
  function append(value=''){const line=document.createElement('div');line.className='nx-dispatch-item row';const label=document.createElement('label'),input=document.createElement('input'),remove=document.createElement('button');input.type='text';input.value=value;input.setAttribute('aria-label','Work detail');input.maxLength=20000;remove.type='button';remove.className='secondary';remove.textContent='Remove';remove.onclick=()=>{line.remove();renumber();};line.append(label,input,remove);host.append(line);renumber();return input;}
@@ -33,10 +44,27 @@ const append=(x={})=>{const el=document.createElement('div');el.className='nx-cu
 function entryForm(list,key){if(!list||list.deletedAt)return;const old=get('customRows',key),r=old||{};if(old?.deletedAt)return;modal(old?'Edit List Record':'Add List Record',select('nxCompleted','Complete',option('No','No')+option('Yes','Yes'))+list.fields.map(f=>f.type==='textarea'?note(f.id,f.label):f.type==='checkbox'?select(f.id,f.label,option('','')+option('yes','Yes')+option('no','No')):field(f.id,f.label,f.type==='tel'?'text':f.type,f.type==='number'?'step="any"':'')).join(''),d=>{if(JSON.stringify(d).length>20000){alert('Record too large');return false;}const completed=d.nxCompleted==='Yes'?'Yes':'No';delete d.nxCompleted;return persist('customRows',{...r,id:r.id||id(),listId:list.id,completed,values:d},old);});$('#editForm').elements.nxCompleted.value=r.completed==='Yes'?'Yes':'No';for(const f of list.fields)$('#editForm').elements.namedItem(f.id).value=r.values?.[f.id]??'';}
 function reminder(list){modal('Create Linked Task',field('title','Task title','text','required')+field('due','Due date','date','required')+field('reminder','Reminder date and time','datetime-local')+note('note','Notes'),d=>{if(!writable())return false;const task={id:id(),...d,staff:list.staff||'',customer:list.customer||'',customListId:list.id,status:'Planned',createdAt:new Date().toISOString()};const prev=db.tasks;db.tasks=[...prev,task];if(!save(task.id)){db.tasks=prev;return false;}return true;});$('#editForm').elements.title.value=list.title;}
 function render(){const host=$('#nx-office-tools');if(!host)return;
-if(tab==='Head Office Dispatch'){host.innerHTML='<div class="panel"><div class="row"><h3>Head Office Dispatch</h3>'+button('+ New Dispatch','new-dispatch')+'</div>'+table(['Date','Title','Work details','Action'],db.dispatches,r=>row([r.date,r.title,r.items],button('Edit','edit-dispatch',r.id)+button('WhatsApp Text','share',r.id)+button('PDF / Print','print',r.id)))+'</div>';return;}
+if(tab==='Head Office Dispatch'){
+ const visible=db.dispatches.filter(r=>!r.deletedAt&&Boolean(r.archivedAt)===showArchivedDispatches);
+ host.innerHTML='<div class="panel"><div class="row"><h3>'+(showArchivedDispatches?'Archived Dispatches':'Head Office Dispatch')+'</h3>'+
+  button(showArchivedDispatches?'Active Dispatches':'Archived Dispatches','toggle-dispatch-archive')+
+  (showArchivedDispatches?'':button('+ New Dispatch','new-dispatch'))+'</div>'+
+  table(['Date','Title','Work details','Action'],visible,r=>row([r.date,r.title,r.items],
+   button('Edit','edit-dispatch',r.id)+button('WhatsApp Text','share',r.id)+button('PDF / Print','print',r.id)+
+   button(r.archivedAt?'Restore':'Archive','archive-dispatch',r.id)))+'</div>';
+ return;
+}
 const list=get('customLists',selected);if(!list||list.deletedAt){host.innerHTML='<div class="panel"><div class="row"><h3>Custom Lists</h3>'+button('+ Create List','new-list')+'</div>'+table(['List','Staff','Client','Action'],db.customLists.filter(r=>!r.deletedAt),r=>row([r.title,staffName(r.staff),clientName(r.customer)],button('Open','open-list',r.id)+button('Edit','edit-list',r.id)+button('Delete List','delete-list',r.id)))+'</div>';return;}
 host.innerHTML='<div class="panel"><div class="row"><h3>'+esc(list.title)+'</h3>'+button('All Lists','back')+button('Edit Fields','edit-list',list.id)+button('Delete List','delete-list',list.id)+button('+ Add Record','new-row',list.id)+button('Create Task / Reminder','reminder',list.id)+'</div><p class="muted">Staff: '+esc(staffName(list.staff))+' | Client: '+esc(clientName(list.customer))+'</p>'+table([...list.fields.map(f=>f.label),'Complete','Action'],db.customRows.filter(r=>r.listId===list.id&&!r.deletedAt).sort((a,b)=>(a.completed==='Yes')-(b.completed==='Yes')),r=>row([...list.fields.map(f=>r.values?.[f.id]??''),r.completed==='Yes'?'Yes':'No'],button('Edit','edit-row',r.id)+button('Delete','delete-row',r.id)))+'</div>';
 }
-$('#app').addEventListener('click',e=>{const b=e.target.closest('[data-office-action]');if(!b||tile!==4)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='open-list'){selected=k;render();return;}if(a==='back'){selected='';render();return;}if(a==='share'||a==='print'){const r=get('dispatches',k);if(r&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:printDispatch)(r);return;}if(!writable())return;if(a==='delete-list'||a==='delete-row'){const collection=a==='delete-list'?'customLists':'customRows',r=get(collection,k);if(!r||r.deletedAt)return;if(!confirm(a==='delete-list'?'Delete this list and all its records? Linked tasks will remain.':'Delete this list record?'))return;const lists=db.customLists,rows=db.customRows,stamp=new Date().toISOString();if(a==='delete-list'){db.customLists=lists.map(x=>x.id===k?{id:x.id,deletedAt:stamp}:x);db.customRows=rows.map(x=>x.listId===k?{id:x.id,listId:k,deletedAt:stamp}:x);}else db.customRows=rows.map(x=>x.id===k?{id:x.id,listId:x.listId,deletedAt:stamp}:x);if(!save()){db.customLists=lists;db.customRows=rows;return;}if(a==='delete-list')selected='';render();return;}switch(a){case'new-dispatch':case'edit-dispatch':dispatchForm(k);break;case'new-list':case'edit-list':listForm(k);break;case'new-row':entryForm(get('customLists',k));break;case'edit-row':entryForm(get('customLists',selected),k);break;case'reminder':reminder(get('customLists',k));break;}});
+$('#app').addEventListener('click',e=>{const b=e.target.closest('[data-office-action]');if(!b||tile!==4)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='open-list'){selected=k;render();return;}if(a==='back'){selected='';render();return;}if(a==='share'||a==='print'){const r=get('dispatches',k);if(r&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:printDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(!writable())return;
+if(a==='archive-dispatch'){
+ const dispatch=get('dispatches',k);
+ if(!dispatch||dispatch.deletedAt)return;
+ const archivedAt=dispatch.archivedAt?'':new Date().toISOString();
+ if(persist('dispatches',{...dispatch,archivedAt},dispatch))render();
+ return;
+}
+if(a==='delete-list'||a==='delete-row'){const collection=a==='delete-list'?'customLists':'customRows',r=get(collection,k);if(!r||r.deletedAt)return;if(!confirm(a==='delete-list'?'Delete this list and all its records? Linked tasks will remain.':'Delete this list record?'))return;const lists=db.customLists,rows=db.customRows,stamp=new Date().toISOString();if(a==='delete-list'){db.customLists=lists.map(x=>x.id===k?{id:x.id,deletedAt:stamp}:x);db.customRows=rows.map(x=>x.listId===k?{id:x.id,listId:k,deletedAt:stamp}:x);}else db.customRows=rows.map(x=>x.id===k?{id:x.id,listId:x.listId,deletedAt:stamp}:x);if(!save()){db.customLists=lists;db.customRows=rows;return;}if(a==='delete-list')selected='';render();return;}switch(a){case'new-dispatch':case'edit-dispatch':dispatchForm(k);break;case'new-list':case'edit-list':listForm(k);break;case'new-row':entryForm(get('customLists',k));break;case'edit-row':entryForm(get('customLists',selected),k);break;case'reminder':reminder(get('customLists',k));break;}});
 window.NexuraOfficeTools=Object.freeze({render,newListForStaff:key=>{listForm('');if($('#editForm')?.elements.staff)$('#editForm').elements.staff.value=key;},openListInProfile:key=>{const list=get('customLists',key);if(!list||list.deletedAt)return;const body=$('#modalBody');body.innerHTML='<div class="row"><h2>'+esc(list.title)+'</h2><button id="closeModal" class="secondary">Close</button></div><button class="primary" id="nx-profile-list-add">+ Add Record</button><button class="secondary" id="nx-profile-list-edit">Edit Fields</button><button class="secondary" id="nx-profile-list-reminder">Create Task / Reminder</button>'+table([...list.fields.map(f=>f.label),'Complete','Action'],db.customRows.filter(r=>r.listId===key&&!r.deletedAt),r=>row([...list.fields.map(f=>r.values?.[f.id]??''),r.completed==='Yes'?'Yes':'No'],'<button class="secondary" data-profile-row="'+esc(r.id)+'">Edit</button>'));$('#closeModal').onclick=closeModal;$('#nx-profile-list-add').onclick=()=>entryForm(list);$('#nx-profile-list-edit').onclick=()=>listForm(key);$('#nx-profile-list-reminder').onclick=()=>reminder(list);body.querySelectorAll('[data-profile-row]').forEach(b=>b.onclick=()=>entryForm(list,b.dataset.profileRow));$('#modal').classList.remove('hidden');},openDispatch:dispatchForm,dispatchFile:key=>{if(!writable())return;const f=get('files',key);if(!f||f.deletedAt)return;const prior=db.dispatches.filter(d=>d.fileId===key);if(prior.length&&!confirm('This file already has a dispatch. Create another dispatch?'))return;dispatchForm('',{fileId:f.id,taskId:f.taskId||'',staff:f.staff||'',customer:f.customer||'',title:'Head Office Dispatch',date:now(),items:'File '+f.number+' — '+f.title+' — '+(f.name||'')});},openList:key=>{selected=key;render();},openRow:(listId,key)=>{selected=listId;render();const list=get('customLists',listId);if(list)entryForm(list,key);}});
 })();

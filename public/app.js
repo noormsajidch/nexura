@@ -34,19 +34,39 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const id=()=>crypto.randomUUID?crypto.randomUUID():'nx'+Date.now()+Math.random().toString(36).slice(2);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const now=()=>new Date().toISOString().slice(0,10), money=n=>'Rs. '+(Number(n)||0).toLocaleString('en-PK',{maximumFractionDigits:2});
-// Completed tasks expire 30 full days after their recorded completion time.
-// Existing completed tasks with no timestamp are dated from first use of this release (safe migration).
+// Backfill completion dates for older records retained in the task archive.
 function cleanupCompletedTasks(){
  let changed=false;for(const t of db.tasks){if(t.status==='Completed'&&!t.completedAt){t.completedAt=new Date().toISOString();changed=true;}}return changed;
 }
-function nxRepeatNext(date,unit,interval){
+function nxLocalDate(date=new Date()){
+ return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+}
+const repeatWeekdayNames=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+function nxRepeatNext(date,unit,interval,weekdays=''){
  const d=new Date(date+'T12:00:00Z');if(!Number.isFinite(+d)||!Number.isInteger(interval)||interval<1||interval>365)throw Error('Invalid repeat schedule');
+ if(unit==='weeks'&&weekdays){
+  const selected=weekdays.split(',').map(Number);
+  if(selected.some(day=>!Number.isInteger(day)||day<1||day>7))throw Error('Invalid repeat weekdays');
+  const weekday=d.getUTCDay()||7;
+  const later=selected.filter(day=>day>weekday);
+  const offset=later.length?Math.min(...later)-weekday:interval*7-weekday+Math.min(...selected);
+  d.setUTCDate(d.getUTCDate()+offset);
+  return d.toISOString().slice(0,10);
+ }
  if(unit==='days'||unit==='weeks')d.setUTCDate(d.getUTCDate()+interval*(unit==='weeks'?7:1));
  else if(unit==='months'||unit==='years'){const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+interval*(unit==='years'?12:1));const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));}else throw Error('Invalid repeat unit');
  return d.toISOString().slice(0,10);
 }
-function nxAdvanceRepeat(t){const date=t.due||String(t.reminder||'').slice(0,10);if(!date)throw Error('Repeat requires a due date');const next=nxRepeatNext(date,t.repeatUnit,Number(t.repeatInterval));const reminder=t.reminder?next+String(t.reminder).slice(10):'';const occurrence={due:date,completedAt:new Date().toISOString(),subtasks:(t.subtasks||[]).map(x=>({...x}))};const history=[...(t.repeatHistory||[]),occurrence];if(JSON.stringify(history).length>9000)throw Error('Repeat history is full. End this series and create a linked new task to preserve history.');Object.assign(t,{due:next,reminder,status:'Planned',subtasks:(t.subtasks||[]).map(x=>({...x,done:false})),repeatHistory:history});delete t.completedAt;}
-function nxTaskUpcoming(t){if(!t.repeatUnit||t.repeatUnit==='none'||!t.due)return true;const limit=new Date();limit.setMonth(limit.getMonth()+1);return t.due<=limit.toISOString().slice(0,10);}
+function nxAdvanceRepeat(t){const date=t.due||String(t.reminder||'').slice(0,10);if(!date)throw Error('Repeat requires a due date');const next=nxRepeatNext(date,t.repeatUnit,Number(t.repeatInterval),t.repeatWeekdays);
+ let reminder='';
+ if(t.reminder){
+  const reminderDate=new Date(t.reminder.slice(0,10)+'T12:00:00Z');
+  const delta=(Date.parse(next+'T12:00:00Z')-Date.parse(date+'T12:00:00Z'))/86400000;
+  reminderDate.setUTCDate(reminderDate.getUTCDate()+delta);
+  reminder=reminderDate.toISOString().slice(0,10)+t.reminder.slice(10);
+ }
+ const occurrence={due:date,completedAt:new Date().toISOString(),subtasks:(t.subtasks||[]).map(x=>({...x}))};const history=[...(t.repeatHistory||[]),occurrence];if(JSON.stringify(history).length>9000)throw Error('Repeat history is full. End this series and create a linked new task to preserve history.');Object.assign(t,{due:next,reminder,status:'Planned',subtasks:(t.subtasks||[]).map(x=>({...x,done:false})),repeatHistory:history});delete t.completedAt;}
+function nxTaskUpcoming(t){if(!t.repeatUnit||t.repeatUnit==='none'||!t.due)return true;return t.due<=nxRepeatNext(nxLocalDate(),'months',1);}
 function save(createdTaskId=null) {
   cleanupCompletedTasks();
 
@@ -360,11 +380,12 @@ function taskTable(rs){return table(['Title','Due Date','Reminder Date & Time','
 function taskView(recordId){
  const r=get('tasks',recordId);if(!r)return;
  const sub=r.subtasks||[];
+ const linkedDispatches=db.dispatches.filter(d=>!d.deletedAt&&(d.taskId===r.id||Boolean(d.fileId&&get('files',d.fileId)?.taskId===r.id)));
  const rows=sub.length?sub.map((x,i)=>`<label class="task-check-row"><input type="checkbox" data-subcheck="${i}" ${x.done?'checked':''}><span class="${x.done?'task-done':''}">${esc(x.text)}</span></label>`).join(''):'<p class="muted">No subtasks added.</p>';
  const info=(label,value)=>`<div class="task-info"><strong>${label}</strong><span>${esc(value||'—')}</span></div>`;
  const content=`<div class="task-view">
- ${info('Title',r.title)}${info('Linked Customer',clientName(r.customer))}${info('Repeat',r.repeatUnit&&r.repeatUnit!=='none'?'Every '+r.repeatInterval+' '+r.repeatUnit:'Does not repeat')}<div class="task-subtasks"><strong>Subtasks — tick to complete</strong>${rows}</div>
- ${info('Due Date',r.due)}${info('Reminder Date & Time',r.reminder)}${info('NOTE',r.note)}<details><summary>Linked Files (${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).length})</summary>${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).map(f=>'<button type="button" class="secondary" data-linked-file="'+esc(f.id)+'">'+esc(f.number+' — '+f.title)+'</button>').join('')||'<p>No linked files</p>'}</details><details><summary>Repeat history (${(r.repeatHistory||[]).length})</summary>${(r.repeatHistory||[]).map(h=>'<p>'+esc(h.due+' — completed '+h.completedAt)+'</p>').join('')}</details>
+ ${info('Title',r.title)}${info('Linked Customer',clientName(r.customer))}${info('Repeat',r.repeatUnit&&r.repeatUnit!=='none'?'Every '+r.repeatInterval+' '+r.repeatUnit+(r.repeatUnit==='weeks'&&r.repeatWeekdays?' · '+r.repeatWeekdays.split(',').map(day=>repeatWeekdayNames[Number(day)-1]).join(', '):''):'Does not repeat')}<div class="task-subtasks"><strong>Subtasks — tick to complete</strong>${rows}</div>
+ ${info('Due Date',r.due)}${info('Reminder Date & Time',r.reminder)}${info('NOTE',r.note)}<details><summary>Linked Files (${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).length})</summary>${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).map(f=>'<button type="button" class="secondary" data-linked-file="'+esc(f.id)+'">'+esc(f.number+' — '+f.title)+'</button>').join('')||'<p>No linked files</p>'}</details><details><summary>Linked Dispatches (${linkedDispatches.length})</summary>${linkedDispatches.map(d=>'<button type="button" class="secondary" data-linked-dispatch="'+esc(d.id)+'">'+esc(d.title+' - '+d.date+(d.archivedAt?' (Archived)':''))+'</button>').join('')||'<p>No linked dispatches</p>'}</details><details><summary>Repeat history (${(r.repeatHistory||[]).length})</summary>${(r.repeatHistory||[]).map(h=>'<p>'+esc(h.due+' — completed '+h.completedAt)+'</p>').join('')}</details>
  <div class="task-info"><strong>Status</strong><select id="viewTaskStatus">${['Planned','In process','Completed'].map(x=>`<option ${x===r.status?'selected':''}>${x}</option>`).join('')}</select></div>
  <details><summary>Details</summary>${info('Assigned Staff',staffName(r.staff))}${info('Attachment',r.attachmentName||r.attachment)}${r.attachmentId?`<div class="row start"><button class="secondary small" data-file-action="preview">Preview</button><button class="secondary small" data-file-action="download">Download</button><button class="secondary small" data-file-action="share">Share</button><button class="secondary small" data-file-action="delete">Delete</button></div>`:''}${info('Personal Note (private)',r.personalNote)}</details>
  <div class="row start">${r.repeatUnit&&r.repeatUnit!=='none'&&!r.repeatEnded?'<button type="button" class="secondary" id="nx-end-repeat">End Repetition & Archive</button>':''}<button type="button" class="secondary" id="nx-linked-file">Create Linked File</button><button type="button" class="primary" id="editTaskDetails">Edit Task Details</button><button type="button" class="secondary" id="closeTaskView">Close</button></div></div>`;
@@ -372,7 +393,8 @@ function taskView(recordId){
  $('#modal').classList.remove('hidden');
  $('#closeModal').onclick=closeModal;$('#closeTaskView').onclick=closeModal;
  $('#nx-end-repeat')?.addEventListener('click',()=>{if(confirm('End all future repetitions and archive this task?')){update('tasks',recordId,{repeatEnded:true,status:'Completed'});render();taskView(recordId);}});$('#nx-linked-file')?.addEventListener('click',()=>{fileForm('',{taskId:r.id,staff:r.staff||'',customer:r.customer||'',title:r.title,name:get('customers',r.customer)?.name||'',phone:get('customers',r.customer)?.phone||'',address:get('customers',r.customer)?.address||''});});
- $('[data-linked-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.linkedFile));
+ $$('[data-linked-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.linkedFile));
+ $$('[data-linked-dispatch]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.openDispatch(b.dataset.linkedDispatch));
  $('#editTaskDetails').onclick=()=>taskForm(recordId);attachFileButtons('tasks',recordId);
  const refresh=()=>{render();taskView(recordId)};
  $$('[data-subcheck]').forEach(c=>c.onchange=()=>{
@@ -389,7 +411,9 @@ function taskForm(recordId=''){
  ${field('title','Title','text','required')}
  <div class="wide"><label>Subtasks</label><div id="subtaskRows"></div><button type="button" class="secondary small" id="addSubtask">+ Add Subtask</button></div>
  ${field('due','Due Date','date')}
- ${select('repeatUnit','Repeat', [['none','Does not repeat'],['days','Every N days'],['weeks','Every N weeks'],['months','Every N months'],['years','Every N years']].map(x=>option(...x)).join(''))}${field('repeatInterval','Repeat interval','number','min="1" max="365" value="1"')}${select('customer','Linked Customer / Client',clientOptions())}
+ ${select('repeatUnit','Repeat', [['none','Does not repeat'],['days','Every N days'],['weeks','Every N weeks'],['months','Every N months'],['years','Every N years']].map(x=>option(...x)).join(''))}${field('repeatInterval','Repeat interval','number','min="1" max="365" value="1"')}<fieldset id="repeatWeekdays" class="wide" hidden><legend>Repeat on weekdays (optional)</legend>
+ ${repeatWeekdayNames.map((name,index)=>`<label><input type="checkbox" name="repeatDay" value="${index+1}"> ${name}</label>`).join(' ')}
+ </fieldset>${select('customer','Linked Customer / Client',clientOptions())}
  <div><label>Reminder Date/Time</label><div class="row start"><input style="flex:1;min-width:140px" name="reminderDate" type="date"><input style="width:110px" name="reminderTime" type="time" aria-label="Reminder time"></div><small class="muted">Time picker supports AM/PM according to your device settings.</small></div>
  ${note('note','NOTE')}
  ${select('status','Status',['Planned','In process','Completed'].map(x=>option(x,x)).join(''))}
@@ -398,7 +422,14 @@ function taskForm(recordId=''){
   if(!d.title.trim())return false;
   const subtasks=[...document.querySelectorAll('.subtask-row')].map(row=>({text:row.querySelector('input[type=text]').value.trim(),done:row.querySelector('input[type=checkbox]').checked})).filter(x=>x.text);
   d.subtasks=subtasks;
+  d.repeatWeekdays=d.repeatUnit==='weeks'?$$('#repeatWeekdays input:checked').map(input=>input.value).join(','):'';
+  delete d.repeatDay;
+
   if(d.repeatUnit!=='none'&&(!d.due||!Number.isInteger(Number(d.repeatInterval))||Number(d.repeatInterval)<1||Number(d.repeatInterval)>365)){alert('Set a due date and valid repeat interval');return false;}
+  if(d.repeatWeekdays&&!d.repeatWeekdays.split(',').includes(String(new Date(d.due+'T12:00:00Z').getUTCDay()||7))){
+   // Existing occurrences can stay on their saved date when the schedule is edited.
+   if(d.due!==r.due){alert('Choose a first due date that falls on a selected weekday');return false;}
+  }
   if(subtasks.length&&subtasks.every(x=>x.done))d.status='Completed';if(!r.id&&d.repeatUnit!=='none'&&d.status==='Completed'){alert('Save the repeat schedule as Planned first');return false;}
   if(d.reminderDate&&d.reminderTime)d.reminder=d.reminderDate+'T'+d.reminderTime;
   else d.reminder=d.reminderDate||'';
@@ -409,6 +440,11 @@ const saved=r.id?update('tasks',r.id,d):add('tasks',d);
   if(chosen&&!(await saveRecordAttachment('tasks',saved.id,chosen)))return false;
  });
  const f=$('#editForm');for(const [k,v] of Object.entries(r)){const el=f.elements.namedItem(k);if(el&&typeof v==='string')el.value=v}
+ const weekdays=$('#repeatWeekdays');
+ for(const input of weekdays.querySelectorAll('input'))input.checked=(r.repeatWeekdays||'').split(',').includes(input.value);
+ const showWeekdays=()=>{weekdays.hidden=f.elements.repeatUnit.value!=='weeks';};
+ f.elements.repeatUnit.addEventListener('change',showWeekdays);
+ showWeekdays();
  if(r.reminder){const parts=r.reminder.split('T');f.elements.reminderDate.value=parts[0]||'';f.elements.reminderTime.value=parts[1]?.slice(0,5)||''}
  const addRow=(x={text:'',done:false})=>{const el=document.createElement('div');el.className='subtask-row';el.style.cssText='display:flex;gap:8px;align-items:center;margin:7px 0';el.innerHTML=`<input type="checkbox" style="width:22px" ${x.done?'checked':''} aria-label="Subtask complete"><input type="text" placeholder="Subtask" value="${esc(x.text)}" style="flex:1"><button type="button" class="secondary small">Remove</button>`;el.querySelector('button').onclick=()=>el.remove();$('#subtaskRows').append(el)};
  sub.forEach(addRow);$('#addSubtask').onclick=()=>addRow();
@@ -565,7 +601,18 @@ document.getElementById('app').addEventListener('click',e=>{
 });
 
 function files(){return main('File Management',tab==='File Records'?'<button class="primary" data-open-file="">+ Add File</button>':'',tabs(['File Records','Archived Files','Head Office Dispatch','Custom Lists','Reference Library'])+(['File Records','Archived Files'].includes(tab)?'<div class="panel"><div class="row"><input id="fileSearch" type="search" placeholder="Live Search"></div><div id="fileTable"></div></div>':'<div id="nx-office-tools"></div>'))}
-function fileForm(recordId='',seed={}){const r=get('files',recordId)||seed,number=r.number||nextFileNumber();modal(r.id?'Edit File':'Add File',`<div class="grid">${field('name','Name/Father/Spouse Name')}${field('phone','Phone number','tel')}${note('address','Address')}${field('code','Code Number / Policy Number')}<div><label>File ID (automatic)</label><input name="number" readonly value="${esc(number)}"></div>${field('title','File Title','text','required')}${field('date','Date','date')}${select('status','File Status',Array.from(new Set(['Available','Issued Out','Returned','Archived',...(r.status?[r.status]:[])])).map(x=>option(x,x)).join(''))}${attachmentControls(r,'files')}${note('note','NOTE')}<details class="wide"><summary>Details</summary>${select('staff','Linked Staff / Team',staffOptions())}${select('customer','Linked Customers / Clients',clientOptions())}${note('details','Additional file-handling information')}</details></div>`,async d=>{const file=$('#recordFile')?.files?.[0];delete d.recordFile;d.type=r.type||'File Record';if(r.taskId)d.taskId=r.taskId;if(!await attachmentAllowed(file,'files'))return false;d.number=r.number||nextFileNumber();if(db.files.some(f=>String(f.number)===d.number&&f.id!==r.id)){alert('Duplicate file ID');return false}const saved=r.id?update('files',r.id,d):add('files',d);if(file&&!await saveRecordAttachment('files',saved.id,file))return false;});$('#editForm').elements.date.value=now();for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}if(r.id)attachFileButtons('files',r.id);}
+function fileForm(recordId='',seed={}){const r=get('files',recordId)||seed,number=r.number||nextFileNumber();modal(r.id?'Edit File':'Add File',`<div class="grid">${field('name','Name/Father/Spouse Name')}${field('phone','Phone number','tel')}${note('address','Address')}${field('code','Code Number / Policy Number')}<div><label>File ID (automatic)</label><input name="number" readonly value="${esc(number)}"></div>${field('title','File Title','text','required')}${field('date','Date','date')}${select('status','File Status',Array.from(new Set(['Available','Issued Out','Returned','Archived',...(r.status?[r.status]:[])])).map(x=>option(x,x)).join(''))}${attachmentControls(r,'files')}${note('note','NOTE')}<details class="wide"><summary>Details</summary>${select('staff','Linked Staff / Team',staffOptions())}${select('customer','Linked Customers / Clients',clientOptions())}${note('details','Additional file-handling information')}</details></div>`,async d=>{const file=$('#recordFile')?.files?.[0];delete d.recordFile;d.type=r.type||'File Record';if(r.taskId)d.taskId=r.taskId;if(!await attachmentAllowed(file,'files'))return false;d.number=r.number||nextFileNumber();if(db.files.some(f=>String(f.number)===d.number&&f.id!==r.id)){alert('Duplicate file ID');return false}const saved=r.id?update('files',r.id,d):add('files',d);if(file&&!await saveRecordAttachment('files',saved.id,file))return false;});$('#editForm').elements.date.value=now();for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}if(r.id){
+ attachFileButtons('files',r.id);
+ const task=get('tasks',r.taskId);
+ if(task){
+  const openTask=document.createElement('button');
+  openTask.type='button';
+  openTask.className='secondary';
+  openTask.textContent='Open Task: '+task.title;
+  openTask.onclick=()=>taskView(task.id);
+  $('#editForm').prepend(openTask);
+ }
+}}
 function movementForm(i){const f=get('files',i);if(!f)return;modal('File Movement — '+f.number,`<div class="grid">${select('action','Action',['Issued Out','Returned','Transfer','Archived','Available'].map(x=>option(x,x)).join(''))}${select('staff','Issued To / Transferred To',staffOptions())}${field('issueDate','Issue Date','date')}${field('expected','Expected Return Date','date')}${field('returned','Actual Return Date','date')}${note('note','Movement Notes')}</div>`,d=>{if(d.action==='Issued Out'&&!d.staff){alert('Select Issued To');return false}add('movements',{...d,file:i});update('files',i,{status:d.action==='Transfer'?'Issued Out':d.action})});$('#editForm').elements.issueDate.value=now()}
 // dynamic list renderers
 // Search and exports are scoped to the visible To-Do's or Diary / Tasks tab.
@@ -579,7 +626,16 @@ function renderTaskFilter(){
  search.value=nxTaskFilterState.search;
  const apply=()=>{
   const q=search.value.trim().toLocaleLowerCase();
-  let arr=db.tasks.filter(t=>!t.policy&&(tab==='Archived Tasks'?t.status==='Completed':t.status!=='Completed'&&nxTaskUpcoming(t))&&(tab!=="To-Do's"||(t.status!=='Completed'&&((!!t.due&&t.due<=now())||(!!t.reminder&&String(t.reminder).slice(0,10)<=now())))));
+  const current=new Date();
+  const today=nxLocalDate(current);
+  const localTime=today+'T'+current.toTimeString().slice(0,5);
+  let arr=db.tasks.filter(t=>{
+   if(t.policy)return false;
+   if(tab==='Archived Tasks')return t.status==='Completed';
+   if(t.status==='Completed')return false;
+   if(tab!=="To-Do's")return nxTaskUpcoming(t);
+   return Boolean((t.due&&t.due<=today)||(t.reminder&&t.reminder<=localTime));
+  });
   arr=arr.filter(t=>{
    if(!q)return true;
    const st=get('staff',t.staff)||{};
@@ -650,7 +706,7 @@ else{const rs=db.transactions.filter(t=>t.book===book.id);area.innerHTML=`<div c
 $('#addBook').onclick=()=>bookForm();
 }else if(tab==='Payment Reminder'){area.innerHTML=table(['Cashbook','Debit balance','Due date','Reminder','Action'],db.cashbooks.filter(b=>bookBalance(b.id)<0),b=>`<tr><td>${esc(b.name)}</td><td>${money(Math.abs(bookBalance(b.id)))}</td><td>${esc(b.dueDate||'Not set')}</td><td>${esc(b.reminder||'Not set')}</td><td><button class="secondary" data-reminder-book="${esc(b.id)}">Edit Reminder</button></td></tr>`);$$('[data-reminder-book]').forEach(b=>b.onclick=()=>bookForm(b.dataset.reminderBook));}
 else{area.innerHTML=`<div class="panel"><p>Transfers create a linked Debit and Credit in two separate cashbooks.</p><button class="primary" id="transfer">+ Transfer Between Cashbooks</button></div>`;$('#transfer').onclick=transferForm;}}
-function renderFiles(){if(tile!==4)return;if(tab==='Reference Library'){window.NexuraReferenceLibrary?.render();return;}if(!['File Records','Archived Files'].includes(tab)){window.NexuraOfficeTools?.render();return;}const search=$('#fileSearch'),status=$('#fileStatus');const draw=()=>{const q=search.value.toLowerCase(),st=status?.value||'All';const types={'Policy Holder Files':'Policy Holder','Staff / Team Files':'Staff / Team','Office Files':'Office'};const arr=db.files.filter(f=>!f.deletedAt&&f.type!=='Reference Document'&&(tab==='Archived Files'?f.status==='Archived':f.status!=='Archived')&&(st==='All'||f.status===st)&&JSON.stringify(f).toLowerCase().includes(q));$('#fileTable').innerHTML=table(['File Number','File Title','Name/Father/Spouse Name','Phone / WhatsApp','Address','Code Number / Policy Number','File Status','Date','Details'],arr,f=>`<tr><td>${esc(f.number)}</td><td>${esc(f.title)}</td><td>${esc(f.name)}</td><td>${esc(f.phone||'—')}</td><td>${esc(f.address||'—')}</td><td>${esc(f.code)}</td><td>${esc(f.status)}</td><td>${esc(f.date)}</td><td><button class="secondary small" data-edit-file="${esc(f.id)}">View / Edit</button> <button class="secondary small" data-move="${esc(f.id)}">Issue / Return / Transfer</button> <button class="secondary small" data-dispatch-file="${esc(f.id)}">Dispatch</button> <button class="secondary small" data-archive-file="${esc(f.id)}">${f.status==='Archived'?'Restore':'Archive'}</button></td></tr>`);$('[data-archive-file]').forEach(b=>b.onclick=()=>{const f=get('files',b.dataset.archiveFile);if(f&&confirm(f.status==='Archived'?'Restore file?':'Archive file and retain all details?')){update('files',f.id,{status:f.status==='Archived'?'Available':'Archived'});render();}});$('[data-dispatch-file]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.dispatchFile(b.dataset.dispatchFile));$$('[data-edit-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.editFile));$$('[data-move]').forEach(b=>b.onclick=()=>movementForm(b.dataset.move))};search.oninput=draw;if(status)status.onchange=draw;draw()}
+function renderFiles(){if(tile!==4)return;if(tab==='Reference Library'){window.NexuraReferenceLibrary?.render();return;}if(!['File Records','Archived Files'].includes(tab)){window.NexuraOfficeTools?.render();return;}const search=$('#fileSearch'),status=$('#fileStatus');const draw=()=>{const q=search.value.toLowerCase(),st=status?.value||'All';const types={'Policy Holder Files':'Policy Holder','Staff / Team Files':'Staff / Team','Office Files':'Office'};const arr=db.files.filter(f=>!f.deletedAt&&f.type!=='Reference Document'&&(tab==='Archived Files'?f.status==='Archived':f.status!=='Archived')&&(st==='All'||f.status===st)&&JSON.stringify(f).toLowerCase().includes(q));$('#fileTable').innerHTML=table(['File Number','File Title','Name/Father/Spouse Name','Phone / WhatsApp','Address','Code Number / Policy Number','File Status','Date','Details'],arr,f=>`<tr><td>${esc(f.number)}</td><td>${esc(f.title)}</td><td>${esc(f.name)}</td><td>${esc(f.phone||'—')}</td><td>${esc(f.address||'—')}</td><td>${esc(f.code)}</td><td>${esc(f.status)}</td><td>${esc(f.date)}</td><td><button class="secondary small" data-edit-file="${esc(f.id)}">View / Edit</button> <button class="secondary small" data-move="${esc(f.id)}">Issue / Return / Transfer</button> <button class="secondary small" data-dispatch-file="${esc(f.id)}">Dispatch</button> <button class="secondary small" data-archive-file="${esc(f.id)}">${f.status==='Archived'?'Restore':'Archive'}</button></td></tr>`);$$('[data-archive-file]').forEach(b=>b.onclick=()=>{const f=get('files',b.dataset.archiveFile);if(f&&confirm(f.status==='Archived'?'Restore file?':'Archive file and retain all details?')){update('files',f.id,{status:f.status==='Archived'?'Available':'Archived'});render();}});$$('[data-dispatch-file]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.dispatchFile(b.dataset.dispatchFile));$$('[data-edit-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.editFile));$$('[data-move]').forEach(b=>b.onclick=()=>movementForm(b.dataset.move))};search.oninput=draw;if(status)status.onchange=draw;draw()}
 const originalRender=render;render=function(){originalRender();renderTaskFilter();renderStaff();renderCustomers();renderFinance();renderFiles();window.NexuraGlobalSearch?.render()};
 
 // NEXURA Security Patch 03
