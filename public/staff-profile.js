@@ -54,7 +54,7 @@ function open(i,activeSection=''){
  linked('policies','Policies',r=>r.staff===i,r=>[clientName(r.customer),r.number,r.due].filter(Boolean).join(' · '));
  linked('transactions','Finance Transactions',r=>r.personId===i&&r.personType==='Staff',r=>[r.date,r.type,money(r.amount)].join(' · '));
  linked('files','File Records',r=>r.staff===i||db.movements.some(m=>m.file===r.id&&m.staff===i),r=>[r.number,r.title,r.status].filter(Boolean).join(' · '));
- linked('customLists','Custom Lists',r=>r.staff===i,r=>r.title);
+ linked('customLists','Custom Lists',r=>r.staff===i&&!r.archivedAt,r=>r.title);
  const criteria=(db.criteria||[]).filter(c=>c.designation===s.designation);
  group('Promotion Criteria / Qualification Status',criteria,c=>c.title,c=>window.NexuraGlobalSearch.go('criteria',c.id));
  let full=null;

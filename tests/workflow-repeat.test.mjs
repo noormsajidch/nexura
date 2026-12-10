@@ -18,3 +18,13 @@ test('advance preserves reminder lead time for selected weekdays',()=>{
  assert.equal(task.due,'2026-12-16');
  assert.equal(task.reminder,'2026-12-15T09:30');
 });
+
+test('repeat completion moves old history out of the current task payload',()=>{
+ const task={due:'2026-12-14',repeatUnit:'days',repeatInterval:'1',
+  repeatHistory:Array.from({length:100},()=>({due:'2026-12-13',subtasks:[{text:'Long prior note '.repeat(60),done:true}]}))};
+ let archived;
+ ctx.nxAdvanceRepeat(task,history=>{archived=history;});
+ assert.equal(archived.length,101);
+ assert.equal(task.repeatHistory,undefined);
+ assert.equal(task.due,'2026-12-15');
+});

@@ -1,6 +1,6 @@
 "use strict";
 (function(){
- const collections=['staff','customers','policies','criteria','targets','cashbooks','transactions','files','movements','renewals','events','attachments','performanceEntries','dispatches','customLists','customRows'];
+ const collections=['staff','customers','policies','criteria','targets','cashbooks','transactions','files','movements','renewals','events','attachments','performanceEntries','dispatches','customLists','customRows','taskOccurrences','workflowLinks'];
  const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
  const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
  const clone=v=>JSON.parse(JSON.stringify(v));
@@ -69,6 +69,11 @@
        else if(local?.deletedAt&&row&&!row.record.deletedAt)action='update';
        else if(local?.deletedAt&&row?.record.deletedAt&&!equal(local,row.record))action='download';
       }
+      if(collection==='taskOccurrences'&&row&&local&&row.record.taskId===local.taskId&&row.record.due===local.due&&!equal(local,row.record))action='download';
+      if(collection==='files'&&local?.numberPending&&row?.record.number===('F-'+id)){
+       const {numberPending,...draft}=local;
+       if(equal({...draft,number:row.record.number},row.record))action='download';
+      }
       if(action==='matching'){if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId)){hold(collection,id,'Attachment not available in cloud');continue;}base[id]=clone(row);synced++;}
       else if(action==='download'){
        const before=db[collection].slice();
@@ -80,11 +85,24 @@
        if(!alive())return;
        try{const ack=await call(collection,'POST',{record,revision});
         if(ack.id!==id||ack.revision!==revision+1)throw Error('Invalid acknowledgement');
+        if(collection==='files'&&typeof ack.number==='string'&&alive()){
+         const latest=db.files.find(item=>item.id===id);
+         if(latest){
+          const {numberPending,...draft}=latest;
+          const assigned={...draft,number:ack.number};
+          const previous=db.files;
+          db.files=previous.map(item=>item.id===id?assigned:item);
+          try{nxAccount.write('records',db);}catch(error){db.files=previous;throw error;}
+          changed=true;
+         }
+         delete record.numberPending;
+         record.number=ack.number;
+        }
         base[id]={record,revision:ack.revision};synced++;
        }catch(e){if(e.status===409)hold(collection,id,'Cloud revision changed; review required');else fail(collection,id,e);}
       }else if(action==='conflict'){conflicts.push({collection,id,local:local?clone(local):null,remote:row?clone(row):null});}else hold(collection,id,action==='conflict'?'Local and cloud versions differ':action==='local-missing'?'Local record missing; cloud copy retained':action==='local-only'?'Local-only record; press Sync Now to approve upload':action);
       localStorage.setItem(key,JSON.stringify(bases));
-      if(base[id]&&['matching','create','update'].includes(action)&&equal(base[id].record,local)&&pending[collection]?.[id]){const latest=JSON.parse(localStorage.getItem(pendingKey)||'{}');if(latest[collection])delete latest[collection][id];localStorage.setItem(pendingKey,JSON.stringify(latest));}
+      if(base[id]&&['matching','create','update'].includes(action)&&equal(base[id].record,db[collection].find(item=>item.id===id))&&pending[collection]?.[id]){const latest=JSON.parse(localStorage.getItem(pendingKey)||'{}');if(latest[collection])delete latest[collection][id];localStorage.setItem(pendingKey,JSON.stringify(latest));}
      }
     }catch(e){fail(collection,'',e);}
    }

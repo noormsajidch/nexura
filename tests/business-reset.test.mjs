@@ -12,7 +12,7 @@ CREATE TABLE tasks(id TEXT PRIMARY KEY,owner_id TEXT,title TEXT,description TEXT
 CREATE TABLE nx_session_revocations(token_id TEXT PRIMARY KEY,user_id TEXT,expires_at INTEGER);
 INSERT INTO users VALUES('owner','owner-sub','super_admin','active','owner@example.test','Owner'),('other','other-sub','admin','active','other@example.test','Other');
 `);
-for(const name of ['0001_workspace_foundation.sql','0005_account_records.sql','0006_cloud_files.sql','0007_business_reset.sql','0008_profile_guest.sql','0009_record_collections.sql']){
+for(const name of ['0001_workspace_foundation.sql','0005_account_records.sql','0006_cloud_files.sql','0007_business_reset.sql','0008_profile_guest.sql','0009_record_collections.sql','0011_workflow_collections.sql']){
  sql.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
 }
 sql.exec(`
@@ -92,4 +92,21 @@ test('cloud profile persists across requests and rejects stale revision',async()
  assert.equal((await req(path,{phone:'+923001234567',office:'Synthetic office',revision:0},{generation:1})).status,200);
  const r=await req(path,undefined,{method:'GET',generation:1});assert.equal(r.status,200);assert.equal((await r.json()).profile.office,'Synthetic office');
  assert.equal((await req(path,{phone:'',office:'',revision:0},{generation:1})).status,409);
+});
+
+test('file sync assigns stable distinct numbers and preserves legacy numbers',async()=>{
+ const path='/api/cloud/records?collection=files';
+ const write=(record,revision=0)=>req(path,{record,revision},{generation:1});
+ const first=await write({id:'draft-a',numberPending:true,title:'First'});
+ const next=await write({id:'draft-b',numberPending:true,title:'Second'});
+ assert.equal(first.status,200);
+ assert.equal(next.status,200);
+ assert.equal((await first.json()).number,'F-draft-a');
+ assert.equal((await next.json()).number,'F-draft-b');
+ assert.equal((await write({id:'draft-a',numberPending:true,title:'Edited'},1)).status,200);
+ assert.equal((await write({id:'legacy-a',number:'123'})).status,200);
+ assert.equal((await write({id:'legacy-b',number:'123'})).status,409);
+ const records=await req(path,undefined,{method:'GET',generation:1});
+ const row=(await records.json()).records.find(item=>item.id==='draft-a');
+ assert.deepEqual(JSON.parse(row.data_json),{id:'draft-a',number:'F-draft-a',title:'Edited'});
 });
