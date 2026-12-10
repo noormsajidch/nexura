@@ -171,8 +171,17 @@
     return e;
   };
 
-  const txt = cell =>
-    (cell?.textContent || "").trim();
+  const txt = cell => (cell?.textContent || "").trim();
+  const reportValue = (cell,header) => {
+    if(!cell)return "N/A";
+    const copy=cell.cloneNode(true);
+    copy.querySelectorAll("button,svg,input,select,textarea").forEach(e=>e.remove());
+    copy.querySelectorAll("br,small").forEach(e=>{e.before(document.createTextNode("\n"));});
+    let value=copy.textContent.trim();
+    if(/channel|hierarchy/i.test(header))value=value.replace(/\s+\/\s+/g,"\n");
+    if(/name|staff|representative/i.test(header))value=value.replace(/\s+(\+\d{7,15})\b/g,"\n$1");
+    return !value||/^(?:—|–|-|N\/A)$/i.test(value)?"N/A":value;
+  };
 
   const num = value => {
     const raw = String(value ?? "")
@@ -634,7 +643,7 @@
       const q = search.value.trim().toLowerCase();
 
       filtered = original.filter(row => {
-        const haystack = Array.from(row.cells).map(txt).join(" ");
+        const haystack = searchField.value==="all" ? Array.from(row.cells).map(txt).join(" ") : txt(row.cells[Number(searchField.value)]);
 
         if (!haystack.toLowerCase().includes(q)) {
           return false;
@@ -788,12 +797,12 @@
     }
 
     function data() {
-      const indexes = visibleIndexes();
+      const indexes = visibleIndexes().filter(i=>! /^(actions?|details|profile)$/i.test(headers[i]) || original.some(r=>reportValue(r.cells[i],headers[i])!=="N/A"));
 
       return {
         headers:indexes.map(i => headers[i]),
         rows:filtered.map(row =>
-          indexes.map(i => txt(row.cells[i]))
+          indexes.map(i => reportValue(row.cells[i],headers[i]))
         )
       };
     }
@@ -801,9 +810,10 @@
     function htmlTable() {
       const d = data();
 
+      if(d.rows.length===1)return `<table><thead><tr><th style="width:30%">Field</th><th>Details</th></tr></thead><tbody>${d.headers.map((h,i)=>`<tr><th>${escape(h)}</th><td>${escape(d.rows[0][i])}</td></tr>`).join("")}</tbody></table>`;
       return `<table><thead><tr>${
         d.headers.map(h =>
-          `<th>${escape(h)}</th>`
+          `<th style="width:${/address|note|channel|hierarchy/i.test(h)?22:/phone|whatsapp|code|date/i.test(h)?11:14}%">${escape(h)}</th>`
         ).join("")
       }</tr></thead><tbody>${
         d.rows.map(row =>
@@ -822,9 +832,9 @@
 <meta charset="utf-8">
 <title>${escape(identity.office||'Office report')}</title>
 <style>
-body{font:12px Arial;margin:18px;color:#172a43}
+body{font:${data().rows.length===1?14:12}px Arial;margin:18px;color:#172a43}
 table{width:100%;border-collapse:collapse}
-th,td{border:1px solid #aaa;padding:6px;text-align:left}
+th,td{border:1px solid #aaa;padding:7px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}table{table-layout:auto}
 th{background:#e9f1fb}
 .report-header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 12px;font-size:11px;flex-wrap:wrap}
 .report-footer{text-align:center;font-size:11px;margin-top:12px}
