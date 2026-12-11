@@ -68,7 +68,7 @@
     const staff=collection==='staff'?key:record.staff||customer?.staff||'';
     const seed={title:name(record,modules[collection][1]),customer:customer?.id||'',staff,workflowSource:{collection,recordId:key}};
     if(data.action==='task')taskForm('',seed);
-    else fileForm('',{...seed,taskId:collection==='tasks'?key:record.taskId,name:customer?.name,phone:customer?.phone,address:customer?.address});
+    else fileForm('',linkedFileSeed(collection,record));
     return false;
    }
    if(data.action==='link'){
@@ -116,7 +116,7 @@
     (canEditWorkflow()?button('Actions','actions',[entry.collection,entry.recordId].join(':'))+
      button(entry.archivedAt?'Restore':'Archive','archive',entry.id):'')+'</li>';
   }).join('');
-  host.innerHTML=(canEditWorkflow()?button('Record Actions','choose'):'')+
+  host.innerHTML='<strong class="nx-linked-menu-heading">Record connections</strong>'+(canEditWorkflow()?button('Record Actions','choose'):'')+
    button('Workflow Records','list')+button('Archived Workflow Records','archived');
   host.querySelector('[data-workflow="list"]').onclick=()=>openList('Workflow Records',items.filter(entry=>!entry.archivedAt),lines);
   host.querySelector('[data-workflow="archived"]').onclick=()=>openList('Archived Workflow Records',items.filter(entry=>entry.archivedAt),lines);
@@ -145,6 +145,6 @@
    }
   }
  });
- window.NexuraWorkflow=Object.freeze({render,showActions});
+ window.NexuraWorkflow=Object.freeze({render,showActions,openRecord});
  render();
 })();

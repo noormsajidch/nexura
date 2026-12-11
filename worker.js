@@ -710,15 +710,42 @@ async function nxRecordCloud(request,env,url){
  const {record,revision}=input||{};
  const safe=(v,d=0)=>d<=20&&(!v||typeof v!=="object"||Object.keys(v).every(k=>!["__proto__","constructor","prototype"].includes(k)&&safe(v[k],d+1)));
  if(!record||Array.isArray(record)||!valid(record.id)||!safe(record)||!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)return reply({error:"Invalid record"},400);
+ let issueNumber=false;
  if(collection==='files'&&!record.deletedAt){
   const existing=await env.DB.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id=?").bind(user.id,collection,record.id).first();
   const original=existing&&JSON.parse(existing.data_json);
   if(original?.deletedAt)return reply({error:'File was deleted'},409);
+  const legacyKey='F-'+record.id;
+  if(original?.previousNumber)record.previousNumber=original.previousNumber;
+  else delete record.previousNumber;
   if(original?.number)record.number=original.number;
-  else if(record.numberPending||!record.number)record.number='F-'+record.id;
+  if(record.number===legacyKey)record.previousNumber=legacyKey;
+  issueNumber=record.number===legacyKey||!record.number;
   delete record.numberPending;
-  if(String(record.number).startsWith('F-')&&record.number!=='F-'+record.id&&!original?.number)
+  if(!issueNumber&&String(record.number).startsWith('F-')&&!original?.number)
    return reply({error:'Invalid issued file number'},400);
+ }
+ if(issueNumber){
+  // D1 runs each write atomically. Compute the number within the write so
+  // concurrent devices cannot reserve the same value.
+  const numbered=`json_set(?, '$.number', CAST((
+   SELECT COALESCE(MAX(CAST(json_extract(data_json,'$.number') AS INTEGER)),0)+1
+   FROM nx_account_records WHERE owner_id=? AND collection='files'
+    AND CAST(json_extract(data_json,'$.number') AS TEXT) GLOB '[0-9]*'
+    AND CAST(json_extract(data_json,'$.number') AS TEXT) NOT GLOB '*[^0-9]*'
+  ) AS TEXT))`;
+  const generation=nxGenerationHeader(request);
+  const result=revision===0?
+   await env.DB.prepare(`INSERT INTO nx_account_records(owner_id,collection,record_id,data_json,revision)
+    SELECT ?,'files',?,${numbered},1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?
+    ON CONFLICT DO NOTHING RETURNING data_json`).bind(user.id,record.id,JSON.stringify(record),user.id,user.id,generation).first():
+   await env.DB.prepare(`UPDATE nx_account_records SET data_json=${numbered},revision=revision+1
+    WHERE owner_id=? AND collection='files' AND record_id=? AND revision=?
+    AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?
+    AND json_extract(data_json,'$.deletedAt') IS NULL RETURNING data_json`).bind(JSON.stringify(record),user.id,user.id,record.id,revision,user.id,generation).first();
+  if(!result)return reply({error:"Record conflict"},409);
+  const assigned=JSON.parse(result.data_json);
+  return reply({ok:true,id:record.id,revision:revision+1,number:assigned.number,previousNumber:assigned.previousNumber});
  }
  const data=JSON.stringify(record);
  if(['customLists','customRows'].includes(collection)&&!record.deletedAt){const existing=await env.DB.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id=?").bind(user.id,collection,record.id).first();if(existing&&JSON.parse(existing.data_json).deletedAt)return reply({error:'File was deleted'},409);}
@@ -726,7 +753,7 @@ async function nxRecordCloud(request,env,url){
   ?" AND NOT EXISTS (SELECT 1 FROM nx_account_records WHERE owner_id=? AND collection='files' AND CAST(json_extract(data_json,'$.number') AS TEXT)=?)":"";
  const result=revision===0?await env.DB.prepare(`INSERT INTO ${table}(owner_id,collection,record_id,data_json,revision) SELECT ?,?,?,?,1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?${fileGuard} ON CONFLICT DO NOTHING`).bind(user.id,collection,record.id,data,user.id,nxGenerationHeader(request),...(fileGuard?[user.id,String(record.number)]:[])).run():await env.DB.prepare(`UPDATE ${table} SET data_json=?,revision=revision+1 WHERE owner_id=? AND collection=? AND record_id=? AND revision=? AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? AND (collection NOT IN ('files','customLists','customRows') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)`).bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data).run();
  if(result.meta?.changes!==1)return reply({error:"Record conflict"},409);
- return reply({ok:true,id:record.id,revision:revision+1,...(collection==='files'?{number:record.number}:{})});
+ return reply({ok:true,id:record.id,revision:revision+1,...(collection==='files'?{number:record.number,previousNumber:record.previousNumber}:{})});
 }
 
 

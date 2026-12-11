@@ -384,7 +384,7 @@ function bindExports(name,head,rows){$$(`[data-export="${name}"]`).forEach(b=>b.
 function tabs(names){return `<div class="tabs">${names.map(n=>`<button class="${tab===n?'active':''}" data-tab="${esc(n)}">${esc(n)}</button>`).join('')}</div>`}
 function bindTabs(){ $$('[data-tab]').forEach(b=>b.onclick=()=>{tab=(tile===1&&tab===b.dataset.tab)?'':b.dataset.tab;subtab='';if(tile===3)selectedBook='';render()}) }
 function main(title,actions='',content=''){
- return `<div class="row"><h2>${esc(title)}</h2><div class="row start"><details class="nx-module-actions"><summary>Actions</summary><div class="panel nx-module-action-list">${actions}<div id="nx-workflow-records"></div></div></details></div></div>${content}`;
+ return `<div class="row"><h2>${esc(title)}</h2><div class="row start">${actions}<details class="nx-module-actions"><summary>Linked Records</summary><div class="panel nx-module-action-list"><div id="nx-workflow-records"></div></div></details></div></div>${content}`;
 }
 function render(){ $('#nav').innerHTML=['Dashboard',...tiles.slice(0,5),'Admin Tools'].map((t,j)=>{const i=j===0?6:j-1;return `<button ${i===5?'data-dashboard-admin '+(!['admin','super_admin'].includes(document.body.dataset.nxRole)?'hidden':''):''} class="${(tile===i)?'active':''}" data-tile="${i}">${esc(t)}</button>`}).join('');$$('[data-tile]').forEach(b=>b.onclick=()=>{const next=Number(b.dataset.tile);if(next===5&&!['admin','super_admin'].includes(document.body.dataset.nxRole))return;tile=next;selectedBook='';tab=['Diary / Tasks','','Expected Client/ Customer','Cashbooks','File Records','','Dashboard'][tile];subtab='';render()});const app=$('#app');window.NexuraDashboard?.park();app.innerHTML=[diary,staff,customers,finance,files,adminTile,dashboardTile][tile]();bindTabs();bindGlobal();window.NexuraDashboard?.place();window.NexuraGuests?.refresh();}
 function dashboardAdminButton(){return `<button class="secondary" type="button" data-dashboard-admin ${document.body.dataset.nxRole==='super_admin'||document.body.dataset.nxRole==='admin'?'':'hidden'}>Admin Tools</button>`}
@@ -490,7 +490,7 @@ function taskView(recordId){
   if(setCustomerPin(customer.id,r.staff,!isPinned))taskView(recordId);
  });
  $('#nx-task-policy-step')?.addEventListener('click',()=>choosePolicyStep(recordId));
- $('#nx-end-repeat')?.addEventListener('click',()=>{if(confirm('End all future repetitions and archive this task?')){update('tasks',recordId,{repeatEnded:true,status:'Completed'});render();taskView(recordId);}});$('#nx-linked-file')?.addEventListener('click',()=>{fileForm('',{taskId:r.id,staff:r.staff||'',customer:r.customer||'',title:r.title,name:get('customers',r.customer)?.name||'',phone:get('customers',r.customer)?.phone||'',address:get('customers',r.customer)?.address||''});});
+ $('#nx-end-repeat')?.addEventListener('click',()=>{if(confirm('End all future repetitions and archive this task?')){update('tasks',recordId,{repeatEnded:true,status:'Completed'});render();taskView(recordId);}});$('#nx-linked-file')?.addEventListener('click',()=>fileForm('',linkedFileSeed('tasks',r)));
  $$('[data-linked-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.linkedFile));
  $$('[data-linked-dispatch]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.openDispatch(b.dataset.linkedDispatch));
  $('#editTaskDetails').onclick=()=>taskForm(recordId);attachFileButtons('tasks',recordId);
@@ -696,8 +696,44 @@ document.getElementById('app').addEventListener('click',e=>{
 });
 
 function files(){return main('File Management',tab==='File Records'?'<button class="primary" data-open-file="">+ Add File</button>':'',tabs(['File Records','Archived Files','Head Office Dispatch','Custom Lists','Reference Library'])+(['File Records','Archived Files'].includes(tab)?'<div class="panel"><div class="row"><input id="fileSearch" type="search" placeholder="Live Search"></div><div id="fileTable"></div></div>':'<div id="nx-office-tools"></div>'))}
-function fileForm(recordId='',seed={}){const r=get('files',recordId)||seed,number=r.number||'Pending cloud sync';modal(r.id?'Edit File':'Add File',`<div class="grid">${field('name','Name/Father/Spouse Name')}${field('phone','Phone number','tel')}${note('address','Address')}${field('code','Code Number / Policy Number')}<div><label>File ID (automatic)</label><input name="number" readonly value="${esc(number)}"></div>${field('title','File Title','text','required')}${field('date','Date','date')}${select('status','File Status',Array.from(new Set(['Available','Issued Out','Returned','Archived',...(r.status?[r.status]:[])])).map(x=>option(x,x)).join(''))}${attachmentControls(r,'files')}${note('note','NOTE')}<details class="wide"><summary>Details</summary>${select('staff','Linked Staff / Team',staffOptions())}${select('customer','Linked Customers / Clients',clientOptions())}${note('details','Additional file-handling information')}</details></div>`,async d=>{const file=$('#recordFile')?.files?.[0];delete d.recordFile;d.type=r.type||'File Record';if(r.workflowSource)d.workflowSource=r.workflowSource;if(r.taskId)d.taskId=r.taskId;if(!await attachmentAllowed(file,'files'))return false;d.number=get('files',r.id)?.number||r.number||'';d.numberPending=!d.number;const saved=r.id?update('files',r.id,d):add('files',d);if(file&&!await saveRecordAttachment('files',saved.id,file))return false;});$('#editForm').elements.date.value=now();for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}if(r.id){
+function linkedFileSeed(collection,record){
+ const task=collection==='tasks'?record:null;
+ const policy=collection==='policies'?record:get('policies',record.policy);
+ const customer=collection==='customers'?record:get('customers',record.customer||policy?.customer);
+ const title=record.title||record.name||policy?.number||'';
+ return {
+  title,name:customer?.name||title,phone:customer?.phone||'',address:customer?.address||'',
+  code:String(policy?.number||customer?.nationalId||record.code||''),
+  due:record.due||'',reminder:record.reminder||'',note:record.note||'',
+  details:task?(task.subtasks||[]).map(step=>(step.done?'✓ ':'☐ ')+step.text).join('\n'):'',
+  staff:collection==='staff'?record.id:record.staff||customer?.staff||'',
+  customer:customer?.id||'',taskId:task?.id||record.taskId||'',
+  workflowSource:{collection,recordId:record.id},sourceTitle:title
+ };
+}
+function fileSourceLabel(file){
+ const source=file.workflowSource;
+ const task=get('tasks',file.taskId);
+ if(task)return 'Task: '+task.title;
+ const original=source&&Object.hasOwn(initial(),source.collection)?get(source.collection,source.recordId):null;
+ return original||source?'Linked record: '+(original?.title||original?.name||original?.number||file.sourceTitle||source.recordId):file.taskId?'Linked task: '+file.taskId:'';
+}
+function fileReport(file){
+ pdf('File Management — File Records',['File','Name','Date','Due Date','Reminder','Status','Linked Record','Note'],[[
+  [file.number,file.title].filter(Boolean).join(' — '),file.name,file.date,file.due,file.reminder,file.status,fileSourceLabel(file),file.note
+ ]]);
+}
+function fileForm(recordId='',seed={}){const r=get('files',recordId)||seed,number=r.number||'Pending cloud sync';modal(r.id?'Edit File':'Add File',`<div class="grid">${field('name','Name/Father/Spouse Name')}${field('phone','Phone number','tel')}${note('address','Address')}${field('code','Code Number / Policy Number')}<div><label>File ID (automatic)</label><input name="number" readonly value="${esc(number)}"></div>${field('title','File Title','text','required')}${field('date','Date','date')}${field('due','Due Date','date')}${field('reminder','Reminder','datetime-local')}${select('status','File Status',Array.from(new Set(['Available','Issued Out','Returned','Archived',...(r.status?[r.status]:[])])).map(x=>option(x,x)).join(''))}${attachmentControls(r,'files')}${note('note','NOTE')}<details class="wide"><summary>Details</summary>${select('staff','Linked Staff / Team',staffOptions())}${select('customer','Linked Customers / Clients',clientOptions())}${note('details','Additional file-handling information')}</details></div>`,async d=>{const file=$('#recordFile')?.files?.[0];delete d.recordFile;d.type=r.type||'File Record';if(r.workflowSource){d.workflowSource=r.workflowSource;d.sourceTitle=r.sourceTitle||'';}if(r.taskId)d.taskId=r.taskId;if(!await attachmentAllowed(file,'files'))return false;d.number=get('files',r.id)?.number||r.number||'';d.numberPending=!d.number;const saved=r.id?update('files',r.id,d):add('files',d);if(file&&!await saveRecordAttachment('files',saved.id,file))return false;});$('#editForm').elements.date.value=now();for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e&&typeof v==='string')e.value=v}if(r.id){
  attachFileButtons('files',r.id);
+ const sourceLabel=fileSourceLabel(r);
+ const summary=document.createElement('p');
+ summary.textContent=sourceLabel;
+ const report=document.createElement('button');
+ report.type='button';
+ report.className='secondary';
+ report.textContent='File Report';
+ report.onclick=()=>fileReport(r);
+ $('#editForm').prepend(summary,report);
  if(canEditWorkflow()){
   const actions=document.createElement('button');
   actions.type='button';
@@ -714,6 +750,13 @@ function fileForm(recordId='',seed={}){const r=get('files',recordId)||seed,numbe
   openTask.textContent='Open Task: '+task.title;
   openTask.onclick=()=>taskView(task.id);
   $('#editForm').prepend(openTask);
+ }else if(r.workflowSource){
+  const openSource=document.createElement('button');
+  openSource.type='button';
+  openSource.className='secondary';
+  openSource.textContent='Open Linked Record';
+  openSource.onclick=()=>window.NexuraWorkflow?.openRecord(r.workflowSource.collection,r.workflowSource.recordId);
+  $('#editForm').prepend(openSource);
  }
 }}
 function movementForm(i){const f=get('files',i);if(!f)return;modal('File Movement — '+f.number,`<div class="grid">${select('action','Action',['Issued Out','Returned','Transfer','Archived','Available'].map(x=>option(x,x)).join(''))}${select('staff','Issued To / Transferred To',staffOptions())}${field('issueDate','Issue Date','date')}${field('expected','Expected Return Date','date')}${field('returned','Actual Return Date','date')}${note('note','Movement Notes')}</div>`,d=>{if(d.action==='Issued Out'&&!d.staff){alert('Select Issued To');return false}add('movements',{...d,file:i});update('files',i,{status:d.action==='Transfer'?'Issued Out':d.action})});$('#editForm').elements.issueDate.value=now()}
@@ -809,7 +852,7 @@ else{const rs=db.transactions.filter(t=>t.book===book.id);area.innerHTML=`<div c
 $('#addBook').onclick=()=>bookForm();
 }else if(tab==='Payment Reminder'){area.innerHTML=table(['Cashbook','Debit balance','Due date','Reminder','Action'],db.cashbooks.filter(b=>bookBalance(b.id)<0),b=>`<tr><td>${esc(b.name)}</td><td>${money(Math.abs(bookBalance(b.id)))}</td><td>${esc(b.dueDate||'Not set')}</td><td>${esc(b.reminder||'Not set')}</td><td><button class="secondary" data-reminder-book="${esc(b.id)}">Edit Reminder</button></td></tr>`);$$('[data-reminder-book]').forEach(b=>b.onclick=()=>bookForm(b.dataset.reminderBook));}
 else{area.innerHTML=`<div class="panel"><p>Transfers create a linked Debit and Credit in two separate cashbooks.</p><button class="primary" id="transfer">+ Transfer Between Cashbooks</button></div>`;$('#transfer').onclick=transferForm;}}
-function renderFiles(){if(tile!==4)return;if(tab==='Reference Library'){window.NexuraReferenceLibrary?.render();return;}if(!['File Records','Archived Files'].includes(tab)){window.NexuraOfficeTools?.render();return;}const search=$('#fileSearch'),status=$('#fileStatus');const draw=()=>{const q=search.value.toLowerCase(),st=status?.value||'All';const types={'Policy Holder Files':'Policy Holder','Staff / Team Files':'Staff / Team','Office Files':'Office'};const arr=db.files.filter(f=>!f.deletedAt&&f.type!=='Reference Document'&&(tab==='Archived Files'?f.status==='Archived':f.status!=='Archived')&&(st==='All'||f.status===st)&&JSON.stringify(f).toLowerCase().includes(q));$('#fileTable').innerHTML=table(['File Number','File Title','Name/Father/Spouse Name','Phone / WhatsApp','Address','Code Number / Policy Number','File Status','Date','Details'],arr,f=>`<tr><td>${esc(f.number||"Pending cloud sync")}</td><td>${esc(f.title)}</td><td>${esc(f.name)}</td><td>${esc(f.phone||'—')}</td><td>${esc(f.address||'—')}</td><td>${esc(f.code)}</td><td>${esc(f.status)}</td><td>${esc(f.date)}</td><td><button class="secondary small" data-edit-file="${esc(f.id)}">View / Edit</button> <button class="secondary small" data-move="${esc(f.id)}">Issue / Return / Transfer</button> <button class="secondary small" data-dispatch-file="${esc(f.id)}">Dispatch</button> <button class="secondary small" data-archive-file="${esc(f.id)}">${f.status==='Archived'?'Restore':'Archive'}</button></td></tr>`);$$('[data-archive-file]').forEach(b=>b.onclick=()=>{const f=get('files',b.dataset.archiveFile);if(f&&confirm(f.status==='Archived'?'Restore file?':'Archive file and retain all details?')){const archived=f.status==='Archived';update('files',f.id,{status:archived?(f.previousFileStatus||'Available'):'Archived',previousFileStatus:archived?'':f.status});render();}});$$('[data-dispatch-file]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.dispatchFile(b.dataset.dispatchFile));$$('[data-edit-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.editFile));$$('[data-move]').forEach(b=>b.onclick=()=>movementForm(b.dataset.move))};search.oninput=draw;if(status)status.onchange=draw;draw()}
+function renderFiles(){if(tile!==4)return;if(tab==='Reference Library'){window.NexuraReferenceLibrary?.render();return;}if(!['File Records','Archived Files'].includes(tab)){window.NexuraOfficeTools?.render();return;}const search=$('#fileSearch'),status=$('#fileStatus');const draw=()=>{const q=search.value.toLowerCase(),st=status?.value||'All';const types={'Policy Holder Files':'Policy Holder','Staff / Team Files':'Staff / Team','Office Files':'Office'};const arr=db.files.filter(f=>!f.deletedAt&&f.type!=='Reference Document'&&(tab==='Archived Files'?f.status==='Archived':f.status!=='Archived')&&(st==='All'||f.status===st)&&JSON.stringify(f).toLowerCase().includes(q));$('#fileTable').innerHTML=table(['File Number','File Title','Name/Father/Spouse Name','Phone / WhatsApp','Address','Code Number / Policy Number','File Status','Date','Due Date','Linked Record','Details'],arr,f=>`<tr><td>${esc(f.number||"Pending cloud sync")}</td><td>${esc(f.title)}</td><td>${esc(f.name)}</td><td>${esc(f.phone||'—')}</td><td>${esc(f.address||'—')}</td><td>${esc(f.code)}</td><td>${esc(f.status)}</td><td>${esc(f.date)}</td><td>${esc(f.due||"—")}</td><td>${esc(fileSourceLabel(f)||"—")}</td><td><button class="secondary small" data-edit-file="${esc(f.id)}">View / Edit</button> <button class="secondary small" data-move="${esc(f.id)}">Issue / Return / Transfer</button> <button class="secondary small" data-dispatch-file="${esc(f.id)}">Dispatch</button> <button class="secondary small" data-archive-file="${esc(f.id)}">${f.status==='Archived'?'Restore':'Archive'}</button></td></tr>`);$$('[data-archive-file]').forEach(b=>b.onclick=()=>{const f=get('files',b.dataset.archiveFile);if(f&&confirm(f.status==='Archived'?'Restore file?':'Archive file and retain all details?')){const archived=f.status==='Archived';update('files',f.id,{status:archived?(f.previousFileStatus||'Available'):'Archived',previousFileStatus:archived?'':f.status});render();}});$$('[data-dispatch-file]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.dispatchFile(b.dataset.dispatchFile));$$('[data-edit-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.editFile));$$('[data-move]').forEach(b=>b.onclick=()=>movementForm(b.dataset.move))};search.oninput=draw;if(status)status.onchange=draw;draw()}
 const originalRender=render;render=function(){originalRender();renderTaskFilter();renderStaff();renderCustomers();renderFinance();renderFiles();window.NexuraGlobalSearch?.render();window.NexuraWorkflow?.render();window.NexuraOfficeAccounts?.loadAssignments()};
 
 // NEXURA Security Patch 03

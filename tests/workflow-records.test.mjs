@@ -46,3 +46,20 @@ test('policy evidence completes only the selected matching-customer subtask',()=
  assert.equal(context.completePolicyStep('task',0,'Revival',policy,'revived','2026-12-10'),true);
  assert.equal(task.status,'Completed');
 });
+
+test('linked file seed carries task details and existing customer data',()=>{
+ const start=source.indexOf('function linkedFileSeed(');
+ const end=source.indexOf('function fileReport(',start);
+ const customer={id:'customer',name:'Customer',phone:'+923001234567',address:'Office address'};
+ const task={id:'task',title:'Follow up',customer:'customer',due:'2026-12-20',note:'Call first',subtasks:[{text:'Contact office',done:false}]};
+ const context=vm.createContext({get:(collection,key)=>collection==='customers'&&key===customer.id?customer:collection==='tasks'&&key===task.id?task:null});
+ vm.runInContext(source.slice(start,end),context);
+ const file=context.linkedFileSeed('tasks',task);
+ assert.equal(file.title,'Follow up');
+ assert.equal(file.name,'Customer');
+ assert.equal(file.due,'2026-12-20');
+ assert.equal(file.note,'Call first');
+ assert.match(file.details,/Contact office/);
+ assert.equal(context.fileSourceLabel(file),'Task: Follow up');
+ assert.equal(context.linkedFileSeed('tasks',{...task,customer:''}).name,'Follow up');
+});

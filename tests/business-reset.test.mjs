@@ -97,18 +97,24 @@ test('cloud profile persists across requests and rejects stale revision',async()
 test('file sync assigns stable distinct numbers and preserves legacy numbers',async()=>{
  const path='/api/cloud/records?collection=files';
  const write=(record,revision=0)=>req(path,{record,revision},{generation:1});
+ assert.equal((await write({id:'legacy-a',number:'123'})).status,200);
  const first=await write({id:'draft-a',numberPending:true,title:'First'});
  const next=await write({id:'draft-b',numberPending:true,title:'Second'});
  assert.equal(first.status,200);
  assert.equal(next.status,200);
- assert.equal((await first.json()).number,'F-draft-a');
- assert.equal((await next.json()).number,'F-draft-b');
+ assert.equal((await first.json()).number,'124');
+ assert.equal((await next.json()).number,'125');
  assert.equal((await write({id:'draft-a',numberPending:true,title:'Edited'},1)).status,200);
- assert.equal((await write({id:'legacy-a',number:'123'})).status,200);
  assert.equal((await write({id:'legacy-b',number:'123'})).status,409);
+ sql.prepare("INSERT INTO nx_account_records VALUES(?,?,?,?,1)").run('owner','files','old-uuid',JSON.stringify({id:'old-uuid',number:'F-old-uuid',taskId:'linked-task'}));
+ const upgraded=await write({id:'old-uuid',number:'F-old-uuid',taskId:'linked-task'},1);
+ assert.equal(upgraded.status,200);
+ const ack=await upgraded.json();
+ assert.equal(ack.number,'126');
+ assert.equal(ack.previousNumber,'F-old-uuid');
  const records=await req(path,undefined,{method:'GET',generation:1});
  const row=(await records.json()).records.find(item=>item.id==='draft-a');
- assert.deepEqual(JSON.parse(row.data_json),{id:'draft-a',number:'F-draft-a',title:'Edited'});
+ assert.deepEqual(JSON.parse(row.data_json),{id:'draft-a',number:'124',title:'Edited'});
 });
 
 test('workflow records sync through the additive table',async()=>{

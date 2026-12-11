@@ -70,9 +70,16 @@
        else if(local?.deletedAt&&row?.record.deletedAt&&!equal(local,row.record))action='download';
       }
       if(collection==='taskOccurrences'&&row&&local&&row.record.taskId===local.taskId&&row.record.due===local.due&&!equal(local,row.record))action='download';
-      if(collection==='files'&&local?.numberPending&&row?.record.number===('F-'+id)){
-       const {numberPending,...draft}=local;
-       if(equal({...draft,number:row.record.number},row.record))action='download';
+      if(collection==='files'&&row&&local&&!row.record.deletedAt){
+       if(action==='matching'&&row.record.number==='F-'+id&&document.body.dataset.nxRole!=='viewer')action='update';
+       if(action==='conflict'&&(local.numberPending||row.record.previousNumber===local.number)&&/^\d+$/.test(row.record.number)){
+        const applyNumber=record=>{
+         const {numberPending,...draft}=record;
+         return {...draft,number:row.record.number,...(row.record.previousNumber?{previousNumber:row.record.previousNumber}:{})};
+        };
+        if(equal(applyNumber(local),row.record))action='download';
+        else if(prior&&equal(applyNumber(prior.record),row.record))action='update';
+       }
       }
       if(action==='matching'){if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId)){hold(collection,id,'Attachment not available in cloud');continue;}base[id]=clone(row);synced++;}
       else if(action==='download'){
@@ -89,7 +96,7 @@
          const latest=db.files.find(item=>item.id===id);
          if(latest){
           const {numberPending,...draft}=latest;
-          const assigned={...draft,number:ack.number};
+          const assigned={...draft,number:ack.number,...(ack.previousNumber?{previousNumber:ack.previousNumber}:{})};
           const previous=db.files;
           db.files=previous.map(item=>item.id===id?assigned:item);
           try{nxAccount.write('records',db);}catch(error){db.files=previous;throw error;}
@@ -97,6 +104,7 @@
          }
          delete record.numberPending;
          record.number=ack.number;
+         if(ack.previousNumber)record.previousNumber=ack.previousNumber;
         }
         base[id]={record,revision:ack.revision};synced++;
        }catch(e){if(e.status===409)hold(collection,id,'Cloud revision changed; review required');else fail(collection,id,e);}
