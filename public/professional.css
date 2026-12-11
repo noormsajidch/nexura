@@ -225,3 +225,12 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
 .nx-module-actions > summary { cursor: pointer; font-weight: 600; }
 .nx-module-action-list { position: absolute; z-index: 5; right: 0; min-width: 220px; max-width: min(90vw, 340px); }
 .nx-module-action-list button { display: block; width: 100%; margin: .25rem 0; text-align: left; }
+
+#nx-manual-dialog { width:min(680px,calc(100% - 24px)); max-height:85dvh; border:1px solid #dbe3ed; border-radius:16px; padding:clamp(14px,4vw,26px); color:#142336; }
+#nx-manual-dialog::backdrop { background:rgba(15,26,46,.62); }
+#nx-manual-dialog header, #nx-manual-dialog nav { margin-bottom:1rem; }
+#nx-manual-dialog nav { display:flex; gap:.5rem; }
+#nx-manual-dialog nav button[aria-pressed="true"] { background:#173c63; color:white; }
+#nx-manual-dialog section { border-top:1px solid #dbe3ed; padding:.6rem 0; }
+#nx-manual-dialog p { line-height:1.65; }
+#nx-manual-dialog footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }

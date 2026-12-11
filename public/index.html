@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=nx-office-1">
+<link rel="stylesheet" href="professional.css?v=nx-manual-1">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -146,7 +146,7 @@ body.nx-session-locked #modal {
 <section id="nx-session-screen" class="panel" hidden style="max-width:440px;margin:32px auto;text-align:center"><h2>Session expired</h2><p></p><button class="primary" type="button">Sign in again</button></section>
 <script src="account-storage.js?v=nx-35"></script>
 <script src="promotion-engine.js?v=2"></script>
-<script src="app.js?v=nx-linked-files-1"></script>
+<script src="app.js?v=nx-manual-1"></script>
 <script src="workspace-ui.js?v=nx-37"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-43"></script>
@@ -180,6 +180,8 @@ body.nx-session-locked #modal {
 <script src="guest-inbox.js?v=nx-dec10-2"></script>
 <script src="navigation-icons.js?v=nx-49"></script>
 <script src="daily-todo-reminder.js?v=1"></script>
+<dialog id="nx-manual-dialog" aria-labelledby="nx-manual-title"></dialog>
+<script src="user-manual.js?v=1"></script>
 <script>
 // NEXURA Security Patch 05
 (function () {
@@ -211,6 +213,7 @@ body.nx-session-locked #modal {
   let accountChanged = !userId;
 
   function lock(message) {
+    window.NexuraManual?.lock();
     document.body.classList.add("nx-session-locked");
     delete document.body.dataset.nxRole;
     document.querySelectorAll('[data-dashboard-admin]').forEach(b=>b.hidden=true);
@@ -333,6 +336,7 @@ body.nx-session-locked #modal {
         for(const engine of [window.NexuraTaskReview,window.NexuraRecordSync]){Promise.resolve().then(()=>engine?.refresh()).catch(error=>console.error("Sync check:",error));}
         // Refresh the role-dependent dashboard only after authentication succeeds.
         try{if(typeof tile!=="undefined"&&tile===6&&data.user.role==="super_admin"&&!document.querySelector('[data-tab="Guest Visitors"]'))render();window.NexuraGuests?.refresh();}catch(error){console.error("Guest dashboard:",error);}
+        window.NexuraManual?.signedIn();
         const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=false;
       }
 
