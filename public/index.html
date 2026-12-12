@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NEXURA Version 2.0</title>
+<title>Work N Adapt Version 2.0</title>
 <meta name="theme-color" content="#0B162B">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230B162B'/%3E%3Cpath d='M12 10V54M52 10V54' stroke='%232563EB' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M12 10L52 54' stroke='%232DD4BF' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
@@ -106,8 +106,8 @@ body.nx-session-locked #modal {
 <header>
   <div class="nx-brand">
     <button id="nx-menu-toggle" type="button" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation" hidden>☰ <span>Menu</span></button>
-    <h1 class="nx-logo-title"><svg class="nx-brand-icon" viewBox="0 0 64 64" aria-hidden="true"><path d="M12 8V56M52 8V56" stroke="#2563EB" stroke-width="7" stroke-linecap="round" fill="none"/><path d="M12 8L52 56" stroke="#2DD4BF" stroke-width="7" stroke-linecap="round" fill="none"/></svg><span>NEX<span class="nx-brand-accent">URA</span></span></h1>
-    <small>Version 2.0</small>
+    <h1 class="nx-logo-title"><svg class="nx-brand-icon" viewBox="0 0 64 64" aria-hidden="true"><path d="M12 8V56M52 8V56" stroke="#2563EB" stroke-width="7" stroke-linecap="round" fill="none"/><path d="M12 8L52 56" stroke="#2DD4BF" stroke-width="7" stroke-linecap="round" fill="none"/></svg><span>Work <span class="nx-brand-accent">N</span> Adapt</span></h1>
+    <small>Tech that works your way. · Version 2.0</small>
   </div>
   <div class="nx-account">
     <button type="button" id="nx-auth-email" aria-expanded="false" aria-controls="nx-account-profile">Loading account...</button><section id="nx-account-profile" hidden></section>
@@ -183,7 +183,7 @@ body.nx-session-locked #modal {
 <dialog id="nx-manual-dialog" aria-labelledby="nx-manual-title"></dialog>
 <script src="user-manual.js?v=1"></script>
 <script>
-// NEXURA Security Patch 05
+// Work N Adapt Security Patch 05
 (function () {
   "use strict";
 
@@ -361,7 +361,7 @@ body.nx-session-locked #modal {
     while(!ending&&!accountChanged&&Date.now()<deadline&&(document.hidden||!pageActive||checking)){
       await new Promise(resolve=>setTimeout(resolve,150));
     }
-    if(ending||accountChanged||document.hidden||!pageActive)throw Error("Session unavailable. Reopen NEXURA and sign in again.");
+    if(ending||accountChanged||document.hidden||!pageActive)throw Error("Session unavailable. Reopen Work N Adapt and sign in again.");
     await checkSession(true);
     if(ending||accountChanged||document.body.classList.contains("nx-session-locked"))throw Error("Session verification could not complete. Retry connection before importing.");
     if(!["admin","super_admin"].includes(document.body.dataset.nxRole))throw Error("An authorized admin account is required.");

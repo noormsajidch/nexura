@@ -1,7 +1,7 @@
 
 "use strict";
 
-// NEXURA Stage 16A: read-only sync review
+// Work N Adapt Stage 16A: read-only sync review
 (function(){
 
   function index(list){
@@ -248,7 +248,7 @@
       recovery.push({...item,resolvedAt:new Date().toISOString(),choice});
       localStorage.setItem(backupKey,JSON.stringify(recovery));
       const blob=new Blob([JSON.stringify(item,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');
-      link.href=url;link.download='NEXURA-task-conflict-'+item.id+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+      link.href=url;link.download='work-n-adapt-task-conflict-'+item.id+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
       let task=item.remote,revision=row.revision;
       if(choice==='device'){
         if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId))throw Error('Attachment not synchronized.');

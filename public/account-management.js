@@ -18,7 +18,7 @@ async function load(){
  email.type='email';email.required=true;email.placeholder='Google account email';email.setAttribute('aria-label','Google account email');
  for(const v of roles)role.add(new Option(v,v));role.value='staff';role.setAttribute('aria-label','Account role');
  submit.textContent='Approve account';submit.className='primary';form.append(email,role,submit);host.append(form);
- form.onsubmit=async e=>{e.preventDefault();if(!confirm('Approve this Google account for its own isolated NEXURA workspace?'))return;submit.disabled=true;try{await request({action:'invite',email:email.value,role:role.value});await load();}catch(e){alert(e.message);submit.disabled=false;}};
+ form.onsubmit=async e=>{e.preventDefault();if(!confirm('Approve this Google account for its own isolated Work N Adapt workspace?'))return;submit.disabled=true;try{await request({action:'invite',email:email.value,role:role.value});await load();}catch(e){alert(e.message);submit.disabled=false;}};
  for(const u of result.users.filter(user=>Boolean(user.archived)===archived)){
  const row=document.createElement('div');row.className='panel';const name=document.createElement('p');const status=u.archived?'Archived':u.blocked||(u.block_at&&u.block_at<=Date.now()/1000)?'Blocked':u.status;
  name.textContent=[u.email,status,u.role,officeRoles[u.office_role],u.block_at&&'Block at '+new Date(u.block_at*1000).toLocaleString()].filter(Boolean).join(' · ');row.append(name);

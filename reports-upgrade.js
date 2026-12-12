@@ -1,4 +1,4 @@
-/* NEXURA unified table layout standard: Search > CSV/PDF/Print > Filters > Table.
+/* Work N Adapt unified table layout standard: Search > CSV/PDF/Print > Filters > Table.
    Existing report/search callbacks are preserved; no duplicate controls. */
 (()=>{'use strict';
 let busy=false;
@@ -51,18 +51,18 @@ function scan(){
    if(!actionRow.querySelector('button')){
     const head=()=>Array.from(table.querySelectorAll('thead th')).map(th=>th.textContent.trim());
     const rows=()=>Array.from(table.querySelectorAll('tbody tr')).filter(tr=>!tr.hidden).map(tr=>Array.from(tr.cells).map(td=>td.innerText.trim()));
-    const b1=document.createElement('button');b1.className='secondary small';b1.textContent='Download CSV';b1.onclick=()=>csv('nexura-table-report',head(),rows());
-    const b2=document.createElement('button');b2.className='secondary small';b2.textContent='PDF / Print';b2.onclick=()=>pdf('NEXURA Table Report',head(),rows());
+    const b1=document.createElement('button');b1.className='secondary small';b1.textContent='Download CSV';b1.onclick=()=>csv('work-n-adapt-table-report',head(),rows());
+    const b2=document.createElement('button');b2.className='secondary small';b2.textContent='PDF / Print';b2.onclick=()=>pdf('Work N Adapt Table Report',head(),rows());
     actionRow.append(b1,b2);
    }else{
     if(!actionRow.querySelector('button[id$="Pdf"],button[id$="pdf"]')&&!Array.from(actionRow.querySelectorAll('button')).some(isPdf)){
       const b=document.createElement('button');b.className='secondary small';b.textContent='PDF / Print';
-      b.onclick=()=>pdf('NEXURA Table Report',Array.from(table.querySelectorAll('thead th')).map(x=>x.innerText.trim()),Array.from(table.querySelectorAll('tbody tr')).filter(x=>!x.hidden).map(tr=>Array.from(tr.cells).map(td=>td.innerText.trim())));
+      b.onclick=()=>pdf('Work N Adapt Table Report',Array.from(table.querySelectorAll('thead th')).map(x=>x.innerText.trim()),Array.from(table.querySelectorAll('tbody tr')).filter(x=>!x.hidden).map(tr=>Array.from(tr.cells).map(td=>td.innerText.trim())));
       actionRow.appendChild(b);
     }
     if(!Array.from(actionRow.querySelectorAll('button')).some(isCsv)){
       const b=document.createElement('button');b.className='secondary small';b.textContent='Download CSV';
-      b.onclick=()=>csv('nexura-table-report',Array.from(table.querySelectorAll('thead th')).map(x=>x.innerText.trim()),Array.from(table.querySelectorAll('tbody tr')).filter(x=>!x.hidden).map(tr=>Array.from(tr.cells).map(td=>td.innerText.trim())));
+      b.onclick=()=>csv('work-n-adapt-table-report',Array.from(table.querySelectorAll('thead th')).map(x=>x.innerText.trim()),Array.from(table.querySelectorAll('tbody tr')).filter(x=>!x.hidden).map(tr=>Array.from(tr.cells).map(td=>td.innerText.trim())));
       actionRow.prepend(b);
     }
    }

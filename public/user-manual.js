@@ -36,7 +36,7 @@
   const dialog=document.getElementById('nx-manual-dialog');
   if(dialog.open)return;
   dialog.innerHTML='<header><h2 id="nx-manual-title">User Manual · رہنمائے صارف</h2>'+
-   (first?'<p>Welcome to NEXURA. Use this guide to get started.</p><p lang="ur" dir="rtl">نیکسورا میں خوش آمدید۔ آغاز کے لیے یہ رہنما پڑھیں۔</p>':'')+
+   (first?'<p>Welcome to Work N Adapt. Use this guide to get started.</p><p lang="ur" dir="rtl">ورک این اڈاپٹ میں خوش آمدید۔ آغاز کے لیے یہ رہنما پڑھیں۔</p>':'')+
    '</header><nav aria-label="Manual language"><button type="button" data-manual-language="en" aria-pressed="true">English</button> <button type="button" data-manual-language="ur" aria-pressed="false" lang="ur">اردو</button></nav>'+
    '<div id="nx-manual-content"></div><footer>'+
    (first?'<button type="button" class="secondary" data-manual-close="skipped">Skip · چھوڑ دیں</button><button type="button" class="primary" data-manual-close="seen">Seen · پڑھ لیا</button>':'<button type="button" class="secondary" data-manual-close="close">Close · بند کریں</button>')+

@@ -14,7 +14,7 @@ function drawPremium(){
  const columns=['Policy Number','Client Name','Father / Spouse / Guardian','Phone / WhatsApp','Risk Date','Due Date','Address','Sum Assured','Premium','Premium Mode','SR Code','SM Code','SSM Code','AM Code','Staff Channel'];
  const report=records.map(p=>{const c=db.customers.find(x=>x.id===p.customer)||{};const st=db.staff.find(x=>x.id===p.staff)||{};const channel=String(p.importChannel||p.hierarchySnapshot||staffName(p.staff)||'');return [p.number||'',c.name||p.importName||'',c.guardian||c.guardianName||c.fatherSpouse||p.guardian||'',c.phone||p.phone||'',p.risk||'',p.due||'',c.address||p.address||'',p.sumAssured||p.sum||'',p.premium||'',p.mode||'',p.srCode||st.code||'',p.smCode||'',p.ssmCode||'',p.amCode||'',channel]});
  target.innerHTML=`<p class="muted">${records.length} reminder(s) · ${windowDays==='overdue'?'Overdue':'Next '+windowDays+' days'}</p><div class="scroll"><table><thead><tr>${columns.map(x=>`<th>${safe(x)}</th>`).join('')}</tr></thead><tbody>${report.map(row=>`<tr>${row.map(v=>`<td>${safe(v)}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="15">No premiums in this period</td></tr>'}</tbody></table></div>`;
- document.getElementById('nx-premium-csv').onclick=()=>csv('nexura-premium-reminders',columns,report);
+ document.getElementById('nx-premium-csv').onclick=()=>csv('work-n-adapt-premium-reminders',columns,report);
  document.getElementById('nx-premium-pdf').onclick=()=>pdf('Premium Reminders',columns,report);
 }
 diary=function(){

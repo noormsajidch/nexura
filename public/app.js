@@ -1,6 +1,6 @@
 'use strict';
-/* NEXURA v2 CLEAN: no v1 scripts, no v1 storage keys, no cloud credentials. */
-// NEXURA Frontend Stage 13
+/* Work N Adapt v2 CLEAN: no v1 scripts, no v1 storage keys, no cloud credentials. */
+// Work N Adapt Frontend Stage 13
 const nxAccount =
   window.NexuraAccountStorage.fromPage();
 const KEY = nxAccount.key('records');
@@ -192,7 +192,7 @@ async function storeAttachment(file){if(!file)return null;const fid=id();await f
 async function readAttachment(fid){if(!fid)return null;return (await fileOperation('readonly',fid))||await window.NexuraCloudFiles?.download(fid)||null}
 async function removeAttachment(fid){if(fid)await fileOperation('readwrite',fid,null)}
 
-// NEXURA Security Patch 02
+// Work N Adapt Security Patch 02
 async function attachmentType(file) {
   if (!file || !file.size || file.size > 50 * 1024 * 1024)
     return null;
@@ -255,7 +255,7 @@ function modal(title,html,onSubmit){$('#modalBody').innerHTML=`<div class="row">
 function closeModal(){if(window.NexuraClientProfile?.returnToClient())return;if(window.NexuraStaffProfile?.returnToStaff())return;$('#modal').classList.add('hidden')}
 function table(headers,records,renderRow){return `<div class="scroll"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${records.length?records.map(renderRow).join(''):`<tr><td colspan="${headers.length}" class="empty">No records yet</td></tr>`}</tbody></table></div>`}
 
-// NEXURA Security Patch 04
+// Work N Adapt Security Patch 04
 function nxCsvCell(value) {
   let text = String(value ?? '');
   const normalized = text.normalize('NFKC');
@@ -272,7 +272,7 @@ function nxCsvCell(value) {
   return '"' + text.replace(/"/g,'""') + '"';
 }
 
-function nxReportFilename(label,subject=''){const d=new Date(),date=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');const clean=x=>String(x||'').normalize('NFKC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,65);return [clean(label)||'Report',clean(subject),date].filter(Boolean).join(' - ');}
+function nxReportFilename(label,subject=''){const d=new Date(),date=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');const clean=x=>String(x||'').normalize('NFKC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,65);return ['Work N Adapt',clean(label)||'Report',clean(subject),date].filter(Boolean).join(' - ');}
 function csv(name,head,rows){const q=nxCsvCell;download(nxReportFilename(name.replace(/^nexura-/i,'').replace(/-/g,' '),rows.length===1?rows[0][0]:'')+'.csv','\ufeff'+[head,...rows].map(a=>a.map(q).join(',')).join('\r\n'),'text/csv')}
 function download(name,content,type){const u=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function nxFormatDateTime(value = new Date()) {
@@ -371,7 +371,7 @@ function pdf(title, headers, rows) {
         </div>
       </div>
       ${reportTable}
-      <footer>Managing With NEXURA Version 2.0</footer>
+      <footer>Work N Adapt Version 2.0</footer>
     </body>
     </html>
   `);
@@ -764,7 +764,7 @@ function movementForm(i){const f=get('files',i);if(!f)return;modal('File Movemen
 // Search and exports are scoped to the visible To-Do's or Diary / Tasks tab.
 const taskExportHead=['Title','Due Date','Reminder Date & Time','Assigned Staff','Phone','Status','NOTE','Subtasks'];
 function taskExportRows(arr){return arr.map(t=>[t.title||'',t.due||'',t.reminder||'',get('staff',t.staff)?.name||'',get('staff',t.staff)?.phone||'',t.status||'',t.note||'',(t.subtasks||[]).map(x=>(x.done?'[x] ':'[ ] ')+x.text).join('\n')])}
-function shareTaskReport(arr){const lines=[taskExportHead.join(' | '),...taskExportRows(arr).map(row=>row.join(' | '))];const content=lines.join('\n');if(navigator.share){navigator.share({title:'NEXURA '+tab,text:content}).catch(err=>{if(err.name!=='AbortError')alert('Sharing unavailable: '+err.message)})}else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(content).then(()=>alert('Report copied. Paste it into WhatsApp or email.')).catch(()=>alert('Use CSV download to share this report.'))}else alert('Use CSV download to share this report.')}
+function shareTaskReport(arr){const lines=[taskExportHead.join(' | '),...taskExportRows(arr).map(row=>row.join(' | '))];const content=lines.join('\n');if(navigator.share){navigator.share({title:'Work N Adapt '+tab,text:content}).catch(err=>{if(err.name!=='AbortError')alert('Sharing unavailable: '+err.message)})}else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(content).then(()=>alert('Report copied. Paste it into WhatsApp or email.')).catch(()=>alert('Use CSV download to share this report.'))}else alert('Use CSV download to share this report.')}
 const nxTaskFilterState={filter:'All',from:'',to:'',search:''};
 function renderTaskFilter(){
  if(tile!==0&&!(tile===6&&tab==="To-Do's"))return;
@@ -855,7 +855,7 @@ else{area.innerHTML=`<div class="panel"><p>Transfers create a linked Debit and C
 function renderFiles(){if(tile!==4)return;if(tab==='Reference Library'){window.NexuraReferenceLibrary?.render();return;}if(!['File Records','Archived Files'].includes(tab)){window.NexuraOfficeTools?.render();return;}const search=$('#fileSearch'),status=$('#fileStatus');const draw=()=>{const q=search.value.toLowerCase(),st=status?.value||'All';const types={'Policy Holder Files':'Policy Holder','Staff / Team Files':'Staff / Team','Office Files':'Office'};const arr=db.files.filter(f=>!f.deletedAt&&f.type!=='Reference Document'&&(tab==='Archived Files'?f.status==='Archived':f.status!=='Archived')&&(st==='All'||f.status===st)&&JSON.stringify(f).toLowerCase().includes(q));$('#fileTable').innerHTML=table(['File Number','File Title','Name/Father/Spouse Name','Phone / WhatsApp','Address','Code Number / Policy Number','File Status','Date','Due Date','Linked Record','Details'],arr,f=>`<tr><td>${esc(f.number||"Pending cloud sync")}</td><td>${esc(f.title)}</td><td>${esc(f.name)}</td><td>${esc(f.phone||'—')}</td><td>${esc(f.address||'—')}</td><td>${esc(f.code)}</td><td>${esc(f.status)}</td><td>${esc(f.date)}</td><td>${esc(f.due||"—")}</td><td>${esc(fileSourceLabel(f)||"—")}</td><td><button class="secondary small" data-edit-file="${esc(f.id)}">View / Edit</button> <button class="secondary small" data-move="${esc(f.id)}">Issue / Return / Transfer</button> <button class="secondary small" data-dispatch-file="${esc(f.id)}">Dispatch</button> <button class="secondary small" data-archive-file="${esc(f.id)}">${f.status==='Archived'?'Restore':'Archive'}</button></td></tr>`);$$('[data-archive-file]').forEach(b=>b.onclick=()=>{const f=get('files',b.dataset.archiveFile);if(f&&confirm(f.status==='Archived'?'Restore file?':'Archive file and retain all details?')){const archived=f.status==='Archived';update('files',f.id,{status:archived?(f.previousFileStatus||'Available'):'Archived',previousFileStatus:archived?'':f.status});render();}});$$('[data-dispatch-file]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.dispatchFile(b.dataset.dispatchFile));$$('[data-edit-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.editFile));$$('[data-move]').forEach(b=>b.onclick=()=>movementForm(b.dataset.move))};search.oninput=draw;if(status)status.onchange=draw;draw()}
 const originalRender=render;render=function(){originalRender();renderTaskFilter();renderStaff();renderCustomers();renderFinance();renderFiles();window.NexuraGlobalSearch?.render();window.NexuraWorkflow?.render();window.NexuraOfficeAccounts?.loadAssignments();window.NexuraManual?.render()};
 
-// NEXURA Security Patch 03
+// Work N Adapt Security Patch 03
 function validateNexuraBackup(payload) {
   const plain = v => v !== null &&
     typeof v === 'object' && !Array.isArray(v);
@@ -863,7 +863,7 @@ function validateNexuraBackup(payload) {
   if (!plain(payload) ||
       payload.format !== 'nexura-v2-clean-test' ||
       !plain(payload.data)) {
-    throw Error('Invalid NEXURA backup format');
+    throw Error('Invalid Work N Adapt backup format');
   }
 
   function inspect(value, depth = 0) {
@@ -932,7 +932,7 @@ function validateNexuraBackup(payload) {
   return result;
 }
 
-$('#backup').onclick=()=>download('NEXURA_v2_CLEAN_TEST_BACKUP_'+now()+'.json',JSON.stringify({format:'nexura-v2-clean-test',data:db},null,2),'application/json');
+$('#backup').onclick=()=>download('Work_N_Adapt_v2_CLEAN_TEST_BACKUP_'+now()+'.json',JSON.stringify({format:'nexura-v2-clean-test',data:db},null,2),'application/json');
 $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=async e=>{
   const f=e.target.files[0];
   if(!f)return;
