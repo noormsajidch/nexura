@@ -239,4 +239,9 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
 .nx-brand-lockup .nx-logo-title{padding:0!important;letter-spacing:normal!important}
 .nx-brand-lockup .nx-brand-accent{color:var(--brand-blue)!important}
 .nx-brand-adapt{color:#0f766e}
-.nx-brand-tagline{color:var(--text-muted);margin-top:4px;padding-inline-start:37px}
+.nx-brand-tagline{color:var(--text-muted);margin-top:4px}
+
+.nx-proposal-point{display:flex;align-items:end;gap:8px;margin-block:8px}
+.nx-proposal-point label{flex:1;min-width:0}
+.nx-proposal-point textarea{display:block;width:100%}
+.nx-proposal-value{white-space:pre-wrap;overflow-wrap:anywhere}
