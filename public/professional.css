@@ -234,3 +234,9 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
 #nx-manual-dialog section { border-top:1px solid #dbe3ed; padding:.6rem 0; }
 #nx-manual-dialog p { line-height:1.65; }
 #nx-manual-dialog footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }
+
+.nx-brand-lockup{display:grid;justify-items:start;min-width:0}
+.nx-brand-lockup .nx-logo-title{padding:0!important;letter-spacing:normal!important}
+.nx-brand-lockup .nx-brand-accent{color:var(--brand-blue)!important}
+.nx-brand-adapt{color:#0f766e}
+.nx-brand-tagline{color:var(--text-muted);margin-top:4px;padding-inline-start:37px}

@@ -371,7 +371,7 @@ function pdf(title, headers, rows) {
         </div>
       </div>
       ${reportTable}
-      <footer>Work N Adapt Version 2.0</footer>
+      <footer>Managing With Work N Adapt</footer>
     </body>
     </html>
   `);
