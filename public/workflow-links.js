@@ -16,7 +16,11 @@
  const allowedTiles = ()=>destinations.filter(([index])=>index!==5||['admin','super_admin'].includes(document.body.dataset.nxRole));
 
  function recordOptions(collection){
-  return (db[collection]||[]).filter(record=>!record.deletedAt).map(record=>option(record.id,name(record,modules[collection][1]))).join('');
+  return option('','Select record')+(db[collection]||[]).filter(record=>!record.deletedAt).map(record=>{
+   const label=name(record,modules[collection][1]);
+   const number=record.number&&record.number!==label?record.number:'';
+   return option(record.id,[label,number].filter(Boolean).join(' · '));
+  }).join('');
  }
  function showRecords(){
   const currentModule=Object.keys(modules).find(key=>modules[key][0]===tile)||'tasks';
@@ -95,7 +99,10 @@
    const linking=form.elements.action.value==='link';
    form.elements.destination.parentElement.hidden=!['copy','move'].includes(form.elements.action.value);
    for(const field of [form.elements.targetCollection,form.elements.targetId])field.parentElement.hidden=!linking;
-   form.elements.targetId.innerHTML=recordOptions(form.elements.targetCollection.value);
+   const target=form.elements.targetId;
+   target.disabled=!linking;
+   target.required=linking;
+   target.innerHTML=recordOptions(form.elements.targetCollection.value);
   };
   form.elements.action.onchange=change;
   form.elements.targetCollection.onchange=change;
