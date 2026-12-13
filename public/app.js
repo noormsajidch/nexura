@@ -372,7 +372,7 @@ function pdf(title, headers, rows, {orientation, caption} = {}) {
       </div>
       ${reportTable}
       ${caption?`<p>${esc(caption)}</p>`: ''}
-      <footer>Managing With <strong>WORK N ADAPT</strong><br><small>Tech That Works Your Way</small></footer>
+      <footer><strong>WORK N ADAPT</strong><br><small>Tech That Works Your Way</small></footer>
     </body>
     </html>
   `);
