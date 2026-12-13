@@ -1,33 +1,5 @@
 /* Work N Adapt focused staff enhancements; preserves login and other tiles. */
 (()=>{'use strict';
- const oldTaskForm=taskForm;
- taskForm=function(id=''){
-  oldTaskForm(id);
-  const el=document.querySelector('#editForm select[name="staff"]');if(!el)return;
-  const wrap=el.parentElement;
-  const opts=[...el.options].map(o=>({value:o.value,text:o.textContent.trim()}));
-  const lookup=document.createElement('input');
-  lookup.type='text';lookup.autocomplete='off';lookup.placeholder='Search or select staff by name, code or designation';
-  lookup.className='nx-staff-combobox';lookup.setAttribute('aria-label','Assigned Staff — searchable selection');
-  const list=document.createElement('datalist');list.id='nx-staff-list-'+Math.random().toString(36).slice(2);
-  opts.filter(o=>o.value).forEach(o=>{const option=document.createElement('option');option.value=o.text;list.appendChild(option)});
-  lookup.setAttribute('list',list.id);
-  lookup.value=opts.find(o=>o.value&&o.value===el.value)?.text||'';
-  let selectedText=lookup.value;
-  lookup.addEventListener('focus',()=>{selectedText=opts.find(o=>o.value&&o.value===el.value)?.text||'';lookup.value='';lookup.setCustomValidity('')});
-  lookup.addEventListener('blur',()=>{if(!lookup.value.trim()&&el.value){lookup.value=selectedText;lookup.setCustomValidity('')}});
-  el.style.display='none';el.setAttribute('aria-hidden','true');
-  wrap.insertBefore(lookup,el);wrap.insertBefore(list,el);
-  const resolve=()=>{const v=lookup.value.trim().toLocaleLowerCase();const matched=opts.find(o=>o.value&&o.text.toLocaleLowerCase()===v)||opts.find(o=>o.value&&o.value.toLocaleLowerCase()===v);
-   if(matched){el.value=matched.value;lookup.setCustomValidity('');return true}
-   if(!v){if(el.value)lookup.value=selectedText;lookup.setCustomValidity('');return true}
-   el.value='';lookup.setCustomValidity('Select a staff member from the suggestions.');return false;
-  };
-  lookup.addEventListener('input',()=>lookup.setCustomValidity(''));
-  lookup.addEventListener('change',resolve);
-  const form=lookup.closest('form');if(form)form.addEventListener('submit',e=>{if(!resolve()){e.preventDefault();e.stopImmediatePropagation();lookup.reportValidity()}},true);
-
- };
  const oldStaff=staff;
  staff=function(){const html=oldStaff();return html.replace('+ Add Staff</button>', '+ Add Staff</button> <button class="secondary" id="nx-bulk-staff">Bulk Add Staff (CSV)</button>')};
  const oldBind=bindGlobal;

@@ -249,3 +249,11 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
 .nx-global-search-controls{align-items:end}
 .nx-global-search-controls>label{flex:1 1 240px;margin:0}
 .nx-global-search-controls>.nx-report-menu[open]{flex:1 0 100%}
+
+.nx-record-picker{position:relative;min-width:0}
+.nx-record-picker input{width:100%}
+.nx-record-results{position:absolute;inset-inline:0;top:100%;z-index:12;max-height:240px;overflow:auto;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 20px #0b162b26}
+.nx-record-results[hidden],.nx-record-picker+select[hidden]{display:none!important}
+.nx-record-results button{display:block;width:100%;text-align:start;border:0;border-radius:0;background:white;color:var(--text);padding:10px;white-space:normal;overflow-wrap:anywhere}
+.nx-record-results button:hover,.nx-record-results button.active,.nx-record-results button[aria-selected="true"]{background:#e9f1fb}
+.nx-record-results p{padding:8px 10px;margin:0;color:var(--text-muted)}
