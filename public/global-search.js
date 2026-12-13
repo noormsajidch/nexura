@@ -14,6 +14,54 @@ case'dispatches':tile=4;tab='Head Office Dispatch';render();window.NexuraOfficeT
 case'customLists':case'customRows':tile=4;tab='Custom Lists';render();if(c==='customLists')window.NexuraOfficeTools.openList(k);else window.NexuraOfficeTools.openRow(r.listId,k);break;
 }}
 function detail(c,r){$('#modalBody').innerHTML='<div class="row"><h2>'+esc(groups[c])+'</h2><button id="closeModal" class="secondary">Close</button></div>'+Object.entries(r).filter(([k,v])=>typeof v!=='object'&&!['id','attachmentId'].includes(k)).map(([k,v])=>'<p><strong>'+esc(k)+':</strong> '+esc(v)+'</p>').join('');$('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;}
-function renderSearch(){const host=$('#nx-global-search');if(!host)return;host.innerHTML='<label for="nx-global-query"><strong>Live Search — All Records</strong></label><input type="search" id="nx-global-query" placeholder="Search any module, name, ID or policy number"><div id="nx-global-results"></div>';const input=$('#nx-global-query'),out=$('#nx-global-results');input.value=query;function draw(){query=input.value;const q=query.trim().toLowerCase();out.replaceChildren();if(!q)return;let count=0;for(const [c,label] of Object.entries(groups)){const rows=(db[c]||[]).filter(r=>!r.deletedAt&&JSON.stringify(r).toLowerCase().includes(q));if(!rows.length)continue;count+=rows.length;const section=document.createElement('section');const h=document.createElement('h3');h.textContent=label+' ('+rows.length+')';section.append(h);for(const r of rows.slice(0,50)){const line=document.createElement('div');line.className='row';const desc=document.createElement('span');desc.textContent=[r.title||r.name||r.number||r.date||r.cutoff||Object.values(r.values||{}).join(' · ')||label,r.number&&r.title?r.number:'',r.code||''].filter(Boolean).join(' · ');const b=document.createElement('button');b.type='button';b.className='secondary small';b.textContent='Go To Record';b.onclick=()=>go(c,r.id);line.append(desc,b);section.append(line);}if(rows.length>50){const p=document.createElement('p');p.textContent='Showing first 50 — refine search.';section.append(p);}out.append(section);}if(!count)out.textContent='No matching records';}input.oninput=draw;draw();}
+function renderSearch(){
+ const host=$('#nx-global-search');if(!host)return;
+ host.innerHTML='<div class="row start nx-global-search-controls">'+
+  '<label for="nx-global-query"><strong>Live Search — All Records</strong><input type="search" id="nx-global-query" placeholder="Search any module, name, ID or policy number"></label>'+
+  '<details class="nx-report-menu"><summary>Advanced Actions</summary><div class="nx-report-actions">'+
+  '<label>Module <select id="nx-global-module">'+option('','All modules')+Object.entries(groups).map(([key,label])=>option(key,label)).join('')+'</select></label>'+
+  '<label>Sort results <select id="nx-global-sort">'+option('','Default order')+option('asc','Name A–Z')+option('desc','Name Z–A')+'</select></label>'+
+  '<div class="row start"><button type="button" id="nx-global-csv">Download CSV</button><button type="button" id="nx-global-print">PDF / Print</button><button type="button" id="nx-global-reset">Reset</button></div>'+
+  '</div></details></div><div id="nx-global-results"></div>';
+ const input=$('#nx-global-query'),out=$('#nx-global-results'),module=$('#nx-global-module'),sort=$('#nx-global-sort');
+ const exportCsv=$('#nx-global-csv'),print=$('#nx-global-print');
+ const headers=['Module','Record','Number','Code'];
+ let reportRows=[];
+ input.value=query;
+ function draw(){
+  query=input.value;
+  const q=query.trim().toLowerCase();
+  out.replaceChildren();reportRows=[];
+  exportCsv.disabled=print.disabled=true;
+  if(!q&&!module.value)return;
+  for(const [collection,label] of Object.entries(groups)){
+   if(module.value&&module.value!==collection)continue;
+   const matches=(db[collection]||[]).filter(r=>!r.deletedAt&&(!q||JSON.stringify(r).toLowerCase().includes(q))).map(r=>({
+    record:r,
+    name:r.title||r.name||r.number||r.date||r.cutoff||Object.values(r.values||{}).join(' · ')||label
+   }));
+   if(!matches.length)continue;
+   if(sort.value)matches.sort((a,b)=>String(a.name).localeCompare(String(b.name),undefined,{numeric:true})*(sort.value==='asc'?1:-1));
+   const section=document.createElement('section');
+   const heading=document.createElement('h3');heading.textContent=label+' ('+matches.length+')';section.append(heading);
+   for(const {record,name} of matches.slice(0,50)){
+    const line=document.createElement('div');line.className='row';
+    const desc=document.createElement('span');desc.textContent=[name,record.number&&record.title?record.number:'',record.code||''].filter(Boolean).join(' · ');
+    const open=document.createElement('button');open.type='button';open.className='secondary small';open.textContent='Go To Record';open.onclick=()=>go(collection,record.id);
+    line.append(desc,open);section.append(line);
+    reportRows.push([label,name,record.number||'',record.code||'']);
+   }
+   if(matches.length>50){const hint=document.createElement('p');hint.textContent='Showing first 50 — refine search for more specific results.';section.append(hint);}
+   out.append(section);
+  }
+  exportCsv.disabled=print.disabled=!reportRows.length;
+  if(!reportRows.length)out.textContent='No matching records';
+ }
+ input.oninput=module.onchange=sort.onchange=draw;
+ exportCsv.onclick=()=>csv(nxReportFilename('Dashboard Search'),headers,reportRows);
+ print.onclick=()=>pdf('Dashboard Search Results',headers,reportRows);
+ $('#nx-global-reset').onclick=()=>{input.value=module.value=sort.value='';draw();input.focus();};
+ draw();
+}
 window.NexuraGlobalSearch=Object.freeze({render:renderSearch,go,viewRecord:(c,k)=>{const r=get(c,k);if(r&&!r.deletedAt)detail(c,r);}});renderSearch();
 })();
