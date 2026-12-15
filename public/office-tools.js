@@ -17,10 +17,11 @@ function dispatchForm(key,seed={}){
   d.entries=[...document.querySelectorAll('.nx-dispatch-item')].map(row=>({
    name:row.querySelector('[data-dispatch-name]').value.trim(),
    types:[...row.querySelector('select').selectedOptions].map(option=>option.value),
+   reference:row.querySelector('[data-dispatch-reference]').value.trim(),
    amount:row.querySelector('[data-dispatch-amount]').value,
    details:row.querySelector('textarea').value.trim()
-  })).filter(row=>row.name||row.types.length||row.amount||row.details);
-  d.items=d.entries.map(row=>[row.name,row.types.join(', '),row.amount!==''?money(row.amount):'',row.details.replace(/\r?\n/g,' ')].filter(Boolean).join(' — ')).join('\n');
+  })).filter(row=>row.name||row.types.length||row.reference||row.amount||row.details);
+  d.items=d.entries.map(row=>[row.name,row.types.join(', '),row.reference?'Form/Policy/Code No. '+row.reference:'',row.amount!==''?money(row.amount):'',row.details.replace(/\r?\n/g,' ')].filter(Boolean).join(' — ')).join('\n');
   if(!d.entries.length||d.items.length>20000){alert('Add at least one record, up to 20,000 characters in total.');return false;}
   return persist('dispatches',{...r,...d,id:r.id||id()},old);
  });
@@ -41,10 +42,12 @@ function dispatchForm(key,seed={}){
   const row=document.createElement('fieldset');row.className='nx-dispatch-item';
   row.innerHTML='<legend></legend><label>Name <input data-dispatch-name maxlength="200"></label>'+
    '<label>Type <select multiple>'+dispatchTypes.map(type=>option(type,type)).join('')+'</select></label>'+
+   '<label>Form/Policy/Code No. <input data-dispatch-reference maxlength="100"></label>'+
    '<label>Amount <input type="number" min="0" step="0.01" data-dispatch-amount></label>'+
    '<label>Details <textarea rows="2" maxlength="4000"></textarea></label>'+
    '<button type="button" class="secondary small">Remove</button>';
   row.querySelector('[data-dispatch-name]').value=record.name||'';
+  row.querySelector('[data-dispatch-reference]').value=record.reference||'';
   row.querySelector('[data-dispatch-amount]').value=record.amount??'';
   row.querySelector('textarea').value=record.details||'';
   for(const option of row.querySelector('select').options)option.selected=record.types?.includes(option.value)||false;
@@ -63,7 +66,7 @@ function dispatchText(r,includeHeading=true){
  return [includeHeading?heading:String(r.date||''),noteText?'Note: '+noteText:'',items].filter(Boolean).join('\n\n');
 }
 function share(r){const message=dispatchText(r);if(!confirm('Share this dispatch text with a recipient you select in WhatsApp? Check confidential details first.'))return;window.open('https://wa.me/?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');}
-function printDispatch(r){const who=window.NexuraReportIdentity?.get()||{};const popup=window.open('','_blank');if(!popup){alert('Allow popups to print or save PDF.');return;}popup.opener=null;popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(r.title)+'</title><style>body{font:13px Arial;margin:24px}header{display:flex;justify-content:space-between;gap:12px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6}footer{text-align:center;font-size:11px;margin-top:20px}@page{margin:12mm}</style></head><body><h1 dir="auto">'+esc(r.title||'Head Office Dispatch')+' — Dispatch Report</h1><header>'+esc(nxReportMetadata(who,nxFormatDateTime()))+'</header><pre>'+esc(dispatchText(r,false))+'</pre><footer><strong>WORK N ADAPT</strong><br><small>Tech That Works Your Way</small></footer></body></html>');popup.document.close();popup.focus();popup.print();}
+function printDispatch(r){const who=window.NexuraReportIdentity?.get()||{};const popup=window.open('','_blank');if(!popup){alert('Allow popups to print or save PDF.');return;}popup.opener=null;popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(r.title)+'</title><style>body{font:11px Arial;margin:14px}header{display:flex;justify-content:space-between;gap:12px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.35}footer{text-align:center;font-size:11px;margin-top:20px}@page{margin:8mm}</style></head><body><h1 dir="auto">'+esc(r.title||'Head Office Dispatch')+' — Dispatch Report</h1><header>'+esc(nxReportMetadata(who,nxFormatDateTime()))+'</header><pre>'+esc(dispatchText(r,false))+'</pre><footer><strong>WORK N ADAPT</strong><br><small>Tech That Works Your Way</small></footer></body></html>');popup.document.close();popup.focus();popup.print();}
 function downloadDispatch(r){
  const title=(r.title||'Head Office Dispatch')+' — Dispatch Report';
  const lines=dispatchText(r,false).split('\n').filter(Boolean);
