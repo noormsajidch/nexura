@@ -749,10 +749,32 @@ async function nxRecordCloud(request,env,url){
  }
  const data=JSON.stringify(record);
  if(['customLists','customRows'].includes(collection)&&!record.deletedAt){const existing=await env.DB.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id=?").bind(user.id,collection,record.id).first();if(existing&&JSON.parse(existing.data_json).deletedAt)return reply({error:'File was deleted'},409);}
- const fileGuard=collection==='files'&&record.number
-  ?" AND NOT EXISTS (SELECT 1 FROM nx_account_records WHERE owner_id=? AND collection='files' AND CAST(json_extract(data_json,'$.number') AS TEXT)=?)":"";
- const result=revision===0?await env.DB.prepare(`INSERT INTO ${table}(owner_id,collection,record_id,data_json,revision) SELECT ?,?,?,?,1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?${fileGuard} ON CONFLICT DO NOTHING`).bind(user.id,collection,record.id,data,user.id,nxGenerationHeader(request),...(fileGuard?[user.id,String(record.number)]:[])).run():await env.DB.prepare(`UPDATE ${table} SET data_json=?,revision=revision+1 WHERE owner_id=? AND collection=? AND record_id=? AND revision=? AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=? AND (collection NOT IN ('files','customLists','customRows') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)`).bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data).run();
- if(result.meta?.changes!==1)return reply({error:"Record conflict"},409);
+ const identifier=({staff:'nationalId',customers:'nationalId',policies:'number',files:'number'})[collection];
+ const normalize=value=>String(value??'').trim().toLowerCase().replace(/[ -]/g,'');
+ const normalized=record.deletedAt||!identifier?'':normalize(record[identifier]);
+ const identifierExpr=identifier?"lower(replace(replace(trim(CAST(json_extract(data_json,'$."+identifier+"') AS TEXT)),'-',''),' ',''))":'';
+ const duplicate=normalized?` AND NOT EXISTS (SELECT 1 FROM nx_account_records AS other
+  WHERE other.owner_id=? AND other.collection=? AND other.record_id<>?
+   AND json_extract(other.data_json,'$.deletedAt') IS NULL AND ${identifierExpr}=?)`:'';
+ const duplicateArgs=duplicate?[user.id,collection,record.id,normalized]:[];
+ const result=revision===0?
+  await env.DB.prepare(`INSERT INTO ${table}(owner_id,collection,record_id,data_json,revision)
+   SELECT ?,?,?,?,1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?${duplicate}
+   ON CONFLICT DO NOTHING`).bind(user.id,collection,record.id,data,user.id,nxGenerationHeader(request),...duplicateArgs).run():
+  await env.DB.prepare(`UPDATE ${table} SET data_json=?,revision=revision+1
+   WHERE owner_id=? AND collection=? AND record_id=? AND revision=?
+   AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?
+   AND (collection NOT IN ('files','customLists','customRows') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)
+   ${duplicate?`AND (${identifierExpr}=? OR (1=1${duplicate}))`:''}`)
+    .bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data,...(duplicate?[normalized,...duplicateArgs]:[])).run();
+ if(result.meta?.changes!==1){
+  if(duplicate){
+   const match=await env.DB.prepare(`SELECT 1 AS found FROM nx_account_records
+    WHERE owner_id=? AND collection=? AND record_id<>? AND json_extract(data_json,'$.deletedAt') IS NULL AND ${identifierExpr}=? LIMIT 1`).bind(...duplicateArgs).first();
+   if(match)return reply({error:collection==='staff'?'Staff registration number already in use':'Record identifier already in use'},409);
+  }
+  return reply({error:"Record conflict"},409);
+ }
  return reply({ok:true,id:record.id,revision:revision+1,...(collection==='files'?{number:record.number,previousNumber:record.previousNumber}:{})});
 }
 

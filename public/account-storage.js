@@ -10,7 +10,8 @@
     taskRevisions: "task-revisions",
     reportSettings: "report-settings",
     reportIdentity: "report-identity",
-    premiumSettings: "premium-settings"
+    premiumSettings: "premium-settings",
+    confirmedPremiumRates: "confirmed-premium-rates"
   });
 
   async function open({

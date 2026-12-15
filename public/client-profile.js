@@ -19,14 +19,20 @@ function chooseRepresentative(){
 }
 const plans={'01':'Whole Life Assurance','02':'Whole Life Limited Payment','03':'Endowment Assurance','05':'Three Payment Plan','06':'Joint Life Endowment','07':'Child Protection','09':'Single Premium Endowment','17':'Optional Maturity','18':'Rural Life','19':'Jeevan Sathi','24':'Term Assurance','25':'Single Premium Term','36':'Shad Abad','71':'Personnel Pension','73':'Sunehri','74':'Sadabahar','75':'Child Education & Marriage with FIB','76':'Child Education & Marriage','77':'Shehnai','78':'Muhafiz Plus','79':'Committee','81':'Golden Endowment','91':'Platinum Plus','TE':'Takaful Endowment','TG':'Takaful Golden','TP':'Takaful Platinum'};
 function proposalForm(c,key=''){if(!can())return;const old=proposals(c).find(x=>x.id===key)||{};const engine=window.NexuraRateBook;
- modal(key?'Edit Proposal':'Add Proposal',field('dob','Date of Birth','date','required')+field('quoteDate','Quotation Date','date','required')+select('plan','Plan',Object.entries(plans).map(([k,v])=>option(k,k+' — '+v)).join(''))+field('term','Policy Term (years)','number','required min="1" max="85"')+select('mode','Premium Mode',Object.keys(engine.modes).map(v=>option(v,v)).join(''))+field('rate','Annual basic rate per Rs. 1,000','number','required min="0.01" step="0.01"')+'<p id="nx-rate-source" class="muted"></p><p class="nx-rate-warning">Note: Please verify with the latest official State Life rate book before final calculation, Rates remain editable for correction where required.</p><button type="button" class="secondary small" id="nx-rate-library">Reference Library</button>'+field('sumAssured','Sum Assured (Rs.)','number','min="1" step="1"')+field('budget','Premium Budget (Rs.)','number','min="1" step="1"')+'<div id="nx-riders"></div><button type="button" class="secondary" id="nx-rider-add">+ Add Extra Benefit</button><div class="row start"><button type="button" class="secondary" id="nx-calc-premium">Calculate Premium</button><button type="button" class="secondary" id="nx-calc-sum">Calculate Sum Assured</button></div>'+field('premium','Final Premium (Rs.)','number','required min="1" step="any"')+note('note','Internal Notes')+'<fieldset><legend>Client Discussion Details</legend><label>List style <select name="discussionStyle"><option value="numbered">Numbered</option><option value="bullets">Bullets</option></select></label><div id="nx-proposal-points"></div><button type="button" class="secondary small" id="nx-proposal-point-add">+ Add detail</button></fieldset><details><summary>Verified plan-specific calculation rules (required for other plans)</summary><label><input type="checkbox" name="confirmRules"> I have checked the official plan rules</label>'+field('feeRate','Annual fee per thousand','number','min="0" step="any"')+field('feeCap','Maximum annual fee','number','min="0" step="any"')+field('rebate','Rebate per thousand','number','min="0" step="any"')+field('threshold','Rebate threshold (SA)','number','min="0" step="any"')+field('factor','Payment mode factor','number','min="0.0001" step="any"')+'</details><p class="muted">Quotation only. Verify plan eligibility, rider conditions, fees and any manual rate against the insurer before sharing. Automatic catalog is partial.</p>',d=>{
+ modal(key?'Edit Proposal':'Add Proposal',field('dob','Date of Birth','date','required')+'<fieldset><legend>Gender</legend><label><input type="radio" name="gender" value="male" required> Male</label><label><input type="radio" name="gender" value="female" required> Female</label></fieldset>'+field('quoteDate','Quotation Date','date','required')+select('plan','Plan',Object.entries(plans).map(([k,v])=>option(k,k+' — '+v)).join(''))+field('term','Policy Term (years)','number','required min="1" max="85"')+select('mode','Premium Mode',Object.keys(engine.modes).map(v=>option(v,v)).join(''))+field('rate','Annual basic rate per Rs. 1,000','number','required min="0.01" step="0.01"')+'<p id="nx-rate-source" class="muted"></p><p class="nx-rate-warning">Note: Please verify with the latest official State Life rate book before final calculation, Rates remain editable for correction where required.</p><button type="button" class="secondary small" id="nx-rate-library">Reference Library</button>'+field('sumAssured','Sum Assured (Rs.)','number','min="1" step="1"')+field('budget','Target Premium (Rs.)','number','min="1" step="1"')+'<div id="nx-riders"></div><button type="button" class="secondary" id="nx-rider-add">+ Add Extra Benefit</button><div class="row start"><button type="button" class="secondary" id="nx-calc-premium">Calculate Premium</button><button type="button" class="secondary" id="nx-calc-sum">Calculate Sum Assured</button></div>'+field('premium','Final Premium (Rs.)','number','required min="1" step="any"')+note('note','Internal Notes')+'<fieldset><legend>Client Discussion Details</legend><label>List style <select name="discussionStyle"><option value="numbered">Numbered</option><option value="bullets">Bullets</option></select></label><div id="nx-proposal-points"></div><button type="button" class="secondary small" id="nx-proposal-point-add">+ Add detail</button></fieldset>'+field('rebate','Rebate per Rs. 1,000','number','min="0" step="any"')+field('flatFee','Policy Fee (Rs.)','number','min="0" step="any"')+
+ field('installments','Number of Installments','number','min="1" step="1"')+field('maturityMultiplier','Approximate Maturity Multiplier','number','min="0" step="any"')+field('casualtyAmount','Casualty Benefit (Rs.)','number','min="0" step="any"')+field('bonusAmount','Estimated Bonus (Rs.)','number','min="0" step="any"')+
+ '<label><input type="checkbox" name="confirmRate" required> Confirm this rate from the rate book</label><div id="nx-quote-summary" aria-live="polite"></div><p class="muted">Quotation only. Verify terms, fees, rates and benefits with the insurer.</p>' ,d=>{
  if(d.dob>now()||!d.sumAssured||!(+d.premium>0))return false;
- const riders=readRiders();const v=input();if(v.manualRules&&Object.values(v.manualRules).some(x=>x==='')){alert('Enter all verified plan rules');return false;}try{engine.premium(v);}catch(e){alert(e.message);return false;}const auto=engine.lookup(d.plan,engine.age(d.dob,d.quoteDate),+d.term);
+ const riders=readRiders();const v=input();if(v.manualRules&&Object.values(v.manualRules).some(x=>x==='')){alert('Enter all verified plan rules');return false;}try{engine.premium(v);}catch(e){alert(e.message);return false;}const ratingAge=engine.rateAge(d.dob,d.quoteDate,d.gender);
+ const auto=engine.lookup(d.plan,ratingAge,+d.term);
  const discussionPoints=[...$('#nx-proposal-points').querySelectorAll('textarea')].map(input=>input.value.trim()).filter(Boolean);
- const record={...old,...d,riders,discussionPoints,id:old.id||id(),rateSource:auto&&+d.rate===auto.rate?(auto.source||'Nov 2025 p'+auto.page):'Manual / unverified',rateVersion:engine.version,manualRules:v.manualRules,ageNearestBirthday:engine.age(d.dob,d.quoteDate),createdAt:old.createdAt||new Date().toISOString()};const saved=rows(c,'proposals');
- return persist(c,{proposals:key?saved.map(p=>p.id===key?record:p):[...saved,record],dob:d.dob,proposalChecked:true});
+ delete d.confirmRate;
+ const record={...old,...d,ratingAge,riders,discussionPoints,id:old.id||id(),rateSource:auto&&+d.rate===auto.rate?(auto.source||'Nov 2025 p'+auto.page):'Manually confirmed by user',rateVersion:engine.version,manualRules:v.manualRules,ageNearestBirthday:engine.age(d.dob,d.quoteDate),createdAt:old.createdAt||new Date().toISOString()};const saved=rows(c,'proposals');
+ if(!persist(c,{proposals:key?saved.map(p=>p.id===key?record:p):[...saved,record],dob:d.dob,proposalChecked:true}))return false;
+ try{nxAccount.write('confirmedPremiumRates',{...nxAccount.read('confirmedPremiumRates',{}),[rateKey()]:+d.rate});}catch{}
+ return true;
  });
- const f=$('#editForm');if(old.manualRules&&f.elements.confirmRules)f.elements.confirmRules.checked=true;for(const [k,v] of Object.entries({...old,...(old.manualRules||{}),dob:old.dob||c.dob||'',quoteDate:old.quoteDate||now(),plan:old.plan||'03',mode:old.mode||'Yearly',term:old.term||20}))if(f.elements[k]&&typeof v!=='object')f.elements[k].value=v;
+ const f=$('#editForm');for(const [k,v] of Object.entries({...old,...(old.manualRules||{}),dob:old.dob||c.dob||'',quoteDate:old.quoteDate||now(),plan:old.plan||'03',mode:old.mode||'Yearly',term:old.term||20,gender:old.gender||'male',rebate:old.rebate??old.manualRules?.rebate??'',flatFee:old.flatFee??old.manualRules?.flatFee??''}))if(f.elements[k]&&typeof v!=='object')f.elements[k].value=v;
  const pointHost=$('#nx-proposal-points');
  function addPoint(value=''){
   const line=document.createElement('div');line.className='nx-proposal-point';
@@ -41,13 +47,58 @@ function proposalForm(c,key=''){if(!can())return;const old=proposals(c).find(x=>
  $('#nx-proposal-point-add').onclick=()=>{if(pointHost.children.length<12)addPoint().focus();else alert('Use up to 12 discussion details per proposal.');};
  $('#nx-rate-library').onclick=()=>{alert('Open File Management → Reference Library in the workspace to view or download source documents. Save your proposal first to retain your entries.');};
  function readRiders(){return [...$('#nx-riders').children].map(el=>({name:el.querySelector('input').value.trim(),rate:el.querySelector('input[type=number]').value})).filter(x=>x.name);}
- function rider(r={}){const el=document.createElement('div');el.className='row';el.innerHTML='<input placeholder="Benefit name" required value="'+esc(r.name||'')+'"><input type="number" min="0" step="0.01" placeholder="Rate / 1000" required value="'+esc(r.rate??'')+'"><button type="button" class="secondary">Remove</button>';const pick=document.createElement('select');pick.setAttribute('aria-label','Supplementary benefit reference');pick.innerHTML=option('','Manual benefit')+['FIB 10%','ND','EM 100%','ADB','O.E.','TIR'].map(x=>option(x,x)).join('');pick.onchange=()=>{const name=pick.value;if(!name)return;el.querySelector('input').value=name;let rate=null;try{const a=engine.age(f.elements.dob.value,f.elements.quoteDate.value),p=f.elements.plan.value,t=+f.elements.term.value;if(name==='TIR'&&p==='03'&&t===20)rate=engine.referenceRate('TIR',a,20)?.rate;if(name==='FIB 10%'&&p==='03'&&t===20)rate=engine.referenceRate('FIB',a,20)?.rate;if(name==='ND'&&t===20)rate=engine.referenceRate('ND',a,20)?.rate;if(name==='EM 100%')rate=engine.referenceRate('EM',a,100)?.rate;if(name==='O.E.')rate=({'03':2,'81':2.22,'91':2.75})[p];if(name==='ADB')rate=({'81':2.78,'91':3.42})[p];}catch{}el.querySelector('input[type=number]').value=rate??'';};el.prepend(pick);el.querySelector('button').onclick=()=>el.remove();$('#nx-riders').append(el);}
+ function rider(r={}){const el=document.createElement('div');el.className='row';el.innerHTML='<input placeholder="Benefit name" required value="'+esc(r.name||'')+'"><input type="number" min="0" step="0.01" placeholder="Rate / 1000" required value="'+esc(r.rate??'')+'"><button type="button" class="secondary">Remove</button>';const pick=document.createElement('select');pick.setAttribute('aria-label','Supplementary benefit reference');pick.innerHTML=option('','Manual benefit')+['FIB 10%','ND','EM 100%','ADB','O.E.','TIR'].map(x=>option(x,x)).join('');pick.onchange=()=>{const name=pick.value;if(!name)return;el.querySelector('input').value=name;let rate=null;try{const a=ratingAge(),p=f.elements.plan.value,t=+f.elements.term.value;if(name==='TIR'&&p==='03'&&t===20)rate=engine.referenceRate('TIR',a,20)?.rate;if(name==='FIB 10%'&&p==='03'&&t===20)rate=engine.referenceRate('FIB',a,20)?.rate;if(name==='ND'&&t===20)rate=engine.referenceRate('ND',a,20)?.rate;if(name==='EM 100%')rate=engine.referenceRate('EM',a,100)?.rate;if(name==='O.E.')rate=({'03':2,'81':2.22,'91':2.75})[p];if(name==='ADB')rate=({'81':2.78,'91':3.42})[p];}catch{}el.querySelector('input[type=number]').value=rate??'';};el.prepend(pick);el.querySelector('button').onclick=()=>el.remove();$('#nx-riders').append(el);}
  (old.riders||[]).forEach(rider);$('#nx-rider-add').onclick=()=>rider();
- function lookup(fill){try{const age=engine.age(f.elements.dob.value,f.elements.quoteDate.value),r=engine.lookup(f.elements.plan.value,age,+f.elements.term.value);$('#nx-rate-source').textContent='Age nearest birthday: '+age+' · '+(r?(r.source||'Rate Book page '+r.page):'Rate not yet transcribed; enter verified rate manually');if(fill)f.elements.rate.value=r?r.rate:'';}catch{$('#nx-rate-source').textContent='Enter date of birth and quotation date';if(fill)f.elements.rate.value='';}}
+ const ratingAge=()=>engine.rateAge(f.elements.dob.value,f.elements.quoteDate.value,f.elements.gender.value);
+ const rateKey=()=>[f.elements.plan.value,f.elements.term.value,ratingAge()].join('/');
+ function lookup(fill){
+  try{
+   const actual=engine.age(f.elements.dob.value,f.elements.quoteDate.value), age=ratingAge();
+   const saved=(nxAccount.read('confirmedPremiumRates',{})||{})[rateKey()];
+   const result=engine.lookup(f.elements.plan.value,age,+f.elements.term.value);
+   $('#nx-rate-source').textContent='Age: '+actual+' · Rate-book age: '+age+
+    (f.elements.gender.value==='female'?' (two-year adjustment)':'')+
+    ' · '+(saved?'Previously confirmed on this device':result?(result.source||'Rate Book page '+result.page):'Enter the rate from the rate book');
+   if(fill)f.elements.rate.value=saved||result?.rate||'';
+  }catch{$('#nx-rate-source').textContent='Enter valid birth and quotation dates';if(fill)f.elements.rate.value='';}
+  if(fill)f.elements.confirmRate.checked=false;
+ }
  for(const k of ['dob','quoteDate','plan','term'])f.elements[k].onchange=()=>lookup(true);
- const input=()=>({sum:f.elements.sumAssured.value,rate:f.elements.rate.value,plan:f.elements.plan.value,mode:f.elements.mode.value,riders:readRiders(),manualRules:f.elements.confirmRules?.checked?Object.fromEntries(['feeRate','feeCap','rebate','threshold','factor'].map(k=>[k,f.elements[k].value])):null});
- function calculate(reverse){try{const v=input();if(v.manualRules&&Object.values(v.manualRules).some(x=>x===''))throw Error('Enter all confirmed plan-specific rules');if(reverse)f.elements.sumAssured.value=engine.inverse(v,f.elements.budget.value);f.elements.premium.value=engine.premium({...v,sum:f.elements.sumAssured.value}).total;}catch(e){alert(e.message);}}
- $('#nx-calc-premium').onclick=()=>calculate(false);$('#nx-calc-sum').onclick=()=>calculate(true);lookup(!key);
+ for(const input of f.querySelectorAll('[name=gender]')) input.onchange=()=>lookup(true);
+ f.elements.rate.oninput=()=>{f.elements.confirmRate.checked=false;};
+ const input=()=>({
+  sum:f.elements.sumAssured.value,rate:f.elements.rate.value,plan:f.elements.plan.value,
+  mode:f.elements.mode.value,riders:readRiders(),
+  manualRules:{feeRate:0,feeCap:0,flatFee:Number(f.elements.flatFee.value||0),rebate:Number(f.elements.rebate.value||0),threshold:0,factor:engine.modes[f.elements.mode.value]}
+ });
+ function showSummary(){
+  const data=formData(f);
+  $('#nx-quote-summary').textContent=quoteTotals(data).map(([label,value])=>label+': '+value).join(' · ');
+ }
+ function calculate(reverse){
+  try{
+   ratingAge();
+   if(!f.elements.confirmRate.checked)throw Error('Confirm this rate from the rate book');
+   const v=input();
+   if(reverse)f.elements.sumAssured.value=engine.inverse(v,f.elements.budget.value);
+   f.elements.premium.value=engine.premium({...v,sum:f.elements.sumAssured.value}).total;
+   showSummary();
+  }catch(e){alert(e.message);}
+ }
+ for(const name of ['installments','maturityMultiplier','casualtyAmount','bonusAmount','premium','sumAssured'])f.elements[name].oninput=showSummary;
+ $('#nx-calc-premium').onclick=()=>calculate(false);$('#nx-calc-sum').onclick=()=>calculate(true);lookup(!key);showSummary();
+
+}
+function quoteTotals(quote){
+ const sum=Number(quote.sumAssured),premium=Number(quote.premium),count=Number(quote.installments);
+ const rows=[];
+ if(count>0&&premium>0){
+  rows.push(['Installments',String(count)],['Total Payable',money(premium*count)]);
+  if(sum>=premium*count)rows.push(['Concession Amount',money(sum-premium*count)]);
+ }
+ if(sum>0&&Number(quote.maturityMultiplier)>0)rows.push(['Maturity',money(sum*Number(quote.maturityMultiplier))+' Approx.']);
+ if(Number(quote.casualtyAmount)>0)rows.push(['Casualty Benefit',money(quote.casualtyAmount)+(Number(quote.bonusAmount)>0?' + '+money(quote.bonusAmount)+' estimated bonus':'')]);
+ return rows;
 }
 function proposalReview(c,proposalId=''){
  const saved=proposals(c);
@@ -79,6 +130,8 @@ function proposalReview(c,proposalId=''){
    ['Policy Term',p=>p.term+' years'],['Payment Frequency',p=>p.mode],
    ['Sum Assured',p=>formatMoney(p.sumAssured)],['Premium per Payment',p=>formatMoney(p.premium)],
    ['Extra Benefits',p=>(p.riders||[]).map(r=>r.name).join(', ')],
+   ['Age',p=>p.ageNearestBirthday],['Rate-book Age',p=>p.ratingAge],
+   ...[...new Set(selected.flatMap(p=>quoteTotals(p).map(([label])=>label)))].map(label=>[label,p=>quoteTotals(p).find(row=>row[0]===label)?.[1]]),
    ['Discussion Details',list]
   ];
   return fields.map(([heading,value])=>[heading,...selected.map(p=>value(p)||'—')]);
@@ -135,12 +188,46 @@ function issue(c,paymentId='',onIssued=null){if(!can()||(onIssued&&get('staff',c
 let returning='',active='';
 function child(c,section,fn){returning=c.id;active=section;fn();}
 function returnToClient(){if(!returning)return false;const i=returning,a=active;returning='';active='';if(document.body.classList.contains('nx-session-locked'))return false;open(i,a);return true;}
-function open(i,section=''){const c=get('customers',i);if(!c)return;const body=$('#modalBody'),ch=chain(c);body.innerHTML='<div class="row"><h2>Customer Profile</h2><button id="closeModal" class="secondary">Close</button></div><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(window.NexuraStaffProfile.initials(c.name))+'</div><h2>'+esc(c.name)+'</h2><p>'+esc(c.guardianName||'—')+'</p><p>'+esc(c.phone||'—')+'</p><p>'+esc(c.address||'—')+'</p></div><div class="nx-staff-identifiers"><div><small>National ID / Form / Policy No.</small><strong>'+esc(c.nationalId||'—')+'</strong></div><div><small>Date of Birth</small><strong>'+esc(c.dob||'—')+'</strong></div></div><p>'+esc(ch.map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>';$('#closeModal').onclick=closeModal;const top=document.createElement('div');body.append(top);if(can())btn('Edit Customer',()=>child(c,'',()=>customerForm(i)),top);
+function issueClientFile(c){
+ if(!can())return;
+ const key='client-file-'+c.id;
+ let file=get('files',key);
+ if(!file){
+  try{file=add('files',{id:key,title:c.name+' — Client File',name:c.name,phone:c.phone||'',address:c.address||'',
+   customer:c.id,staff:c.staff||'',type:'File Record',status:'Available',date:now(),numberPending:true,
+   workflowSource:{collection:'customers',recordId:c.id},sourceTitle:c.name});}
+  catch(error){alert(error.message);return;}
+ }
+ if(file.deletedAt){alert('The linked client file was deleted. Open File Management to review it.');return;}
+ const body=$('#modalBody');
+ body.innerHTML=nxCloseMarkup+'<h2>Client File Number</h2><p id="nx-issued-file" role="status"></p>';
+ $('#closeModal').onclick=closeModal;
+ const status=$('#nx-issued-file');
+ const end=Date.now()+20000;
+ function show(){
+  if(!status.isConnected)return;
+  const number=get('files',key)?.number;
+  if(number){status.textContent='File Number Issued — '+number;return;}
+  status.textContent=Date.now()<end?'Waiting for the file number from Cloudflare…':'Saved on this device. Open this action again after sync to see the issued number.';
+  if(Date.now()<end)setTimeout(show,400);
+ }
+ window.NexuraRecordSync?.refresh();show();
+}
+function open(i,section=''){const c=get('customers',i);if(!c)return;const body=$('#modalBody'),ch=chain(c);body.innerHTML=nxCloseMarkup+'<h2>Customer Profile</h2><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(window.NexuraStaffProfile.initials(c.name))+'</div><h2>'+esc(c.name)+'</h2><p>'+esc(c.guardianName||'—')+'</p><p>'+esc(c.phone||'—')+'</p><p>'+esc(c.address||'—')+'</p></div><div class="nx-staff-identifiers"><div><small>National ID / Form / Policy No.</small><strong>'+esc(c.nationalId||'—')+'</strong></div><div><small>Date of Birth</small><strong>'+esc(c.dob||'—')+'</strong></div></div><p>'+esc(ch.map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>';$('#closeModal').onclick=closeModal;const top=document.createElement('div');body.append(top);if(can())btn('Edit Customer',()=>child(c,'',()=>customerForm(i)),top);
  const pinned=db.staff.filter(s=>!s.deletedAt&&pinnedStaffIds(c).includes(s.id));
  const groups=[['Pinned Staff',pinned,s=>[s.name,s.code,s.designation].filter(Boolean).join(' · '),s=>staffProfile(s.id),[
   ['+ Pin Staff',()=>modal('Pin Customer to Staff',select('staff','Staff member',staffOptions(s=>!pinnedStaffIds(c).includes(s.id)),'required'),d=>setCustomerPin(c.id,d.staff,true))]
- ]],['Proposals',proposals(c),p=>[plans[p.plan]||p.plan,p.term+' years',money(p.premium)].join(' · '),p=>proposalForm(c,p.id),[['+ Add Proposal',()=>proposalForm(c)],['Compare Proposals',()=>proposalReview(c)]]],['Submissions / Payments',payments(c),p=>p.number+' · '+money(p.amount)+(p.policyId?' · Posted':' · Pending'),p=>paymentForm(c,p.id),[['+ Add Submission',()=>paymentForm(c)],['Policy Issued',()=>issue(c)]]],['Policy Records',db.policies.filter(p=>p.customer===i),p=>p.number+' · '+money(p.premium),p=>window.NexuraGlobalSearch.viewRecord('policies',p.id),[['+ Direct Policy Entry',()=>issue(c)]]],['Tasks / Diary',db.tasks.filter(t=>t.customer===i),t=>t.title+' · '+t.status,t=>taskView(t.id),[['+ Add Task',()=>{taskForm();const f=$('#editForm');f.elements.customer.value=i;if(f.elements.staff)f.elements.staff.value=c.staff;}]]],['Finance',db.transactions.filter(t=>t.personType==='Customer'&&t.personId===i),t=>t.type+' · '+money(t.amount),t=>window.NexuraGlobalSearch.viewRecord('transactions',t.id),[['+ Credit',()=>transactionForm('Credit','',i)],['− Debit',()=>transactionForm('Debit','',i)]]],['File Records',db.files.filter(f=>f.customer===i&&!f.deletedAt),f=>f.title,f=>fileForm(f.id),[['+ Add File',()=>{fileForm();$('#editForm').elements.customer.value=i;$('#editForm').elements.staff.value=c.staff;}]]],['Custom Lists',db.customLists.filter(l=>l.customer===i&&!l.deletedAt&&!l.archivedAt),l=>l.title,l=>window.NexuraOfficeTools.openListInProfile(l.id),[]]];
- let focus='';const host=document.createElement('div');body.append(host);function draw(){host.replaceChildren();for(const [title,records,desc,edit,actions] of groups){if(focus&&focus!==title)continue;const d=document.createElement('details');d.className='nx-staff-section';d.open=title===section||title===focus;const h=document.createElement('summary');h.textContent=title+' ('+records.length+')';d.append(h);for(const [label,fn] of actions.filter(([label])=>can()||label==='Compare Proposals'))btn(label,()=>child(c,title,fn),d);for(const p of [...records].reverse().slice(0,focus===title?records.length:5)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&can()&&!payments(c).some(x=>x.proposalId===p.id))btn('Delete',()=>{if(confirm('Delete proposal?')&&replace(c,'proposals',{...p,deletedAt:new Date().toISOString()}))open(i,title);},line);if(title==='Submissions / Payments'){btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!p.policyId&&can())btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);}d.append(line);}if(records.length>5||focus)btn(focus?'Back to All Sections':'Show All',()=>{focus=focus?'':title;draw();},d);host.append(d);}}
- draw();const attachment=document.createElement('details');attachment.className='nx-staff-section';attachment.innerHTML='<summary>Attachments & Activity History</summary><p>'+esc(c.attachmentName||'No attachment')+'</p>'+(c.attachmentId?'<div class="row start">'+['preview','download','share','delete'].map(a=>'<button class="secondary small" data-file-action="'+a+'">'+a+'</button>').join('')+'</div>':'')+table(['Date','Activity'],c.history||[],x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.event)+'</td></tr>');body.append(attachment);attachFileButtons('customers',i);$('#modal').classList.remove('hidden');}
+ ]],['Proposals',proposals(c),p=>[plans[p.plan]||p.plan,p.term+' years',money(p.premium)].join(' · '),p=>proposalForm(c,p.id),[['+ Add Proposal',()=>proposalForm(c)],['Compare Proposals',()=>proposalReview(c)]]],['Submissions / Payments',payments(c),p=>p.number+' · '+money(p.amount)+(p.policyId?' · Posted':' · Pending'),p=>paymentForm(c,p.id),[['+ Add Submission',()=>paymentForm(c)],['Policy Issued',()=>issue(c)]]],['Policy Records',db.policies.filter(p=>p.customer===i),p=>p.number+' · '+money(p.premium),p=>window.NexuraGlobalSearch.viewRecord('policies',p.id),[['+ Direct Policy Entry',()=>issue(c)]]],['Tasks / Diary',db.tasks.filter(t=>t.customer===i),t=>t.title+' · '+t.status,t=>taskView(t.id),[['+ Add Task',()=>{taskForm();const f=$('#editForm');f.elements.customer.value=i;if(f.elements.staff)f.elements.staff.value=c.staff;}]]],['Finance',db.transactions.filter(t=>t.personType==='Customer'&&t.personId===i),t=>t.type+' · '+money(t.amount),t=>window.NexuraGlobalSearch.viewRecord('transactions',t.id),[['+ Credit',()=>transactionForm('Credit','',i)],['− Debit',()=>transactionForm('Debit','',i)]]],['File Records',db.files.filter(f=>f.customer===i&&!f.deletedAt),f=>f.title,f=>fileForm(f.id),[['Issue File Number',()=>issueClientFile(c)],['Add File with Details',()=>fileForm('',{customer:i,staff:c.staff,name:c.name,phone:c.phone,title:c.name+' — Client File'})]]],['Custom Lists',db.customLists.filter(l=>l.customer===i&&!l.deletedAt&&!l.archivedAt),l=>l.title,l=>window.NexuraOfficeTools.openListInProfile(l.id),[]]];
+ if(can())nxProfileAdd(top,groups.map(([title,,, ,actions])=>[title,actions.map(([label,fn])=>[label,()=>child(c,title,fn)])]));
+ const host=document.createElement('div');body.append(host);
+ for(const [title,records,desc,edit] of groups){
+  if(!records.length)continue;
+  const d=document.createElement('details');d.className='nx-staff-section';d.open=title===section;
+  const heading=document.createElement('summary');heading.textContent=title+' ('+records.length+')';d.append(heading);
+  const list=nxProfileRecords(d,records.length);
+  if(title==='Proposals'&&records.length>=2)btn('Compare Proposals',()=>child(c,title,()=>proposalReview(c)),d);
+  for(const p of nxRecentRecords(records)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&can()&&!payments(c).some(x=>x.proposalId===p.id))btn('Delete',()=>{if(confirm('Delete proposal?')&&replace(c,'proposals',{...p,deletedAt:new Date().toISOString()}))open(i,title);},line);if(title==='Submissions / Payments'){btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!p.policyId&&can())btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);}list.append(line);}host.append(d);
+ }
+ const attachment=document.createElement('details');attachment.className='nx-staff-section';attachment.innerHTML='<summary>Attachments & Activity History</summary><p>'+esc(c.attachmentName||'No attachment')+'</p>'+(c.attachmentId?'<div class="row start">'+['preview','download','share','delete'].map(a=>'<button class="secondary small" data-file-action="'+a+'">'+a+'</button>').join('')+'</div>':'')+table(['Date','Activity'],c.history||[],x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.event)+'</td></tr>');if(c.attachmentId||c.attachmentName||c.history?.length)body.append(attachment);attachFileButtons('customers',i);$('#modal').classList.remove('hidden');}
 window.NexuraClientProfile=Object.freeze({open,chooseRepresentative,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,anniversary});
 })();

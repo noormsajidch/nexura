@@ -9,7 +9,7 @@ function generate({headers,rows,paper='A4',orientation='auto',identity={},stamp=
  const scale=2,margin=34,usable=w-2*margin,n=Math.max(1,headers.length);
  const weights=headers.map(v=>single?(v==='Field'?1:2.5):/address|note|channel|hierarchy/i.test(v)?2.2:/name|title/i.test(v)?1.5:/phone|whatsapp|code|date|status|amount|premium/i.test(v)?1.1:1);
  const total=weights.reduce((a,b)=>a+b,0),widths=weights.map(v=>usable*v/total),positions=widths.map((_,i)=>margin+widths.slice(0,i).reduce((a,b)=>a+b,0));
- const font=single?13:Math.max(8,Math.min(12,usable/n/7)),lh=font*1.35;
+ const font=single?12:Math.max(8,Math.min(11,usable/n/7)),lh=font*1.35;
  const pages=[];let canvas,ctx,y;
  function wrap(value,width){const lines=[];for(const para of String(value==null||String(value).trim()===''?'N/A':value).split(/\r?\n/)){let line='';for(const word of para.split(/\s+/)){const candidate=line?line+' '+word:word;if(ctx.measureText(candidate).width<=width){line=candidate;continue;}if(line){lines.push(line);line='';}for(const ch of Array.from(word)){if(line&&ctx.measureText(line+ch).width>width){lines.push(line);line=ch;}else line+=ch;}}lines.push(line);}return lines;}
  function finish(){ctx.fillStyle='#172a43';ctx.font='9px Arial';ctx.textAlign='center';const footerY=Math.min(h-26,y+13);ctx.fillText('WORK N ADAPT',w/2,footerY);ctx.fillText('Tech That Works Your Way',w/2,footerY+11);ctx.textAlign='right';ctx.fillText(String(pages.length+1),w-margin,footerY+11);ctx.textAlign='left';pages.push(canvas.toDataURL('image/jpeg',.92));}

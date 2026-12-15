@@ -138,6 +138,29 @@ function save(createdTaskId=null) {
   return true;
 }
 if(cleanupCompletedTasks())save();
+function nxDuplicateKey(collection,r){
+  const normalize=value=>String(value??'').trim().toLowerCase().replace(/[\s-]/g,'');
+  const key=({staff:'nationalId',customers:'nationalId',policies:'number',files:'number'})[collection];
+  return key?normalize(r[key]):'';
+}
+function nxCheckDuplicate(collection,record,previous){
+ const key=nxDuplicateKey(collection,record);
+ if(!key||key===nxDuplicateKey(collection,previous||{}))return;
+ if(db[collection].some(item=>!item.deletedAt&&item.id!==record.id&&nxDuplicateKey(collection,item)===key))
+  throw Error(collection==='staff'?'This registration number is already assigned to another staff member.':'A record with this identifier already exists.');
+}
+function nxConfirmRepeatedEntry(collection,r){
+ const keys=({
+  tasks:['title','due','reminder','staff','customer'],cashbooks:['name'],
+  transactions:['book','type','amount','date','personId','note'],
+  criteria:['title','designation','year'],targets:['title','staff','designation','periodStart'],
+  movements:['file','staff','action','date'],performanceEntries:['staff','kind','periodStart','cutoff']
+ })[collection];
+ if(!keys||!keys.some(key=>r[key]))return true;
+ const equal=(a,b)=>String(a??'').trim().toLowerCase()===String(b??'').trim().toLowerCase();
+ return !db[collection].some(item=>!item.deletedAt&&keys.every(key=>equal(item[key],r[key])))||
+  confirm('A similar record already exists. Save this entry anyway?');
+}
 function add(collection, fields) {
   const r = {
     id: id(),
@@ -145,6 +168,8 @@ function add(collection, fields) {
     createdAt: new Date().toISOString()
   };
 
+  nxCheckDuplicate(collection,r);
+  if(!nxConfirmRepeatedEntry(collection,r))throw Error('Duplicate entry not saved.');
   db[collection].push(r);
   if(!save(collection === 'tasks' ? r.id : null)){db[collection]=db[collection].filter(x=>x!==r);throw Error('Record was not saved. Free local storage and retry.');}
 
@@ -158,6 +183,7 @@ function update(collection, recordId, fields) {
     const previous = r.status;
     const occurrenceCount=db.taskOccurrences.length;
 
+    nxCheckDuplicate(collection,{...r,...fields},r);
     Object.assign(r, fields);
 
     if(collection==='tasks'&&r.status==='Completed'&&previous!=='Completed'&&r.repeatUnit&&r.repeatUnit!=='none'&&!r.repeatEnded){try{nxAdvanceRepeat(r,history=>nxStoreTaskHistory(r,history));}catch(e){db.taskOccurrences.length=occurrenceCount;for(const k of Object.keys(r))delete r[k];Object.assign(r,snapshot);throw e;}}
@@ -251,7 +277,40 @@ async function saveRecordAttachment(collection,recordId,file){if(!file)return tr
 try{const type=await attachmentType(file);
 const safeFile=new File([file],file.name,{type});
 const fid=await storeAttachment(safeFile);const previous=old.attachmentId;update(collection,recordId,{attachmentId:fid,attachmentName:file.name,attachment:file.name});if(previous){try{await removeAttachment(previous)}catch(e){console.warn('Old attachment cleanup failed',e)}}return true}catch(e){alert('File could not be stored: '+e.message);return false}}
-function modal(title,html,onSubmit){$('#modalBody').innerHTML=`<div class="row"><h2>${esc(title)}</h2><button class="secondary small" id="closeModal">Close</button></div><form id="editForm">${html}<div class="row start"><button class="primary" type="submit">Save</button></div></form>`;$('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;$('#editForm').onsubmit=async e=>{e.preventDefault();const form=e.target,button=form.querySelector('[type=submit]');button.disabled=true;try{const data=formData(form);if(await onSubmit(data,form)!==false){closeModal();render()}}catch(err){alert('Save failed: '+err.message)}finally{button.disabled=false}}}
+const nxCloseMarkup='<button type="button" class="secondary small nx-modal-close" id="closeModal" aria-label="Close">×</button>';
+function nxProfileAdd(host,groups){
+ const entries=groups.filter(([,actions])=>actions.length);
+ if(!entries.length)return;
+ const menu=document.createElement('details');menu.className='nx-profile-add-menu';
+ const summary=document.createElement('summary');summary.textContent='＋ Add Details';menu.append(summary);
+ for(const [name,actions] of entries){
+  const module=document.createElement('details');
+  const title=document.createElement('summary');title.textContent=name;module.append(title);
+  for(const [label,action] of actions){
+   const button=document.createElement('button');button.type='button';button.className='secondary small';
+   button.textContent=label;button.onclick=()=>{menu.open=false;action();};module.append(button);
+  }
+  menu.append(module);
+ }
+ host.append(menu);
+}
+function nxProfileRecords(section,count){
+ const host=document.createElement('div');
+ if(count>5)host.className='nx-profile-history';
+ section.append(host);
+ return host;
+}
+function nxRecentRecords(rows){
+ return [...rows].reverse().sort((a,b)=>String(b.createdAt||b.date||b.cutoff||b.due||b.appointment||'').localeCompare(String(a.createdAt||a.date||a.cutoff||a.due||a.appointment||'')));
+}
+function modal(title,html,onSubmit){$('#modalBody').innerHTML=`${nxCloseMarkup}<h2>${esc(title)}</h2><form id="editForm">${html}<div class="row start"><button class="primary" type="submit">Save</button></div></form>`;$('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;$('#editForm').onsubmit=async e=>{e.preventDefault();const form=e.target,button=form.querySelector('[type=submit]');button.disabled=true;try{const data=formData(form);if(await onSubmit(data,form)!==false){closeModal();render()}}catch(err){alert('Save failed: '+err.message)}finally{button.disabled=false}}}
+const nxModalBody=$('#modalBody');
+if(nxModalBody)new MutationObserver(()=>{
+ const close=nxModalBody.querySelector('#closeModal:not(.nx-modal-close)');
+ if(!close)return;
+ close.setAttribute('aria-label',close.textContent.trim()||'Close');
+ close.classList.add('nx-modal-close');close.textContent='×';
+}).observe(nxModalBody,{childList:true,subtree:true});
 function closeModal(){if(window.NexuraClientProfile?.returnToClient())return;if(window.NexuraStaffProfile?.returnToStaff())return;$('#modal').classList.add('hidden')}
 function table(headers,records,renderRow){return `<div class="scroll"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${records.length?records.map(renderRow).join(''):`<tr><td colspan="${headers.length}" class="empty">No records yet</td></tr>`}</tbody></table></div>`}
 
@@ -399,7 +458,7 @@ function adminTile(){const names=['Workspace Backup','Promotion Review','Criteri
 function bindGlobal(){ $$('[data-open-task]').forEach(b=>b.onclick=()=>b.dataset.openTask?taskView(b.dataset.openTask):taskForm());$$('[data-open-staff]').forEach(b=>b.onclick=()=>staffForm(b.dataset.openStaff||''));$$('[data-open-customer]').forEach(b=>b.onclick=()=>customerForm(b.dataset.openCustomer||''));$$('[data-open-policy]').forEach(b=>b.onclick=()=>policyForm(b.dataset.openPolicy||''));$$('[data-open-file]').forEach(b=>b.onclick=()=>fileForm());$$('[data-staff-profile]').forEach(b=>b.onclick=()=>staffProfile(b.dataset.staffProfile));$$('[data-client-profile]').forEach(b=>b.onclick=()=>clientProfile(b.dataset.clientProfile))}
 // Tile 1: diary, tasks and to-dos
 function diary(){return main('Diary / Tasks','<button class="primary" data-open-task="">+ Add Diary / Task</button>',tabs(['Diary / Tasks','Premium Reminders','Archived Tasks'])+taskPanel())}
-function taskPanel(){return `<div class="panel"><div class="row"><span class="muted">${tab==="To-Do's"?'Overdue and today’s due or reminder tasks':'Diary and planned tasks'}</span><span id="taskOpenCount">0 open</span></div><div class="row start"><label style="flex:1">Live Search <input id="taskSearch" type="search" placeholder="Live Search"></label></div><div class="row start"><button type="button" class="secondary small" id="taskCsv">Download CSV</button><button type="button" class="secondary small" id="taskPdf">PDF / Print</button><span id="taskCount"></span></div><div id="taskTable"></div></div>`}
+function taskPanel(){return `<div class="panel"><div class="row"><span class="muted">${tab==="To-Do's"?'Overdue and today’s due or reminder tasks':'Diary and planned tasks'}</span><span id="taskOpenCount">0 open</span>${tab==="Diary / Tasks"?'<button type="button" class="secondary small" id="nx-task-window">Show All</button>':''}</div><div class="row start"><label style="flex:1">Live Search <input id="taskSearch" type="search" placeholder="Live Search"></label></div><div class="row start"><button type="button" class="secondary small" id="taskCsv">Download CSV</button><button type="button" class="secondary small" id="taskPdf">PDF / Print</button><span id="taskCount"></span></div><div id="taskTable"></div></div>`}
 
 function taskTable(rs){return table(['Title','Due Date','Reminder Date & Time','Assigned Staff Name/Phone Number','Status','Subtasks','NOTE','Action'],rs,r=>`<tr class="${r.status==='Completed'?'task-completed':r.due&&r.due<now()?'task-overdue':r.due===now()?'task-today':'task-upcoming'}"><td>${esc(r.title)}${r.subtasks?.length?`<small class="muted"> (${r.subtasks.filter(x=>x.done).length}/${r.subtasks.length} subtasks)</small>`:''}</td><td>${esc(r.due||'—')}${r.due&&r.due<now()&&r.status!=='Completed'?'<span class="warning"> · Overdue</span>':''}</td><td>${esc(r.reminder||'—')}</td><td>${esc(staffName(r.staff))} ${esc(get('staff',r.staff)?.phone||'')}</td><td>${esc(r.status||"Planned")}</td><td>${(r.subtasks||[]).map(x=>esc((x.done?"✓ ":"☐ ")+x.text)).join("<br>")||"—"}</td><td>${esc(r.note||"—")}</td><td><button class="secondary small" data-open-task="${esc(r.id)}">Profile</button> <button class="secondary small" data-edit-task="${esc(r.id)}">Edit</button></td></tr>`)}
 // Read-only task detail first; subtasks remain directly clickable without opening edit form.
@@ -720,7 +779,7 @@ function fileSourceLabel(file){
  return original||source?'Linked record: '+(original?.title||original?.name||original?.number||file.sourceTitle||source.recordId):file.taskId?'Linked task: '+file.taskId:'';
 }
 function fileReport(file){
- pdf('File Management — File Records',['File','Name','Date','Due Date','Reminder','Status','Linked Record','Note'],[[
+ pdf((file.title||file.number||'File')+' — File Records Report',['File','Name','Date','Due Date','Reminder','Status','Linked Record','Note'],[[
   [file.number,file.title].filter(Boolean).join(' — '),file.name,file.date,file.due,file.reminder,file.status,fileSourceLabel(file),file.note
  ]]);
 }
@@ -771,6 +830,8 @@ function renderTaskFilter(){
  if(tile!==0&&!(tile===6&&tab==="To-Do's"))return;
  const search=$('#taskSearch');if(!search)return;
  search.value=nxTaskFilterState.search;
+ const windowButton=$('#nx-task-window');
+ let showAll=false;
  const apply=()=>{
   const q=search.value.trim().toLocaleLowerCase();
   const current=new Date();
@@ -780,6 +841,11 @@ function renderTaskFilter(){
    if(t.policy)return false;
    if(tab==='Archived Tasks')return t.status==='Completed';
    if(t.status==='Completed')return false;
+   if(tab==="Diary / Tasks"&&!showAll){
+    const end=nxRepeatNext(today,'months',1);
+    const dates=[t.due,t.reminder?.slice(0,10)].filter(Boolean);
+    return !dates.length||dates.some(date=>date<=end);
+   }
    if(tab!=="To-Do's")return nxTaskUpcoming(t);
    return Boolean((t.due&&t.due<=today)||(t.reminder&&t.reminder<=localTime));
   });
@@ -787,7 +853,15 @@ function renderTaskFilter(){
    if(!q)return true;
    const st=get('staff',t.staff)||{};
    return [JSON.stringify(t),JSON.stringify(st),staffName(t.staff),...(t.subtasks||[]).map(x=>JSON.stringify(x))].join(' ').toLocaleLowerCase().includes(q);
-  }).sort((a,b)=>(a.status==='Completed')-(b.status==='Completed')||String(a.due||'9999').localeCompare(String(b.due||'9999')));
+  }).sort((a,b)=>{
+   const rank=t=>{
+    const due=t.due||'', reminder=t.reminder?.slice(0,10)||'';
+    if(due&&due<today)return ['0',due,'0'];
+    const dates=[due,reminder].filter(Boolean).sort(), date=dates[0]||'9999';
+    return ['1',date<today?today:date,due===date?'0':'1',t.reminder||''];
+   };
+   return rank(a).join('|').localeCompare(rank(b).join('|'));
+  });
   $('#taskTable').innerHTML=taskTable(arr);
   $('#taskCount').textContent=arr.length+' matching record(s)';
   const openCount=document.getElementById('taskOpenCount');if(openCount)openCount.textContent=arr.filter(t=>t.status!=='Completed').length+' open';
@@ -800,6 +874,7 @@ function renderTaskFilter(){
 
  };
  search.oninput=()=>{nxTaskFilterState.search=search.value;apply()};
+ if(windowButton)windowButton.onclick=()=>{showAll=!showAll;windowButton.textContent=showAll?'Next Month Only':'Show All';apply();};
  apply();
 }
 
