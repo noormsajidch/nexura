@@ -257,3 +257,13 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
 .nx-record-results button{display:block;width:100%;text-align:start;border:0;border-radius:0;background:white;color:var(--text);padding:10px;white-space:normal;overflow-wrap:anywhere}
 .nx-record-results button:hover,.nx-record-results button.active,.nx-record-results button[aria-selected="true"]{background:#e9f1fb}
 .nx-record-results p{padding:8px 10px;margin:0;color:var(--text-muted)}
+
+#nx-manual-dialog nav button[aria-pressed="true"] {background:#173c63!important;color:#fff!important}
+#nx-manual-dialog nav button[aria-pressed="false"] {background:#fff!important;color:#173c63!important}
+#modalBody,#nx-manual-dialog{position:relative}
+.nx-modal-close{position:sticky!important;top:0;z-index:5;float:right;min-width:44px;min-height:44px;font-size:23px!important;line-height:1}
+.nx-profile-history{overflow:auto;max-height:22rem}
+.nx-profile-history .nx-staff-linked-row{min-width:320px}
+.nx-profile-add-menu{padding:8px 12px;margin:8px 0}
+.nx-dispatch-item{margin:12px 0;padding:10px;border:1px solid #dbe3ed;border-radius:8px}
+.nx-dispatch-item select{min-height:8rem}

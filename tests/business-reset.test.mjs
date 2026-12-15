@@ -151,3 +151,14 @@ test('office assignments are private and scheduled blocks apply to existing sess
  result=await req(path,undefined,{...staff,method:'GET'});
  assert.equal((await result.json()).records[0].status,'Closed');
 });
+test('duplicate staff registration is rejected per account while legacy records remain editable',async()=>{
+ const path='/api/cloud/records?collection=staff';
+ const generation=sql.prepare("SELECT generation FROM nx_business_reset WHERE owner_id='owner'").get()?.generation||0;
+ const write=(record,revision)=>req(path,{record,revision},{generation});
+ assert.equal((await write({id:'registration-one',nationalId:'001-234'},0)).status,200);
+ const duplicate=await write({id:'registration-two',nationalId:'001234'},0);
+ assert.equal(duplicate.status,409);
+ assert.match((await duplicate.json()).error,/registration number/i);
+ sql.prepare("INSERT INTO nx_account_records VALUES('owner','staff','registration-legacy',?,1)").run(JSON.stringify({id:'registration-legacy',nationalId:'001234'}));
+ assert.equal((await write({id:'registration-legacy',nationalId:'001234',name:'Updated'},1)).status,200);
+});

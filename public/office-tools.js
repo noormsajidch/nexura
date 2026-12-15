@@ -6,13 +6,22 @@ let showArchivedRows=false;
 const writable=()=>!document.body.classList.contains('nx-session-locked')&&document.body.dataset.nxRole!=='viewer';
 const button=(label,action,key='')=>'<button type="button" class="secondary small" data-office-action="'+action+'" data-office-key="'+esc(key)+'">'+esc(label)+'</button>';
 const row=(values,actions)=>'<tr>'+values.map(v=>'<td>'+esc(v)+'</td>').join('')+'<td>'+actions+'</td></tr>';
-function persist(collection,record,old){if(!writable()||old?.deletedAt)return false;const prev=db[collection];db[collection]=old?prev.map(x=>x.id===old.id?record:x):[...prev,record];if(!save()){db[collection]=prev;return false;}return true;}
+function persist(collection,record,old){if(!writable()||old?.deletedAt)return false;const prev=db[collection];if(!old){
+ const fields=({dispatches:['title','date','items'],customLists:['title','staff','customer'],customRows:['listId','values']})[collection];
+ if(fields&&prev.some(item=>!item.deletedAt&&fields.every(field=>JSON.stringify(item[field])===JSON.stringify(record[field])))&&!confirm('A similar record already exists. Save this entry anyway?'))return false;
+}db[collection]=old?prev.map(x=>x.id===old.id?record:x):[...prev,record];if(!save()){db[collection]=prev;return false;}return true;}
+const dispatchTypes=['Fresh Proposal','PS','Full Late Fee','Policy Band','Maturity','Loan','Surrender','Claim','New Registration','Agency Renewal','Attachment','Others'];
 function dispatchForm(key,seed={}){
  const old=get('dispatches',key),r=old||seed;
- modal(old?'Edit Dispatch':'New Head Office Dispatch',field('title','Dispatch Title','text','required maxlength="200"')+field('date','Dispatch date','date','required')+note('note','Note')+'<div id="nx-dispatch-items"></div><button type="button" class="secondary" id="nx-add-dispatch-item">+ Add Work Detail</button>',d=>{
-  const items=[...document.querySelectorAll('.nx-dispatch-item input')].map(x=>x.value.trim()).filter(Boolean);
-  d.items=items.join('\n');
-  if(!items.length||d.items.length>20000){alert('Enter work details (maximum 20,000 characters).');return false;}
+ modal(old?'Edit Dispatch':'New Head Office Dispatch',field('title','Dispatch Title','text','required maxlength="200"')+field('date','Dispatch date','date','required')+note('note','Note')+'<div id="nx-dispatch-items"></div><button type="button" class="secondary" id="nx-add-dispatch-item">+ Add Record</button>',d=>{
+  d.entries=[...document.querySelectorAll('.nx-dispatch-item')].map(row=>({
+   name:row.querySelector('[data-dispatch-name]').value.trim(),
+   types:[...row.querySelector('select').selectedOptions].map(option=>option.value),
+   amount:row.querySelector('[data-dispatch-amount]').value,
+   details:row.querySelector('textarea').value.trim()
+  })).filter(row=>row.name||row.types.length||row.amount||row.details);
+  d.items=d.entries.map(row=>[row.name,row.types.join(', '),row.amount!==''?money(row.amount):'',row.details.replace(/\r?\n/g,' ')].filter(Boolean).join(' — ')).join('\n');
+  if(!d.entries.length||d.items.length>20000){alert('Add at least one record, up to 20,000 characters in total.');return false;}
   return persist('dispatches',{...r,...d,id:r.id||id()},old);
  });
  const f=$('#editForm');
@@ -27,10 +36,25 @@ function dispatchForm(key,seed={}){
  }
  f.elements.date.value=r.date||now();f.elements.title.value=r.title||'Head Office Dispatch';f.elements.note.value=r.note||'';
  const host=$('#nx-dispatch-items');
- const renumber=()=>[...host.children].forEach((x,i)=>x.querySelector('label').textContent=(i+1)+'. Work detail');
- function append(value=''){const line=document.createElement('div');line.className='nx-dispatch-item row';const label=document.createElement('label'),input=document.createElement('input'),remove=document.createElement('button');input.type='text';input.value=value;input.setAttribute('aria-label','Work detail');input.maxLength=20000;remove.type='button';remove.className='secondary';remove.textContent='Remove';remove.onclick=()=>{line.remove();renumber();};line.append(label,input,remove);host.append(line);renumber();return input;}
- (String(r.items||'').split(/\r?\n/).filter(x=>x.trim()).length?String(r.items).split(/\r?\n/).filter(x=>x.trim()):['']).forEach(append);
+ const renumber=()=>[...host.children].forEach((row,index)=>row.querySelector('legend').textContent='Record '+(index+1));
+ function append(record={}){
+  const row=document.createElement('fieldset');row.className='nx-dispatch-item';
+  row.innerHTML='<legend></legend><label>Name <input data-dispatch-name maxlength="200"></label>'+
+   '<label>Type <select multiple>'+dispatchTypes.map(type=>option(type,type)).join('')+'</select></label>'+
+   '<label>Amount <input type="number" min="0" step="0.01" data-dispatch-amount></label>'+
+   '<label>Details <textarea rows="2" maxlength="4000"></textarea></label>'+
+   '<button type="button" class="secondary small">Remove</button>';
+  row.querySelector('[data-dispatch-name]').value=record.name||'';
+  row.querySelector('[data-dispatch-amount]').value=record.amount??'';
+  row.querySelector('textarea').value=record.details||'';
+  for(const option of row.querySelector('select').options)option.selected=record.types?.includes(option.value)||false;
+  row.querySelector('button').onclick=()=>{row.remove();renumber();};
+  host.append(row);renumber();return row.querySelector('[data-dispatch-name]');
+ }
+ const entries=Array.isArray(r.entries)?r.entries:String(r.items||'').split(/\r?\n/).filter(Boolean).map(details=>({details}));
+ (entries.length?entries:[{}]).forEach(append);
  $('#nx-add-dispatch-item').onclick=()=>append().focus();
+
 }
 function dispatchText(r,includeHeading=true){
  const heading=[String(r.title||'Head Office Dispatch').trim()||'Head Office Dispatch',String(r.date||'').trim()].filter(Boolean).join(' - ');
@@ -40,6 +64,15 @@ function dispatchText(r,includeHeading=true){
 }
 function share(r){const message=dispatchText(r);if(!confirm('Share this dispatch text with a recipient you select in WhatsApp? Check confidential details first.'))return;window.open('https://wa.me/?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');}
 function printDispatch(r){const who=window.NexuraReportIdentity?.get()||{};const popup=window.open('','_blank');if(!popup){alert('Allow popups to print or save PDF.');return;}popup.opener=null;popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(r.title)+'</title><style>body{font:13px Arial;margin:24px}header{display:flex;justify-content:space-between;gap:12px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6}footer{text-align:center;font-size:11px;margin-top:20px}@page{margin:12mm}</style></head><body><h1 dir="auto">'+esc(r.title||'Head Office Dispatch')+' — Dispatch Report</h1><header>'+esc(nxReportMetadata(who,nxFormatDateTime()))+'</header><pre>'+esc(dispatchText(r,false))+'</pre><footer><strong>WORK N ADAPT</strong><br><small>Tech That Works Your Way</small></footer></body></html>');popup.document.close();popup.focus();popup.print();}
+function downloadDispatch(r){
+ const title=(r.title||'Head Office Dispatch')+' — Dispatch Report';
+ const lines=dispatchText(r,false).split('\n').filter(Boolean);
+ const blob=window.NexuraReportPDF.generate({title,headers:['Work Details'],rows:lines.map(line=>[line]),
+  identity:window.NexuraReportIdentity?.get()||{},stamp:nxFormatDateTime(),orientation:'portrait'});
+ const url=URL.createObjectURL(blob);
+ const link=document.createElement('a');link.href=url;link.download=nxReportFilename(title)+'.pdf';link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
 const types=['text','number','date','datetime-local','tel','whatsapp','email','checkbox','textarea'];
 function listForm(key){const old=get('customLists',key),r=old||{};if(old?.deletedAt)return;modal(old?'Edit List':'Create Custom List',field('title','List name','text','required maxlength="200"')+select('staff','Linked staff',staffOptions())+select('customer','Linked client',clientOptions())+'<div id="nx-custom-fields"></div><button type="button" class="secondary" id="nx-add-field">+ Add Field</button>',d=>{const fields=[...document.querySelectorAll('.nx-custom-field')].map(el=>({id:el.dataset.fieldId,label:el.querySelector('input').value.trim(),type:el.querySelector('select').value}));if(!fields.length||fields.length>30||fields.some(f=>!f.label||f.label.length>100)||new Set(fields.map(f=>f.label.toLowerCase())).size!==fields.length){alert('Enter 1–30 uniquely named fields.');return false;}return persist('customLists',{...r,...d,id:r.id||id(),fields},old);});const f=$('#editForm');f.elements.title.value=r.title||'';f.elements.staff.value=r.staff||'';f.elements.customer.value=r.customer||'';
 const append=(x={})=>{const el=document.createElement('div');el.className='nx-custom-field row';el.dataset.fieldId=x.id||id();el.innerHTML='<input aria-label="Field name" required maxlength="100" placeholder="Field name" value="'+esc(x.label||'')+'"><select aria-label="Data type">'+types.map(t=>option(t,t==='whatsapp'?'Phone / WhatsApp (international)':t==='tel'?'Phone (legacy)':t)).join('')+'</select><button type="button" class="secondary">Remove</button>';el.querySelector('select').value=x.type||'text';el.querySelector('button').onclick=()=>{if(old&&db.customRows.some(v=>v.listId===old.id&&Object.hasOwn(v.values||{},el.dataset.fieldId))){alert('Field contains saved data and cannot be removed.');return;}el.remove();};if(old&&db.customRows.some(v=>v.listId===old.id&&Object.hasOwn(v.values||{},el.dataset.fieldId)))el.querySelector('select').disabled=true;$('#nx-custom-fields').append(el);};(r.fields||[]).forEach(append);if(!old)append();$('#nx-add-field').onclick=()=>{if($('#nx-custom-fields').children.length<30)append();};}
@@ -56,7 +89,7 @@ if(tab==='Head Office Dispatch'){
   button(showArchivedDispatches?'Active Dispatches':'Archived Dispatches','toggle-dispatch-archive')+
   (showArchivedDispatches?'':button('+ New Dispatch','new-dispatch'))+'</div>'+
   table(['Date','Title','Work details','Action'],visible,r=>row([r.date,r.title,r.items],
-   button('Edit','edit-dispatch',r.id)+button('WhatsApp Text','share',r.id)+button('PDF / Print','print',r.id)+
+   button('Edit','edit-dispatch',r.id)+button('WhatsApp Text','share',r.id)+button('Download PDF','download-dispatch',r.id)+button('Print','print',r.id)+
    button(r.archivedAt?'Restore':'Archive','archive-dispatch',r.id)))+'</div>';
  return;
 }
@@ -80,7 +113,7 @@ host.innerHTML='<div class="panel"><div class="row"><h3>'+esc(list.title)+(list.
   list.archivedAt?'':button('Edit','edit-row',r.id)+button(r.archivedAt?'Restore':'Archive','archive-row',r.id)))+'</div>';
 host.querySelector('table').dataset.reportTitle=list.title+' — Custom Report'+(list.archivedAt||showArchivedRows?' (Archived)':'');
 }
-$('#app').addEventListener('click',e=>{const b=e.target.closest('[data-office-action]');if(!b||tile!==4)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='open-list'){selected=k;showArchivedRows=false;render();return;}if(a==='back'){selected='';render();return;}if(a==='share'||a==='print'){const r=get('dispatches',k);if(r&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:printDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(a==='toggle-list-archive'){showArchivedLists=!showArchivedLists;render();return;}
+$('#app').addEventListener('click',e=>{const b=e.target.closest('[data-office-action]');if(!b||tile!==4)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='open-list'){selected=k;showArchivedRows=false;render();return;}if(a==='back'){selected='';render();return;}if(['share','print','download-dispatch'].includes(a)){const r=get('dispatches',k);if(r&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:a==='print'?printDispatch:downloadDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(a==='toggle-list-archive'){showArchivedLists=!showArchivedLists;render();return;}
 if(a==='toggle-row-archive'){showArchivedRows=!showArchivedRows;render();return;}
 if(!writable())return;
 const archives={'archive-dispatch':'dispatches','archive-list':'customLists','archive-row':'customRows'};

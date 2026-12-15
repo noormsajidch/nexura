@@ -862,7 +862,7 @@
 <meta charset="utf-8">
 <title>${escape(reportFilename())}</title>
 <style>
-body{font:${data().rows.length===1?14:12}px Arial;margin:18px;color:#172a43}
+body{font:${data().rows.length===1?13:11}px Arial;margin:18px;color:#172a43}
 table{width:100%;border-collapse:collapse}
 th,td{border:1px solid #aaa;padding:7px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}table{table-layout:fixed}
 th{background:#e9f1fb}

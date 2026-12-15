@@ -107,7 +107,7 @@
          if(ack.previousNumber)record.previousNumber=ack.previousNumber;
         }
         base[id]={record,revision:ack.revision};synced++;
-       }catch(e){if(e.status===409)hold(collection,id,'Cloud revision changed; review required');else fail(collection,id,e);}
+       }catch(e){if(e.status===409)hold(collection,id,e.message||'Cloud revision changed; review required');else fail(collection,id,e);}
       }else if(action==='conflict'){conflicts.push({collection,id,local:local?clone(local):null,remote:row?clone(row):null});}else hold(collection,id,action==='conflict'?'Local and cloud versions differ':action==='local-missing'?'Local record missing; cloud copy retained':action==='local-only'?'Local-only record; press Sync Now to approve upload':action);
       localStorage.setItem(key,JSON.stringify(bases));
       if(base[id]&&['matching','create','update'].includes(action)&&equal(base[id].record,db[collection].find(item=>item.id===id))&&pending[collection]?.[id]){const latest=JSON.parse(localStorage.getItem(pendingKey)||'{}');if(latest[collection])delete latest[collection][id];localStorage.setItem(pendingKey,JSON.stringify(latest));}

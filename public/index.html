@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=record-picker-1">
+<link rel="stylesheet" href="professional.css?v=workspace-refinements-1">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -146,17 +146,17 @@ body.nx-session-locked #modal {
 </div>
 
 <section id="nx-session-screen" class="panel" hidden style="max-width:440px;margin:32px auto;text-align:center"><h2>Session expired</h2><p></p><button class="primary" type="button">Sign in again</button></section>
-<script src="account-storage.js?v=nx-35"></script>
+<script src="account-storage.js?v=workspace-refinements-1"></script>
 <script src="promotion-engine.js?v=2"></script>
-<script src="app.js?v=brand-footer-1"></script>
+<script src="app.js?v=workspace-refinements-1"></script>
 <script src="workspace-ui.js?v=nx-37"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nx-43"></script>
 <script src="promotion-review.js?v=8"></script>
 <script src="promotion-integration.js?v=4"></script>
 <script src="tile1-diary-premiums.js?v=nx-43"></script>
-<script src="report-pdf.js?v=brand-footer-1"></script>
-<script src="reports-upgrade.js?v=brand-footer-1"></script>
+<script src="report-pdf.js?v=workspace-refinements-1"></script>
+<script src="reports-upgrade.js?v=workspace-refinements-1"></script>
 <script src="staff-enhancements.js?v=record-picker-1"></script>
 
 
@@ -164,7 +164,7 @@ body.nx-session-locked #modal {
 <script src="task-sync-v2.js?v=16"></script>
 <script src="task-upload-engine.js?v=nx-17"></script>
 <script src="cloud-files.js?v=nx-45"></script>
-<script src="record-cloud-sync.js?v=nx-linked-files-1"></script>
+<script src="record-cloud-sync.js?v=workspace-refinements-1"></script>
 <script src="task-sync-review.js?v=nx-workflow-1"></script>
 <script src="sync-panel.js?v=21"></script>
 <script src="dashboard-ui.js?v=nx-47"></script>
@@ -172,18 +172,18 @@ body.nx-session-locked #modal {
 <script src="mobile-record-cards.js?v=1"></script>
 <script src="account-management.js?v=2"></script>
 <script src="report-identity.js?v=nx-dec10-2"></script>
-<script src="office-tools.js?v=brand-footer-1"></script>
+<script src="office-tools.js?v=workspace-refinements-1"></script>
 <script src="global-search.js?v=dashboard-actions-1"></script>
-<script src="staff-profile.js?v=record-picker-1"></script>
-<script src="ratebook-engine.js?v=nx-audit-1"></script>
-<script src="client-profile.js?v=record-picker-1"></script>
+<script src="staff-profile.js?v=workspace-refinements-1"></script>
+<script src="ratebook-engine.js?v=workspace-refinements-1"></script>
+<script src="client-profile.js?v=workspace-refinements-1"></script>
 <script src="navigation-history.js?v=nx-audit-1"></script>
 <script src="reference-library.js?v=1"></script>
 <script src="guest-inbox.js?v=nx-dec10-2"></script>
 <script src="navigation-icons.js?v=nx-49"></script>
 <script src="daily-todo-reminder.js?v=1"></script>
 <dialog id="nx-manual-dialog" aria-labelledby="nx-manual-title"></dialog>
-<script src="user-manual.js?v=1"></script>
+<script src="user-manual.js?v=workspace-refinements-1"></script>
 <script>
 // Work N Adapt Security Patch 05
 (function () {
@@ -271,7 +271,7 @@ body.nx-session-locked #modal {
     if(verified&&Date.now()-lastActivity>=idleLimit){checkIdle();return;}
 
     if (!navigator.onLine || !pageActive) {
-      lock("Workspace locked");
+      if(!verified)lock("Workspace locked");
       return;
     }
 
@@ -341,9 +341,11 @@ body.nx-session-locked #modal {
         window.NexuraManual?.signedIn();
         const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=false;
       }
+      return true;
 
     } catch (error) {
       if (!ending && !document.hidden && pageActive) {
+        if(verified){console.warn("Background session check will retry:",error.message);return false;}
         lock("Session verification unavailable");
         const screen=document.getElementById("nx-session-screen");screen.hidden=false;
         screen.querySelector("h2").textContent="Connection unavailable";
@@ -364,8 +366,8 @@ body.nx-session-locked #modal {
       await new Promise(resolve=>setTimeout(resolve,150));
     }
     if(ending||accountChanged||document.hidden||!pageActive)throw Error("Session unavailable. Reopen Work N Adapt and sign in again.");
-    await checkSession(true);
-    if(ending||accountChanged||document.body.classList.contains("nx-session-locked"))throw Error("Session verification could not complete. Retry connection before importing.");
+    const confirmed=await checkSession(true);
+    if(!confirmed||ending||accountChanged||document.body.classList.contains("nx-session-locked"))throw Error("Session verification could not complete. Retry connection before importing.");
     if(!["admin","super_admin"].includes(document.body.dataset.nxRole))throw Error("An authorized admin account is required.");
     return true;
   };
@@ -420,7 +422,7 @@ body.nx-session-locked #modal {
   });
 
   window.addEventListener("offline", () => {
-    lock("Offline. Workspace locked.");
+    if(!verified)lock("Offline. Connect to verify your account.");
   });
 
   window.addEventListener("pageshow", () => {
@@ -430,15 +432,10 @@ body.nx-session-locked #modal {
 
   window.addEventListener("pagehide", () => {
     pageActive = false;
-    lock("Workspace locked");
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      lock("Workspace locked");
-    } else {
-      checkSession(true);
-    }
+    if(!document.hidden)checkSession(true);
   });
 
   setInterval(() => checkSession(), 60000);
