@@ -314,6 +314,8 @@
       const label = node("label");
       const input = node("input");
       input.type = "checkbox";
+      input.setAttribute("role","switch");
+      label.classList.add("nx-report-toggle");
       input.checked = true;
       label.append(input, document.createTextNode(h));
       columns.append(label);
@@ -864,13 +866,13 @@
 <style>
 body{font:${data().rows.length===1?13:11}px Arial;margin:18px;color:#172a43}
 table{width:100%;border-collapse:collapse}
-th,td{border:1px solid #aaa;padding:7px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}table{table-layout:fixed}
+th,td{border:1px solid #aaa;padding:4px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}table{table-layout:fixed}
 th{background:#e9f1fb}
 .report-header{margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid #aab7c7;overflow-wrap:anywhere}
 .report-header h1{font-size:16px;margin:0 0 4px}
 .report-meta{font-size:11px;line-height:1.45}
 .report-footer{text-align:center;font-size:11px;margin-top:12px}
-@page{size:${paper.value} ${pageOrientation()};margin:12mm}
+@page{size:${paper.value} ${pageOrientation()};margin:8mm}
 </style>
 </head>
 <body>
