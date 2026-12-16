@@ -42,6 +42,79 @@ function chooseRepresentative(){
  $('#editForm').querySelector('[type=submit]').textContent='Proceed Next';
 }
 const plans={'01':'Whole Life Assurance','02':'Whole Life Limited Payment','03':'Endowment Assurance','05':'Three Payment Plan','06':'Joint Life Endowment','07':'Child Protection','09':'Single Premium Endowment','17':'Optional Maturity','18':'Rural Life','19':'Jeevan Sathi','24':'Term Assurance','25':'Single Premium Term','36':'Shad Abad','71':'Personnel Pension','73':'Sunehri','74':'Sadabahar','75':'Child Education & Marriage with FIB','76':'Child Education & Marriage','77':'Shehnai','78':'Muhafiz Plus','79':'Committee','81':'Golden Endowment','91':'Platinum Plus','TE':'Takaful Endowment','TG':'Takaful Golden','TP':'Takaful Platinum'};
+const proposalStates=['Draft / Discussed','Submitted','Requirements Awaited','Approved','Policy Issued'];
+const manualStates=['Submitted','Requirements Awaited','Approved'];
+const proposalReference=proposal=>proposal.reference||proposal.id;
+function proposalCase(customer,proposal){
+ const linked=payments(customer).filter(payment=>payment.proposalId===proposal.id);
+ const policy=linked.map(payment=>get('policies',payment.policyId)).find(record=>record&&!record.deletedAt);
+ const status=policy?'Policy Issued':manualStates.includes(proposal.reviewStage)?proposal.reviewStage:linked.length?'Submitted':'Draft / Discussed';
+ return {customer,proposal,linked,policy,status};
+}
+function editProposalStatus(customer,proposal){
+ if(!can()||proposalCase(customer,proposal).policy)return;
+ modal('Update Proposal Status',
+  select('stage','Status',option('','Use saved submission status')+manualStates.map(stage=>option(stage,stage)).join(''))+
+  note('statusNote','Status update note'),data=>{
+   if(!can()||!['',...manualStates].includes(data.stage))return false;
+   const latest=proposals(customer).find(item=>item.id===proposal.id);
+   if(!latest||proposalCase(customer,latest).policy)return false;
+   const message=data.statusNote.trim().slice(0,500);
+   const history=[...(latest.reviewHistory||[]),{stage:data.stage||'Use saved submission status',note:message,date:new Date().toISOString()}].slice(-30);
+   return replace(customer,'proposals',{...latest,reviewStage:data.stage,reviewHistory:history});
+  });
+ $('#editForm').elements.stage.value=proposal.reviewStage||'';
+}
+function proposalStatusHistory(customer,proposal){
+ const state=proposalCase(customer,proposal);
+ const body=$('#modalBody');
+ body.innerHTML=nxCloseMarkup+'<h2>Proposal Status</h2><p>'+esc(proposalReference(proposal))+' · '+esc(state.status)+'</p>';
+ $('#closeModal').onclick=closeModal;
+ if(can()&&!state.policy)btn('Update Status',()=>editProposalStatus(customer,proposal),body);
+ const events=[...(proposal.reviewHistory||[])].reverse();
+ if(events.length)body.insertAdjacentHTML('beforeend',table(['Date','Status','Note'],events,event=>
+  '<tr><td>'+esc(nxFormatDateTime(new Date(event.date)))+'</td><td>'+esc(event.stage)+'</td><td>'+esc(event.note)+'</td></tr>'));
+ $('#modal').classList.remove('hidden');
+}
+function renderProposalWorkspace(view){
+ const root=$('#nx-proposal-workspace');if(!root)return;
+ const tracking=view==='Case Tracking';
+ const cases=db.customers.filter(customer=>!customer.deletedAt).flatMap(customer=>proposals(customer).map(proposal=>proposalCase(customer,proposal)));
+ root.innerHTML='<h2>'+esc(view)+'</h2><div class="grid">'+
+  field('caseSearch',tracking?'CNIC, proposal, form or policy number':'Search proposals','search','id="nx-case-query" autocomplete="off"')+
+  select('staff','Sales Representative',option('','All representatives')+db.staff.filter(person=>!person.deletedAt).map(person=>option(person.id,person.name+' · '+(person.code||''))).join(''))+
+  select('caseStatus','Status',option('','All statuses')+proposalStates.map(stage=>option(stage,stage)).join(''))+
+  '</div><div class="stats" id="nx-case-stats"></div><div id="nx-case-table"></div>';
+ const input=root.querySelector('#nx-case-query'),staff=root.querySelector('[name=staff]'),stage=root.querySelector('[name=caseStatus]');
+ const summary=root.querySelector('#nx-case-stats'),out=root.querySelector('#nx-case-table');
+ const normalized=value=>String(value??'').toLowerCase().trim().replace(/[-\s]/g,'');
+ function draw(){
+  const query=normalized(input.value);
+  const matches=cases.filter(({customer,proposal,linked,policy})=>{
+   if(staff.value&&staff.value!==customer.staff)return false;
+   const values=[customer.name,customer.nationalId,proposalReference(proposal),policy?.number,...linked.map(payment=>payment.number)];
+   return !query||values.some(value=>normalized(value).includes(query));
+  });
+  summary.replaceChildren();
+  if(!tracking)for(const status of proposalStates){
+   const count=matches.filter(entry=>entry.status===status).length;
+   const card=btn(status+' · '+count,()=>{stage.value=stage.value===status?'':status;draw();},summary);
+   card.classList.add('stat');card.setAttribute('aria-pressed',String(stage.value===status));
+  }
+  if(tracking&&!query){out.textContent='Enter a reference, client name or CNIC to track a proposal.';return;}
+  const filtered=matches.filter(entry=>!stage.value||entry.status===stage.value);
+  out.innerHTML=table(['Proposal Reference','Client','Representative','Plan','Quoted Premium','Status','Profile'],filtered,({customer,proposal,status})=>
+   '<tr>'+[proposalReference(proposal),customer.name,staffName(customer.staff),plans[proposal.plan]||proposal.plan,money(proposal.premium),status].map(value=>'<td>'+esc(value)+'</td>').join('')+
+   '<td><button type="button" class="secondary small" data-case-client="'+esc(customer.id)+'" data-case-proposal="'+esc(proposal.id)+'">Profile</button></td></tr>');
+  out.querySelector('table').dataset.reportTitle=view+' Report';
+  out.querySelectorAll('button[data-case-client]').forEach(control=>control.onclick=()=>{
+   const customer=get('customers',control.dataset.caseClient);
+   const proposal=customer&&!customer.deletedAt&&proposals(customer).find(item=>item.id===control.dataset.caseProposal);
+   if(proposal){returning=customer.id;active='Proposals';proposalStatusHistory(customer,proposal);}
+  });
+ }
+ input.oninput=draw;staff.onchange=draw;stage.onchange=draw;draw();
+}
 function proposalForm(c,key=''){if(!can())return;const old=proposals(c).find(x=>x.id===key)||{};const engine=window.NexuraRateBook;
  modal(key?'Edit Proposal':'Add Proposal','<div class="nx-proposal-form">'+field('dob','Date of Birth','date','required')+'<fieldset><legend>Gender</legend><label><input type="radio" name="gender" value="male" required> Male</label><label><input type="radio" name="gender" value="female" required> Female</label></fieldset>'+field('quoteDate','Quotation Date','date','required')+select('plan','Plan',Object.entries(plans).map(([k,v])=>option(k,k+' — '+v)).join(''))+field('term','Policy Term (years)','number','required min="1" max="85"')+select('mode','Premium Mode',Object.keys(engine.modes).map(v=>option(v,v)).join(''))+field('rate','Annual basic rate per Rs. 1,000','number','required min="0.01" step="0.01"')+'<p id="nx-rate-source" class="muted"></p><p class="nx-rate-warning">Note: Please verify with the latest official State Life rate book before final calculation, Rates remain editable for correction where required.</p><button type="button" class="secondary small" id="nx-rate-library">Reference Library</button>'+field('sumAssured','Sum Assured (Rs.)','number','min="1" step="1"')+field('budget','Target Premium (Rs.)','number','min="1" step="1"')+'<div id="nx-riders"></div><button type="button" class="secondary" id="nx-rider-add">+ Add Extra Benefit</button><div class="row start"><button type="button" class="secondary" id="nx-calc-premium">Calculate Premium</button><button type="button" class="secondary" id="nx-calc-sum">Calculate Sum Assured</button></div>'+field('premium','Final Premium (Rs.)','number','required min="1" step="any"')+note('note','Internal Notes')+'<fieldset><legend>Client Discussion Details</legend><label>List style <select name="discussionStyle"><option value="numbered">Numbered</option><option value="bullets">Bullets</option></select></label><div id="nx-proposal-points"></div><button type="button" class="secondary small" id="nx-proposal-point-add">+ Add detail</button></fieldset>'+field('rebate','Rebate per Rs. 1,000','number','min="0" step="any"')+field('flatFee','Policy Fee (Rs.)','number','min="0" step="any"')+
  field('installments','Number of Installments','number','min="1" step="1"')+field('maturityMultiplier','Approximate Maturity Multiplier','number','min="0" step="any"')+field('casualtyAmount','Casualty Benefit (Rs.)','number','min="0" step="any"')+field('bonusAmount','Estimated Bonus (Rs.)','number','min="0" step="any"')+
@@ -309,8 +382,8 @@ function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return
   const heading=document.createElement('summary');heading.textContent=title+' ('+records.length+')';d.append(heading);
   const list=nxProfileRecords(d,records.length);
   if(title==='Proposals'&&records.length>=2)btn('Compare Proposals',()=>child(c,title,()=>proposalReview(c)),d);
-  for(const p of nxRecentRecords(records)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&can()&&!payments(c).some(x=>x.proposalId===p.id))btn('Delete',()=>removeClientProgress(c,'proposals',p),line);if(title==='Submissions / Payments'){btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!p.policyId&&can()){btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);btn('Remove Payment',()=>removeClientProgress(c,'payments',p),line);}}list.append(line);}host.append(d);
+  for(const p of nxRecentRecords(records)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('Status',()=>child(c,title,()=>proposalStatusHistory(c,p)),line);btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&can()&&!payments(c).some(x=>x.proposalId===p.id))btn('Delete',()=>removeClientProgress(c,'proposals',p),line);if(title==='Submissions / Payments'){btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!p.policyId&&can()){btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);btn('Remove Payment',()=>removeClientProgress(c,'payments',p),line);}}list.append(line);}host.append(d);
  }
  const attachment=document.createElement('details');attachment.className='nx-staff-section';attachment.innerHTML='<summary>Attachments & Activity History</summary><p>'+esc(c.attachmentName||'No attachment')+'</p>'+(c.attachmentId?'<div class="row start">'+['preview','download','share','delete'].map(a=>'<button class="secondary small" data-file-action="'+a+'">'+a+'</button>').join('')+'</div>':'')+table(['Date','Activity'],c.history||[],x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.event)+'</td></tr>');if(c.attachmentId||c.attachmentName||c.history?.length)body.append(attachment);attachFileButtons('customers',i);$('#modal').classList.remove('hidden');}
-window.NexuraClientProfile=Object.freeze({open,chooseRepresentative,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,anniversary});
+window.NexuraClientProfile=Object.freeze({open,renderProposalWorkspace,chooseRepresentative,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,anniversary});
 })();
