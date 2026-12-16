@@ -44,7 +44,7 @@ test('policy evidence completes only the selected matching-customer subtask',()=
  task.subtasks[1].done=true;
  task.subtasks[0].done=false;
  assert.equal(context.completePolicyStep('task',0,'Revival',policy,'revived','2026-12-10'),true);
- assert.equal(task.status,'Completed');
+ assert.equal(task.status,'Planned');
 });
 
 test('linked file seed carries task details and existing customer data',()=>{

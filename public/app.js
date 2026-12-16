@@ -474,7 +474,28 @@ function bindGlobal(){ $$('[data-open-task]').forEach(b=>b.onclick=()=>b.dataset
 function diary(){return main('Diary / Tasks','<button class="primary" data-open-task="">+ Add Diary / Task</button>',tabs(['Diary / Tasks','Premium Reminders','Archived Tasks'])+taskPanel())}
 function taskPanel(){return `<div class="panel"><div class="row"><span class="muted">${tab==="To-Do's"?'Overdue and today’s due or reminder tasks':'Diary and planned tasks'}</span><span id="taskOpenCount">0 open</span>${tab==="Diary / Tasks"?'<button type="button" class="secondary small" id="nx-task-window">Show All</button>':''}</div><div class="row start"><label style="flex:1">Live Search <input id="taskSearch" type="search" placeholder="Live Search"></label></div><div class="row start"><button type="button" class="secondary small" id="taskCsv">Download CSV</button><button type="button" class="secondary small" id="taskPdf">PDF / Print</button><span id="taskCount"></span></div><div id="taskTable"></div></div>`}
 
-function taskTable(rs){return table(['Title','Due Date','Reminder Date & Time','Assigned Staff Name/Phone Number','Status','Subtasks','NOTE','Action'],rs,r=>`<tr class="${r.status==='Completed'?'task-completed':r.due&&r.due<now()?'task-overdue':r.due===now()?'task-today':'task-upcoming'}"><td>${esc(r.title)}${r.subtasks?.length?`<small class="muted"> (${r.subtasks.filter(x=>x.done).length}/${r.subtasks.length} subtasks)</small>`:''}</td><td>${esc(r.due||'—')}${r.due&&r.due<now()&&r.status!=='Completed'?'<span class="warning"> · Overdue</span>':''}</td><td>${esc(r.reminder||'—')}</td><td>${esc(staffName(r.staff))} ${esc(get('staff',r.staff)?.phone||'')}</td><td>${esc(r.status||"Planned")}</td><td>${(r.subtasks||[]).map(x=>esc((x.done?"✓ ":"☐ ")+x.text)).join("<br>")||"—"}</td><td>${esc(r.note||"—")}</td><td><button class="secondary small" data-open-task="${esc(r.id)}">Profile</button> <button class="secondary small" data-edit-task="${esc(r.id)}">Edit</button></td></tr>`)}
+function taskTable(records){
+ const editable=canEditWorkflow();
+ const checkbox=(attrs,checked,label)=>`<input type="checkbox" ${attrs} ${checked?'checked':''} ${editable?'':'disabled'} aria-label="${esc(label)}">`;
+ return table(['Title','Subtasks','Reminder Date & Time','Due Date','Assigned Staff / Phone','Profile'],records,task=>{
+  const key=esc(task.id);
+  const subtasks=(task.subtasks||[]).map((item,index)=>`<label class="task-check-row">${checkbox(`data-grid-task="${key}" data-grid-subtask="${index}"`,item.done,item.text)}<span>${esc(item.text)}</span></label>`).join('');
+  return `<tr class="${task.status==='Completed'?'task-completed':task.due&&task.due<now()?'task-overdue':task.due===now()?'task-today':'task-upcoming'}">
+   <td><label class="task-check-row">${checkbox(`data-grid-task="${key}"`,task.status==='Completed',task.title)}<span>${esc(task.title)}</span></label></td>
+   <td>${subtasks||'—'}</td><td>${esc(task.reminder||'—')}</td>
+   <td>${esc(task.due||'—')}${task.due&&task.due<now()&&task.status!=='Completed'?'<span class="warning"> · Overdue</span>':''}</td>
+   <td>${esc(staffName(task.staff))} ${esc(get('staff',task.staff)?.phone||'')}</td>
+   <td><button type="button" class="secondary small" data-open-task="${key}">Profile</button></td></tr>`;
+ });
+}
+function taskCheck(task,checked,index){
+ if(!canEditWorkflow()||!task)return;
+ if(index===undefined){
+  update('tasks',task.id,{status:checked?'Completed':'In process',subtasks:checked?(task.subtasks||[]).map(item=>({...item,done:true})):task.subtasks});
+ }else if(task.subtasks?.[index]){
+  update('tasks',task.id,{subtasks:task.subtasks.map((item,i)=>i===index?{...item,done:checked}:item)});
+ }
+}
 // Read-only task detail first; subtasks remain directly clickable without opening edit form.
 function pinnedStaffIds(customer){
  return Array.isArray(customer?.pinnedStaffIds)?customer.pinnedStaffIds:[];
@@ -498,7 +519,7 @@ function completePolicyStep(taskId,index,text,policy,kind,date){
  if(!canEditWorkflow()||!policy||policy.deletedAt||!step||step.text!==text||step.done||task.customer!==policy.customer||
     task.status==='Completed'||(task.repeatUnit&&task.repeatUnit!=='none'))return false;
  const subtasks=task.subtasks.map((item,i)=>i===index?{...item,done:true,policyId:policy.id,policyAction:kind,policyDate:date}:item);
- update('tasks',taskId,{subtasks,status:subtasks.every(item=>item.done)?'Completed':task.status});
+ update('tasks',taskId,{subtasks});
  return true;
 }
 function choosePolicyStep(taskId){
@@ -570,10 +591,7 @@ function taskView(recordId){
  $('#editTaskDetails').onclick=()=>taskForm(recordId);attachFileButtons('tasks',recordId);
  const refresh=()=>{render();taskView(recordId)};
  $$('[data-subcheck]').forEach(c=>c.onchange=()=>{
-   const current=get('tasks',recordId);if(!current)return;
-   const subtasks=(current.subtasks||[]).map(x=>({...x}));subtasks[Number(c.dataset.subcheck)].done=c.checked;
-   const status=subtasks.length&&subtasks.every(x=>x.done)?'Completed':current.status==='Completed'?'In process':current.status;
-   update('tasks',recordId,{subtasks,status});refresh();
+   taskCheck(get('tasks',recordId),c.checked,Number(c.dataset.subcheck));refresh();
  });
  $('#viewTaskStatus').onchange=e=>{update('tasks',recordId,{status:e.target.value});refresh()};
 }
@@ -603,7 +621,7 @@ function taskForm(recordId='',seed={}){
    // Existing occurrences can stay on their saved date when the schedule is edited.
    if(d.due!==r.due){alert('Choose a first due date that falls on a selected weekday');return false;}
   }
-  if(subtasks.length&&subtasks.every(x=>x.done))d.status='Completed';if(!r.id&&d.repeatUnit!=='none'&&d.status==='Completed'){alert('Save the repeat schedule as Planned first');return false;}
+  if(!r.id&&d.repeatUnit!=='none'&&d.status==='Completed'){alert('Save the repeat schedule as Planned first');return false;}
   if(d.reminderDate&&d.reminderTime)d.reminder=d.reminderDate+'T'+d.reminderTime;
   else d.reminder=d.reminderDate||'';
   delete d.reminderDate;delete d.reminderTime;
@@ -733,12 +751,18 @@ function schedulePremium(p){const start=new Date(p.due+'T12:00:00');if(Number.is
 function finance(){return main('Finance',tab==='Cashbooks'?`<button class="primary" id="addBook">Add Cashbook</button>`:'',tabs(['Cashbooks','Payment Reminder','Transfers'])+`<div id="financeArea"></div>`)}
 function bookBalance(i){const b=get('cashbooks',i);return (Number(b?.opening)||0)+db.transactions.filter(t=>t.book===i).reduce((n,t)=>n+(t.type==='Credit'?1:-1)*Number(t.amount||0),0)}
 function bookForm(recordId=''){const r=get('cashbooks',recordId)||{};modal(r.id?'Edit Cashbook':'Add Cashbook',`<div class="grid">${field('name','Cashbook Name','text','required')}${field('opening','Opening Balance (Rs.) — negative allowed','number','step="any" required')}${field('dueDate','Payment Due Date','date')}${field('reminder','Payment Reminder','datetime-local')}</div>`,d=>{if(!Number.isFinite(Number(d.opening)))return false;if(r.id)update('cashbooks',r.id,d);else add('cashbooks',d)});for(const [k,v] of Object.entries(r)){const e=$('#editForm').elements.namedItem(k);if(e)e.value=v;}}
-function transactionForm(type='Credit',staffContext='',customerContext='',recordId=''){
+function transactionForm(type='Credit',staffContext='',customerContext='',recordId='',attachmentOnly=false){
 const record=get('transactions',recordId);
-modal(record?'Edit Transaction Attachment':type+' Transaction',`<div class="grid">${select('book','Cashbook',db.cashbooks.filter(b=>!b.deletedAt).map(b=>option(b.id,b.name)).join(''),'required')}${field('date','Date','date','required')}${select('type','Debit / Credit',option(type,type))}${field('amount','Amount (Rs.)','number','required min="0.01" step="any"')}${select('personType','Account / Person',['Other','Staff','Customer'].map(x=>option(x,x)).join(''))}${select('personId','Linked Staff / Customer',option('','None')+db.staff.map(s=>option(s.id,'Staff · '+s.name)).join('')+db.customers.filter(c=>!c.deletedAt).map(c=>option(c.id,'Customer · '+c.name)).join(''))}${field('personName','Other Person Name')}${note('note','Details / Notes')}${attachmentControls(record||{},'transactions')}</div>`,async d=>{
+modal(record?(attachmentOnly?'Edit Transaction Attachment':'Edit Transaction'):type+' Transaction',`<div class="grid">${select('book','Cashbook',db.cashbooks.filter(b=>!b.deletedAt).map(b=>option(b.id,b.name)).join(''),'required')}${field('date','Date','date','required')}${select('type','Debit / Credit',(record&&!record.transferId?['Credit','Debit']:[type]).map(value=>option(value,value)).join(''))}${field('amount','Amount (Rs.)','number','required min="0.01" step="any"')}${select('personType','Account / Person',['Other','Staff','Customer'].map(x=>option(x,x)).join(''))}${select('personId','Linked Staff / Customer',option('','None')+db.staff.map(s=>option(s.id,'Staff · '+s.name)).join('')+db.customers.filter(c=>!c.deletedAt).map(c=>option(c.id,'Customer · '+c.name)).join(''))}${field('personName','Other Person Name')}${note('note','Details / Notes')}${attachmentControls(record||{},'transactions')}</div>`,async d=>{
 const file=$('#recordFile').files[0];
 if(!await attachmentAllowed(file,'transactions'))return false;
-if(record)return !file||await saveRecordAttachment('transactions',record.id,file);if(!get('cashbooks',d.book)||get('cashbooks',d.book).deletedAt||Number(d.amount)<=0)return false;const linked=get(d.personType==='Staff'?'staff':'customers',d.personId);if(d.personType!=='Other'&&(!linked|| (d.personType==='Staff'&&!db.staff.some(x=>x.id===d.personId))||(d.personType==='Customer'&&!db.customers.some(x=>x.id===d.personId)))){alert('Select a matching linked person');return false}const saved=add('transactions',d);if(file&&!await saveRecordAttachment('transactions',saved.id,file)){transactionDetails(saved.id);alert('Transaction saved. Open Edit Attachment to retry the upload.');return false;}});if(record){const form=$('#editForm');for(const input of form.querySelectorAll('input:not([type=file]),select,textarea'))input.disabled=true;attachFileButtons('transactions',record.id);return;}$('#editForm').elements.date.value=now();if(selectedBook)$('#editForm').elements.book.value=selectedBook;if(staffContext){$('#editForm').elements.personType.value='Staff';$('#editForm').elements.personId.value=staffContext;}if(customerContext){$('#editForm').elements.personType.value='Customer';$('#editForm').elements.personId.value=customerContext;}}
+if(record&&(attachmentOnly||record.transferId))return !file||await saveRecordAttachment('transactions',record.id,file);
+if(!get('cashbooks',d.book)||get('cashbooks',d.book).deletedAt||Number(d.amount)<=0)return false;const linked=get(d.personType==='Staff'?'staff':'customers',d.personId);if(d.personType!=='Other'&&(!linked|| (d.personType==='Staff'&&!db.staff.some(x=>x.id===d.personId))||(d.personType==='Customer'&&!db.customers.some(x=>x.id===d.personId)))){alert('Select a matching linked person');return false}if(d.personType==='Other')d.personId='';
+const saved=record?update('transactions',record.id,d):add('transactions',d);if(file&&!await saveRecordAttachment('transactions',saved.id,file)){transactionDetails(saved.id);alert('Transaction saved. Open Edit Attachment to retry the upload.');return false;}});if(record){const form=$('#editForm');for(const input of form.querySelectorAll('input:not([type=file]),select,textarea')){
+ if(input.name&&record[input.name]!==undefined)input.value=record[input.name];
+ if(attachmentOnly||record.transferId)input.disabled=true;
+}
+attachFileButtons('transactions',record.id);return;}$('#editForm').elements.date.value=now();if(selectedBook)$('#editForm').elements.book.value=selectedBook;if(staffContext){$('#editForm').elements.personType.value='Staff';$('#editForm').elements.personId.value=staffContext;}if(customerContext){$('#editForm').elements.personType.value='Customer';$('#editForm').elements.personId.value=customerContext;}}
 function transferForm(){modal('Transfer Between Cashbooks',`<div class="grid">${select('from','From Cashbook',db.cashbooks.filter(b=>!b.deletedAt).map(b=>option(b.id,b.name)).join(''))}${select('to','To Cashbook',db.cashbooks.filter(b=>!b.deletedAt).map(b=>option(b.id,b.name)).join(''))}${field('date','Date','date','required')}${field('amount','Amount (Rs.)','number','required min="0.01" step="any"')}${note('note','Details / Notes')}</div>`,d=>{if(!d.from||!d.to||d.from===d.to||get('cashbooks',d.from)?.deletedAt||get('cashbooks',d.to)?.deletedAt){alert('Choose two different active cashbooks');return false}const transferId=id();add('transactions',{book:d.from,date:d.date,amount:d.amount,type:'Debit',note:'Transfer out: '+d.note,transferId});add('transactions',{book:d.to,date:d.date,amount:d.amount,type:'Credit',note:'Transfer in: '+d.note,transferId})});$('#editForm').elements.date.value=now()}
 // Tile 5 file management
 
@@ -841,8 +865,8 @@ function fileForm(recordId='',seed={}){const r=get('files',recordId)||seed,numbe
 function movementForm(i){const f=get('files',i);if(!f)return;modal('File Movement — '+f.number,`<div class="grid">${select('action','Action',['Issued Out','Returned','Transfer','Archived','Available'].map(x=>option(x,x)).join(''))}${select('staff','Issued To / Transferred To',staffOptions())}${field('issueDate','Issue Date','date')}${field('expected','Expected Return Date','date')}${field('returned','Actual Return Date','date')}${note('note','Movement Notes')}</div>`,d=>{if(d.action==='Issued Out'&&!d.staff){alert('Select Issued To');return false}add('movements',{...d,file:i});update('files',i,{status:d.action==='Transfer'?'Issued Out':d.action})});$('#editForm').elements.issueDate.value=now()}
 // dynamic list renderers
 // Search and exports are scoped to the visible To-Do's or Diary / Tasks tab.
-const taskExportHead=['Title','Due Date','Reminder Date & Time','Assigned Staff','Phone','Status','NOTE','Subtasks'];
-function taskExportRows(arr){return arr.map(t=>[t.title||'',t.due||'',t.reminder||'',get('staff',t.staff)?.name||'',get('staff',t.staff)?.phone||'',t.status||'',t.note||'',(t.subtasks||[]).map(x=>(x.done?'[x] ':'[ ] ')+x.text).join('\n')])}
+const taskExportHead=['Title','Subtasks','Reminder Date & Time','Due Date','Assigned Staff','Phone','Status','NOTE'];
+function taskExportRows(arr){return arr.map(t=>[t.title||'',(t.subtasks||[]).map(x=>(x.done?'[x] ':'[ ] ')+x.text).join('\n'),t.reminder||'',t.due||'',get('staff',t.staff)?.name||'',get('staff',t.staff)?.phone||'',t.status||'',t.note||''])}
 function shareTaskReport(arr){const lines=[taskExportHead.join(' | '),...taskExportRows(arr).map(row=>row.join(' | '))];const content=lines.join('\n');if(navigator.share){navigator.share({title:'Work N Adapt '+tab,text:content}).catch(err=>{if(err.name!=='AbortError')alert('Sharing unavailable: '+err.message)})}else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(content).then(()=>alert('Report copied. Paste it into WhatsApp or email.')).catch(()=>alert('Use CSV download to share this report.'))}else alert('Use CSV download to share this report.')}
 const nxTaskFilterState={filter:'All',from:'',to:'',search:''};
 function renderTaskFilter(){
@@ -886,7 +910,11 @@ function renderTaskFilter(){
   const openCount=document.getElementById('taskOpenCount');if(openCount)openCount.textContent=arr.filter(t=>t.status!=='Completed').length+' open';
   $$('[data-open-task]').forEach(b=>b.onclick=()=>b.dataset.openTask?taskView(b.dataset.openTask):taskForm());
   $$('[data-edit-task]').forEach(b=>b.onclick=()=>taskForm(b.dataset.editTask));
-  $$('[data-task-status]').forEach(s=>s.onchange=()=>{update('tasks',s.dataset.taskStatus,{status:s.value});apply()});
+  document.querySelectorAll('#taskTable [data-grid-task]').forEach(box=>box.onchange=()=>{
+   try{taskCheck(get('tasks',box.dataset.gridTask),box.checked,box.dataset.gridSubtask===undefined?undefined:Number(box.dataset.gridSubtask));}
+   catch(error){alert(error.message);}
+   apply();
+  });
   const prefix=nxReportFilename(tab);
   $('#taskCsv').onclick=()=>csv(prefix,taskExportHead,taskExportRows(arr));
   $('#taskPdf').onclick=()=>pdf(arr.length===1?(arr[0].title||tab)+' — Task Report':tab+' Report',taskExportHead,taskExportRows(arr));
@@ -944,10 +972,12 @@ function transactionDetails(recordId){
  const record=get('transactions',recordId);if(!record)return;
  const actions=record.attachmentId?'<div class="row start">'+['Preview','Download','Print'].map(label=>'<button type="button" class="secondary small" data-file-action="'+label.toLowerCase()+'">'+label+'</button>').join('')+'</div>':'';
  modal('Transaction Details','<p>'+esc(record.date)+' · '+esc(record.type)+' · '+money(record.amount)+'</p><p>'+esc(record.note||'No notes')+'</p><p>'+esc(record.attachmentName||record.attachment||'No attachment')+'</p>'+actions+(
- document.body.dataset.nxRole==='viewer'?'':'<button type="button" class="secondary" id="nx-edit-transaction-file">Edit Attachment</button>'),()=>true);
+ document.body.dataset.nxRole==='viewer'?'':'<button type="button" class="secondary" id="nx-edit-transaction-file">Edit Attachment</button>'+(!record.transferId?'<button type="button" class="secondary" id="nx-edit-transaction">Edit Transaction</button>':'')+''),()=>true);
  $('#editForm [type=submit]').hidden=true;
  const edit=$('#nx-edit-transaction-file');
- if(edit)edit.onclick=()=>transactionForm(record.type,'','',record.id);
+ if(edit)edit.onclick=()=>transactionForm(record.type,'','',record.id,true);
+ const editTransaction=$('#nx-edit-transaction');
+ if(editTransaction)editTransaction.onclick=()=>transactionForm(record.type,'','',record.id);
  attachFileButtons('transactions',record.id);
 }
 function deleteSettledCashbook(book){

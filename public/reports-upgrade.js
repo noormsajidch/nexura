@@ -171,13 +171,15 @@
     return e;
   };
 
+  const actionColumn = header => /^(actions?|profile|operations?)$/i.test(header.trim());
   const txt = cell => (cell?.textContent || "").trim();
   const reportValue = (cell,header) => {
     if(!cell)return "N/A";
     const copy=cell.cloneNode(true);
+    copy.querySelectorAll("[data-grid-task]").forEach(control=>control.remove());
     copy.querySelectorAll("input,select,textarea").forEach(e=>{const v=e.tagName==="SELECT"?e.selectedOptions?.[0]?.textContent:e.type==="checkbox"?(e.checked?"Yes":"No"):e.value;e.replaceWith(document.createTextNode(v||""));});
     copy.querySelectorAll("button,svg").forEach(e=>e.remove());
-    copy.querySelectorAll("br,small,div,p,li").forEach(e=>{e.before(document.createTextNode("\n"));});
+    copy.querySelectorAll("br,small,div,p,li,label").forEach(e=>{e.before(document.createTextNode("\n"));});
     let value=copy.textContent.trim();
     if(/channel|hierarchy/i.test(header))value=value.replace(/\s+\/\s+/g,"\n");
     if(/name|staff|representative/i.test(header))value=value.replace(/\s+(\+\d{7,15})\b/g,"\n$1");
@@ -296,7 +298,7 @@
 
     const menu = node("details");
     menu.className = "nx-report-menu";
-    menu.append(node("summary", document.querySelector("#nav [data-tile].active")?.textContent.trim()==="Dashboard"?"Advanced Actions":"Actions"));
+    menu.append(node("summary", "Advanced Actions"));
 
     const actions = node("div");
     actions.className = "nx-report-actions";
@@ -389,6 +391,37 @@
       }),
       computeResult
     );
+
+    const totalsSection = section("Data — Totals");
+    const rowTotalFields = node("fieldset");
+    const columnTotalFields = node("fieldset");
+    rowTotalFields.append(node("legend","Add these columns on each row"));
+    columnTotalFields.append(node("legend","Total these columns across filtered rows"));
+    const rowTotals=[],columnTotals=[];
+    headers.forEach((header,index)=>{
+      if(actionColumn(header)||!original.some(row=>num(txt(row.cells[index]))!==null))return;
+      for(const [host,controls] of [[rowTotalFields,rowTotals],[columnTotalFields,columnTotals]]){
+        const label=node("label"),box=node("input");box.type="checkbox";box.value=String(index);
+        box.addEventListener("change",apply);
+        label.append(box,document.createTextNode(header));host.append(label);controls.push(box);
+      }
+    });
+    totalsSection.append(rowTotalFields,columnTotalFields);
+    const chosen = controls => controls.filter(control=>control.checked).map(control=>Number(control.value));
+    const sum = (rows,index) => rows.reduce((total,row)=>total+(num(txt(row.cells[index]))??0),0);
+    function rowTotal(row,indexes){
+      const numbers=indexes.map(index=>num(txt(row.cells[index]))).filter(value=>value!==null);
+      return numbers.length?fmt(numbers.reduce((total,value)=>total+value,0)):"";
+    }
+    function totalsRow(indexes,rows){
+      const selected=chosen(columnTotals);
+      if(!selected.length)return null;
+      const cells=indexes.map(index=>selected.includes(index)?fmt(sum(rows,index)):"");
+      if(!cells.some(Boolean))return null;
+      const labelIndex=indexes.findIndex(index=>!selected.includes(index)&&!actionColumn(headers[index]));
+      if(labelIndex>=0)cells[labelIndex]="Filtered total";
+      return cells;
+    }
 
     const formatting = section("Format — Highlight");
     const highlightField = select(fieldOptions);
@@ -566,6 +599,11 @@
         ["contains", "Contains"],
         ["equals", "Equals"],
         ["not", "Does Not Contain"],
+        ["ne", "Not Equal"],
+        ["gte", "Greater Than or Equal"],
+        ["lte", "Less Than or Equal"],
+        ["ends", "Ends With"],
+        ["in", "In List (comma-separated)"],
         ["starts", "Starts With"],
         ["empty", "Is Empty"],
         ["notempty", "Is Not Empty"],
@@ -620,6 +658,11 @@
         case "equals": return text === value;
         case "not": return !text.includes(value);
         case "starts": return text.startsWith(value);
+        case "ends": return text.endsWith(value);
+        case "ne": return text !== value;
+        case "in": return value.split(",").some(item=>item.trim()===text);
+        case "gte": return num(text)!==null&&num(value)!==null?num(text)>=num(value):compare(text,value)>=0;
+        case "lte": return num(text)!==null&&num(value)!==null?num(text)<=num(value):compare(text,value)<=0;
         case "empty": return !text;
         case "notempty": return !!text;
         case "gt":
@@ -644,6 +687,7 @@
     function apply() {
       if (!table.isConnected) return;
 
+      table.querySelectorAll("[data-nx-row-total]").forEach(cell=>cell.remove());
       const q = search.value.trim().toLowerCase();
 
       filtered = original.filter(row => {
@@ -780,6 +824,17 @@
         }
       });
 
+      const rowIndexes=chosen(rowTotals);
+      if(rowIndexes.length){
+        const append=(row,tag,value)=>{
+          const cell=node(tag,value);cell.dataset.nxRowTotal="1";row.append(cell);
+        };
+        append(table.tHead.rows[0],"th","Row Total");
+        shown.forEach(row=>append(row,"td",rowTotal(row,rowIndexes)));
+        tbody.querySelectorAll('[data-nx-report-generated="1"] td').forEach(cell=>cell.colSpan=indexes.length+1);
+      }
+      const tableTotals=totalsRow(indexes,filtered);
+      if(tableTotals)addSummary("Filtered totals · "+indexes.map((index,i)=>tableTotals[i]&&tableTotals[i]!=="Filtered total"?headers[index]+": "+tableTotals[i]:"").filter(Boolean).join(" · "),indexes.length+Number(Boolean(rowIndexes.length)));
       count.textContent =
         `${filtered.length} / ${original.length} records`;
 
@@ -802,14 +857,23 @@
 
     function data() {
       apply();
-      const indexes = visibleIndexes().filter(i=>! /^(actions?|profile)$/i.test(headers[i]) || filtered.some(r=>reportValue(r.cells[i],headers[i])!=="N/A"));
+      const indexes = visibleIndexes().filter(i=>!actionColumn(headers[i]));
+      if(!indexes.length)indexes.push(headers.findIndex(header=>!actionColumn(header)));
+      const included=indexes.filter(index=>index>=0);
+      const columns=included.map(index=>headers[index]);
+      const rows=filtered.map(row=>included.map(i=>reportValue(row.cells[i],headers[i])));
+      const rowIndexes=chosen(rowTotals);
+      if(rowIndexes.length){
+        columns.push("Row Total");
+        rows.forEach((row,index)=>row.push(rowTotal(filtered[index],rowIndexes)));
+      }
+      const totals=totalsRow(included,filtered);
+      if(totals){
+        if(rowIndexes.length)totals.push("");
+        rows.push(totals);
+      }
+      return {headers:columns,rows};
 
-      return {
-        headers:indexes.map(i => headers[i]),
-        rows:filtered.map(row =>
-          indexes.map(i => reportValue(row.cells[i],headers[i]))
-        )
-      };
     }
 
     const columnWeight=h=>/address|note|channel|hierarchy/i.test(h)?2.4:/name|title/i.test(h)?1.6:/phone|whatsapp|code|date/i.test(h)?1.1:1;
@@ -818,7 +882,7 @@
       const module=document.querySelector("#nav [data-tile].active")?.textContent.trim()||"Report";
       const section=document.querySelector("#app [data-tab].active")?.textContent.trim()||"";
       const sub=document.querySelector("#app [data-subtab].active")?.textContent.trim()||"";
-      return [...new Set([module,section,sub].filter(Boolean))].join(" - ");
+      return sub||section||module;
     }
     function reportSubject(){
       if(filtered.length!==1||table.dataset.reportTitle)return "";
@@ -1282,6 +1346,7 @@ ${htmlTable()}
       filters.replaceChildren();
 
       checks.forEach(input => input.checked = true);
+      [...rowTotals,...columnTotals].forEach(input=>input.checked=false);
 
       sort1.value = "";
       sort2.value = "";
