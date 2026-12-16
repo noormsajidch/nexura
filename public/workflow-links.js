@@ -15,8 +15,8 @@
  const sortLinks = items=>[...items].sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
  const allowedTiles = ()=>destinations.filter(([index])=>index!==5||['admin','super_admin'].includes(document.body.dataset.nxRole));
 
- function recordOptions(collection){
-  return option('','Select record')+(db[collection]||[]).filter(record=>!record.deletedAt).map(record=>{
+ function recordOptions(collection,exclude){
+  return option('','Select record')+(db[collection]||[]).filter(record=>!record.deletedAt&&record.id!==exclude).map(record=>{
    const label=name(record,modules[collection][1]);
    const number=record.number&&record.number!==label?record.number:'';
    return option(record.id,[label,number].filter(Boolean).join(' · '));
@@ -54,15 +54,15 @@
    const match=find(...other);
    return match&&!match.deletedAt?'<li>'+button(name(match,modules[other[0]][1]),'open',other.join(':'))+'</li>':'';
   }).join('');
-  const derived=['tasks','files'].flatMap(target=>db[target].filter(item=>!item.deletedAt&&item.workflowSource&&same(item.workflowSource,collection,key))
+  const derived=['tasks','files','dispatches'].flatMap(target=>db[target].filter(item=>!item.deletedAt&&item.workflowSource&&same(item.workflowSource,collection,key))
    .map(item=>'<li>'+button(name(item,modules[target][1]),'open',[target,item.id].join(':'))+'</li>')).join('');
   const source=record.workflowSource;
   const origin=source&&find(source.collection,source.recordId);
   const original=origin&&!origin.deletedAt?'<li>'+button(name(origin,modules[source.collection][1]),'open',[source.collection,source.recordId].join(':'))+'</li>':'';
   const relationList=related||derived||original?'<details open><summary>Linked records</summary><ul>'+related+derived+original+'</ul></details>':'';
   modal(name(record,modules[collection][1]),button('Open Original Record','open',[collection,key].join(':'))+relationList+
-   select('action','Action',option('copy','Copy linked record to module')+option('move','Move workflow record to module')+option('link','Link existing record')+option('task','Create linked task')+option('file','Create linked file'))+
-   select('destination','Destination module',allowedTiles().map(([index,label])=>option(index,label)).join(''))+
+   select('action','Action',option('copy','Copy linked record to module')+option('move','Transfer workflow record to module')+option('link','Link existing record')+option('task','Create linked task')+option('file','Create linked file'))+
+   select('destination','Destination module',option('','Select destination')+allowedTiles().map(([index,label])=>option(index,label)).join(''))+
    select('targetCollection','Linked record type',Object.entries(modules).map(([target,[,label]])=>option(target,label)).join(''))+
    select('targetId','Linked record','')+'<p>Copies and moves appear under Workflow Records in the destination module. Each opens the original business record.</p>',data=>{
     if(!canEditWorkflow()||!valid(collection,key))return false;
@@ -76,13 +76,16 @@
     return false;
    }
    if(data.action==='link'){
-     if(!valid(data.targetCollection,data.targetId)||(data.targetCollection===collection&&data.targetId===key))return false;
-     const exists=db.workflowLinks.some(entry=>entry.type==='link'&&!entry.archivedAt&&(
+     if(!valid(data.targetCollection,data.targetId)||(data.targetCollection===collection&&data.targetId===key)){alert('Choose a different active record to link.');return false;}
+     const matches=db.workflowLinks.filter(entry=>entry.type==='link'&&(
       (same(entry,collection,key)&&entry.targetCollection===data.targetCollection&&entry.targetId===data.targetId)||
       (same(entry,data.targetCollection,data.targetId)&&entry.targetCollection===collection&&entry.targetId===key)));
-     if(!exists)add('workflowLinks',{type:'link',collection,recordId:key,targetCollection:data.targetCollection,targetId:data.targetId,updatedAt:new Date().toISOString()});
+     if(!matches.some(entry=>!entry.archivedAt)){
+      if(matches.length)update('workflowLinks',matches[0].id,{archivedAt:'',updatedAt:new Date().toISOString()});
+      else add('workflowLinks',{type:'link',collection,recordId:key,targetCollection:data.targetCollection,targetId:data.targetId,updatedAt:new Date().toISOString()});
+     }
     }else{
-     if(!['copy','move'].includes(data.action)||!allowedTiles().some(([index])=>index===destination))return false;
+     if(!data.destination||!['copy','move'].includes(data.action)||!allowedTiles().some(([index])=>index===destination)){alert('Select a destination module.');return false;}
      const existing=db.workflowLinks.find(entry=>same(entry,collection,key)&&entry.type===data.action&&
       (data.action==='move'||entry.destination===destination)&&!entry.archivedAt);
      const fields={destination,updatedAt:new Date().toISOString()};
@@ -90,19 +93,27 @@
       const previousTiles=[...(existing.previousTiles||[]),{destination:existing.destination,until:fields.updatedAt}];
       update('workflowLinks',existing.id,{...fields,previousTiles});
      }
-     else add('workflowLinks',{...fields,type:data.action,collection,recordId:key,origin:home});
+     else if(!existing)add('workflowLinks',{...fields,type:data.action,collection,recordId:key,origin:home});
     }
-    return true;
+    const message={link:'Records linked successfully.',move:'Record transferred successfully.',copy:'Linked copy saved successfully.'}[data.action];
+    render();
+    showActions(collection,key);
+    nxShowSuccess(message);
+    return false;
    });
   const form=$('#editForm');
+  form.querySelector('[type=submit]').textContent='Save & Continue';
   const change=()=>{
    const linking=form.elements.action.value==='link';
-   form.elements.destination.parentElement.hidden=!['copy','move'].includes(form.elements.action.value);
+   const needsDestination=['copy','move'].includes(form.elements.action.value);
+   form.elements.destination.parentElement.hidden=!needsDestination;
+   form.elements.destination.disabled=!needsDestination;
+   form.elements.destination.required=needsDestination;
    for(const field of [form.elements.targetCollection,form.elements.targetId])field.parentElement.hidden=!linking;
    const target=form.elements.targetId;
    target.disabled=!linking;
    target.required=linking;
-   target.innerHTML=recordOptions(form.elements.targetCollection.value);
+   target.innerHTML=recordOptions(form.elements.targetCollection.value,form.elements.targetCollection.value===collection?key:undefined);
   };
   form.elements.action.onchange=change;
   form.elements.targetCollection.onchange=change;
@@ -118,7 +129,7 @@
   const lines=entries=>entries.map(entry=>{
    const record=find(entry.collection,entry.recordId);
    return '<li>'+esc(name(record,modules[entry.collection][1]))+
-    ' · '+esc({move:'Moved',copy:'Linked copy',link:'Related record'}[entry.type]||'')+' '+
+    ' · '+esc({move:'Transferred',copy:'Linked copy',link:'Related record'}[entry.type]||'')+' '+
     button('Open','open',[entry.collection,entry.recordId].join(':'))+
     (canEditWorkflow()?button('Actions','actions',[entry.collection,entry.recordId].join(':'))+
      button(entry.archivedAt?'Restore':'Archive','archive',entry.id):'')+'</li>';

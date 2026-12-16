@@ -351,19 +351,7 @@ function issueClientFile(c){
   catch(error){alert(error.message);return;}
  }
  if(file.deletedAt){alert('The linked client file was deleted. Open File Management to review it.');return;}
- const body=$('#modalBody');
- body.innerHTML=nxCloseMarkup+'<h2>Client File Number</h2><p id="nx-issued-file" role="status"></p>';
- $('#closeModal').onclick=closeModal;
- const status=$('#nx-issued-file');
- const end=Date.now()+20000;
- function show(){
-  if(!status.isConnected)return;
-  const number=get('files',key)?.number;
-  if(number){status.textContent='File Number Issued — '+number;return;}
-  status.textContent=Date.now()<end?'Waiting for the file number from Cloudflare…':'Saved on this device. Open this action again after sync to see the issued number.';
-  if(Date.now()<end)setTimeout(show,400);
- }
- window.NexuraRecordSync?.refresh();show();
+ nxFileNumberScreen(key);
 }
 function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return;const body=$('#modalBody'),ch=chain(c);body.innerHTML=nxCloseMarkup+'<h2>Customer Profile</h2><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(window.NexuraStaffProfile.initials(c.name))+'</div><h2>'+esc(c.name)+'</h2><p>'+esc(c.guardianName||'—')+'</p><p>'+esc(c.phone||'—')+'</p><p>'+esc(c.address||'—')+'</p></div><div class="nx-staff-identifiers"><div><small>National ID / Form / Policy No.</small><strong>'+esc(c.nationalId||'—')+'</strong></div><div><small>Date of Birth</small><strong>'+esc(c.dob||'—')+'</strong></div></div><p>'+esc(ch.map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>';$('#closeModal').onclick=closeModal;const top=document.createElement('div');body.append(top);if(can())btn('Edit Customer',()=>child(c,'',()=>customerForm(i)),top);
  if(canDeleteClient(c))btn('Delete Client',()=>{
