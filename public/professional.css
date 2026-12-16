@@ -282,3 +282,10 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
  .nx-proposal-form .row>input,.nx-proposal-form .row>select{flex-basis:100%}
  #nx-quote-summary{overflow-wrap:anywhere}
 }
+
+@media(max-width:700px){
+ .nx-staff-linked-row{display:flex;flex-wrap:wrap;gap:6px;min-width:0!important}
+ .nx-staff-linked-row>span:first-child{flex:0 0 100%;min-width:0;overflow-wrap:break-word}
+ .nx-staff-linked-row>button{max-width:100%;white-space:normal}
+ .nx-proposal-contact .grid{display:block}
+}

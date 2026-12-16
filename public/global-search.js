@@ -45,11 +45,12 @@ function renderSearch(){
    const section=document.createElement('section');
    const heading=document.createElement('h3');heading.textContent=label+' ('+matches.length+')';section.append(heading);
    for(const {record,name} of matches.slice(0,50)){
+    const source=collection==='customRows'?get('customLists',record.listId)?.title||label:collection==='customLists'?record.title||label:label;
     const line=document.createElement('div');line.className='row';
-    const desc=document.createElement('span');desc.textContent=[name,record.number&&record.title?record.number:'',record.code||''].filter(Boolean).join(' · ');
+    const desc=document.createElement('span');desc.textContent=[collection==='customRows'?source:'',name,record.number&&record.title?record.number:'',record.code||''].filter(Boolean).join(' · ');
     const open=document.createElement('button');open.type='button';open.className='secondary small';open.textContent='Go To Record';open.onclick=()=>go(collection,record.id);
     line.append(desc,open);section.append(line);
-    reportRows.push([label,name,record.number||'',record.code||'']);
+    reportRows.push([source,name,record.number||'',record.code||'']);
    }
    if(matches.length>50){const hint=document.createElement('p');hint.textContent='Showing first 50 — refine search for more specific results.';section.append(hint);}
    out.append(section);
