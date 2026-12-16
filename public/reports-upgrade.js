@@ -176,7 +176,7 @@
   const reportValue = (cell,header) => {
     if(!cell)return "N/A";
     const copy=cell.cloneNode(true);
-    copy.querySelectorAll("[data-grid-task]").forEach(control=>control.remove());
+    copy.querySelectorAll("[data-grid-task],[data-dispatch-grid-key]").forEach(control=>control.remove());
     copy.querySelectorAll("input,select,textarea").forEach(e=>{const v=e.tagName==="SELECT"?e.selectedOptions?.[0]?.textContent:e.type==="checkbox"?(e.checked?"Yes":"No"):e.value;e.replaceWith(document.createTextNode(v||""));});
     copy.querySelectorAll("button,svg").forEach(e=>e.remove());
     copy.querySelectorAll("br,small,div,p,li,label").forEach(e=>{e.before(document.createTextNode("\n"));});
