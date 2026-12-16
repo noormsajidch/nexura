@@ -289,3 +289,8 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
  .nx-staff-linked-row>button{max-width:100%;white-space:normal}
  .nx-proposal-contact .grid{display:block}
 }
+
+.nx-save-confirmation{padding:12px 14px;border:1px solid #74b594;border-radius:8px;background:#e8f7ee;color:#155437;font-weight:700}
+.nx-save-toast{position:fixed;z-index:10000;bottom:20px;right:20px;max-width:calc(100vw - 40px);box-shadow:0 4px 14px #13251a26}
+.nx-save-toast[hidden]{display:none!important}
+#nx-issued-number{display:block;font-size:1.5rem;font-weight:700;margin:6px 0 12px}
