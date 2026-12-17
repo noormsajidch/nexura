@@ -38,7 +38,7 @@ function dispatchProfile(key){
   '<div class="row start">'+button('WhatsApp','share',key)+button('Download PDF','download-dispatch',key)+button('Print','print',key)+
   (edit?button('Edit','edit-dispatch',key)+button(record.archivedAt?'Restore':'Archive','archive-dispatch',key):'')+'</div>'+
   '<p>'+esc(record.note||'')+'</p>'+dispatchOrder(entries).map(({entry,index})=>
-   '<div class="nx-dispatch-profile-row"><label class="task-check-row"><input type="checkbox" data-dispatch-check="'+index+'" '+(entry.done?'checked ':'')+(edit?'':'disabled')+'><span>'+esc((index+1)+'. '+dispatchEntryText(entry))+'</span></label>'+
+   '<div class="nx-dispatch-profile-row"><div class="task-check-row"><input type="checkbox" aria-label="Toggle dispatch item '+(index+1)+' completion" data-dispatch-check="'+index+'" '+(entry.done?'checked ':'')+(edit?'':'disabled')+'><span>'+esc((index+1)+'. '+dispatchEntryText(entry))+'</span></div>'+
    (edit&&!entry.done?'<button type="button" class="secondary small" data-dispatch-task="'+index+'">Add to Diary / Tasks</button>':'')+'</div>').join('');
  $('#closeModal').onclick=closeModal;
  $('#modal').classList.remove('hidden');
@@ -106,6 +106,23 @@ function dispatchForm(key,seed={}){
  $('#nx-add-dispatch-item').onclick=()=>append().focus();
 
 }
+function pendingDispatchRows(records,from='',to=''){
+ return records.filter(record=>!record.deletedAt&&!record.archivedAt&&
+  (!from||(record.date&&record.date>=from))&&(!to||(record.date&&record.date<=to)))
+  .sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999')))
+  .flatMap(record=>dispatchEntries(record).flatMap((entry,index)=>entry.done?[]:
+   [[record.date||'Undated',record.title||'Head Office Dispatch',String(index+1),dispatchEntryText(entry)]]));
+}
+function pendingDispatchPrint(){
+ modal('Print Pending Dispatch Items',field('fromDate','From Date','date')+field('toDate','To Date','date')+
+  '<p class="muted">Leave both dates blank to print all pending items from active dispatches.</p>',data=>{
+   if(data.fromDate&&data.toDate&&data.fromDate>data.toDate){alert('From Date must be on or before To Date.');return false;}
+   const rows=pendingDispatchRows(db.dispatches,data.fromDate,data.toDate);
+   if(!rows.length){alert('No pending dispatch items in this date range.');return false;}
+   pdf('Pending Dispatch Items by Date',['Dispatch Date','Dispatch','Item No.','Pending Item'],rows,{orientation:'portrait'});
+  });
+ $('#editForm [type=submit]').textContent='Print / Save PDF';
+}
 function dispatchText(r,includeHeading=true){
  const heading=[String(r.title||'Head Office Dispatch').trim()||'Head Office Dispatch',String(r.date||'').trim()].filter(Boolean).join(' - ');
  const noteText=String(r.note||'').trim();
@@ -137,9 +154,9 @@ if(tab==='Head Office Dispatch'){
  const visible=db.dispatches.filter(r=>!r.deletedAt&&Boolean(r.archivedAt)===showArchivedDispatches);
  host.innerHTML='<div class="panel"><div class="row"><h3>'+(showArchivedDispatches?'Archived Dispatches':'Head Office Dispatch')+'</h3>'+
   button(showArchivedDispatches?'Active Dispatches':'Archived Dispatches','toggle-dispatch-archive')+
-  (showArchivedDispatches?'':button('+ New Dispatch','new-dispatch'))+'</div>'+
+  (showArchivedDispatches?'':button('+ New Dispatch','new-dispatch')+button('Print Pending by Date','print-pending-dispatch'))+'</div>'+
   table(['Date','Title','Work details','Action'],visible,record=>'<tr><td>'+esc(record.date)+'</td><td>'+esc(record.title)+'</td><td>'+
-   dispatchOrder(dispatchEntries(record)).map(({entry,index})=>'<label class="task-check-row"><input type="checkbox" data-dispatch-grid-key="'+esc(record.id)+'" data-dispatch-grid-index="'+index+'" '+(entry.done?'checked ':'')+(writable()?'':'disabled')+'><span>'+esc((index+1)+'. '+dispatchEntryText(entry))+'</span></label>').join('')+
+   dispatchOrder(dispatchEntries(record)).map(({entry,index})=>'<div class="task-check-row"><input type="checkbox" aria-label="Toggle dispatch item '+(index+1)+' completion" data-dispatch-grid-key="'+esc(record.id)+'" data-dispatch-grid-index="'+index+'" '+(entry.done?'checked ':'')+(writable()?'':'disabled')+'><span>'+esc((index+1)+'. '+dispatchEntryText(entry))+'</span></div>').join('')+
    '</td><td>'+button('Profile','profile-dispatch',record.id)+'</td></tr>')+'</div>';
 
  return;
@@ -164,7 +181,7 @@ host.innerHTML='<div class="panel"><div class="row"><h3>'+esc(list.title)+(list.
   list.archivedAt?'':button('Edit','edit-row',r.id)+button(r.archivedAt?'Restore':'Archive','archive-row',r.id)))+'</div>';
 host.querySelector('table').dataset.reportTitle=list.title+' — Custom Report'+(list.archivedAt||showArchivedRows?' (Archived)':'');
 }
-function officeClick(e){const b=e.target.closest('[data-office-action]');if(!b)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='profile-dispatch'){dispatchProfile(k);return;}if(a==='open-list'){selected=k;showArchivedRows=false;render();return;}if(a==='back'){selected='';render();return;}if(['share','print','download-dispatch'].includes(a)){const r=get('dispatches',k);if(r&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:a==='print'?printDispatch:downloadDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(a==='toggle-list-archive'){showArchivedLists=!showArchivedLists;render();return;}
+function officeClick(e){const b=e.target.closest('[data-office-action]');if(!b)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='profile-dispatch'){dispatchProfile(k);return;}if(a==='print-pending-dispatch'){pendingDispatchPrint();return;}if(a==='open-list'){selected=k;showArchivedRows=false;render();return;}if(a==='back'){selected='';render();return;}if(['share','print','download-dispatch'].includes(a)){const r=get('dispatches',k);if(r&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:a==='print'?printDispatch:downloadDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(a==='toggle-list-archive'){showArchivedLists=!showArchivedLists;render();return;}
 if(a==='toggle-row-archive'){showArchivedRows=!showArchivedRows;render();return;}
 if(!writable())return;
 const archives={'archive-dispatch':'dispatches','archive-list':'customLists','archive-row':'customRows'};

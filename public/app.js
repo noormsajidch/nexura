@@ -518,9 +518,9 @@ function taskTable(records){
  const checkbox=(attrs,checked,label)=>`<input type="checkbox" ${attrs} ${checked?'checked':''} ${editable?'':'disabled'} aria-label="${esc(label)}">`;
  return table(['Title','Subtasks','Reminder Date & Time','Due Date','Assigned Staff / Phone','Profile'],records,task=>{
   const key=esc(task.id);
-  const subtasks=(task.subtasks||[]).map((item,index)=>`<label class="task-check-row">${checkbox(`data-grid-task="${key}" data-grid-subtask="${index}"`,item.done,item.text)}<span>${esc(item.text)}</span></label>`).join('');
+  const subtasks=(task.subtasks||[]).map((item,index)=>`<div class="task-check-row">${checkbox(`data-grid-task="${key}" data-grid-subtask="${index}"`,item.done,item.text)}<span>${esc(item.text)}</span></div>`).join('');
   return `<tr class="${task.status==='Completed'?'task-completed':task.due&&task.due<now()?'task-overdue':task.due===now()?'task-today':'task-upcoming'}">
-   <td><label class="task-check-row">${checkbox(`data-grid-task="${key}"`,task.status==='Completed',task.title)}<span>${esc(task.title)}</span></label></td>
+   <td><div class="task-check-row">${checkbox(`data-grid-task="${key}"`,task.status==='Completed',task.title)}<span>${esc(task.title)}</span></div></td>
    <td>${subtasks||'—'}</td><td>${esc(task.reminder||'—')}</td>
    <td>${esc(task.due||'—')}${task.due&&task.due<now()&&task.status!=='Completed'?'<span class="warning"> · Overdue</span>':''}</td>
    <td>${esc(staffName(task.staff))} ${esc(get('staff',task.staff)?.phone||'')}</td>
@@ -608,7 +608,7 @@ function taskView(recordId){
  const pinAvailable=canEditWorkflow()&&customer&&get('staff',r.staff);
  const isPinned=pinnedStaffIds(customer).includes(r.staff);
  const linkedDispatches=db.dispatches.filter(d=>!d.deletedAt&&(d.taskId===r.id||Boolean(d.fileId&&get('files',d.fileId)?.taskId===r.id)));
- const rows=sub.length?sub.map((x,i)=>`<label class="task-check-row"><input type="checkbox" data-subcheck="${i}" ${x.done?'checked':''}><span class="${x.done?'task-done':''}">${esc(x.text)}${x.policyId?' · '+esc((x.policyAction==='revived'?'Revived':'Issued')+' · '+(get('policies',x.policyId)?.number||'Policy')+' · '+x.policyDate):''}</span></label>`).join(''):'<p class="muted">No subtasks added.</p>';
+ const rows=sub.length?sub.map((x,i)=>`<div class="task-check-row"><input type="checkbox" data-subcheck="${i}" aria-label="${esc(x.text)}" ${x.done?'checked':''}><span class="${x.done?'task-done':''}">${esc(x.text)}${x.policyId?' · '+esc((x.policyAction==='revived'?'Revived':'Issued')+' · '+(get('policies',x.policyId)?.number||'Policy')+' · '+x.policyDate):''}</span></div>`).join(''):'<p class="muted">No subtasks added.</p>';
  const info=(label,value)=>`<div class="task-info"><strong>${label}</strong><span>${esc(value||'—')}</span></div>`;
  const content=`<div class="task-view">
  ${info('Title',r.title)}${info('Linked Customer',clientName(r.customer))}${customer?'<button type="button" class="secondary" id="nx-open-task-customer">Open Customer Profile</button>':''}${pinAvailable?'<button type="button" class="secondary" id="nx-pin-task-customer">'+(isPinned?'Unpin Assigned Customer':'Pin Customer to Assigned Staff')+'</button>':''}${info('Repeat',r.repeatUnit&&r.repeatUnit!=='none'?'Every '+r.repeatInterval+' '+r.repeatUnit+(r.repeatUnit==='weeks'&&r.repeatWeekdays?' · '+r.repeatWeekdays.split(',').map(day=>repeatWeekdayNames[Number(day)-1]).join(', '):''):'Does not repeat')}<div class="task-subtasks"><strong>Subtasks — tick to complete</strong>${rows}</div>
