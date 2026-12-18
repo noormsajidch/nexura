@@ -2,6 +2,9 @@
 'use strict';
 const app=document.getElementById('app');
 const roles=['admin','manager','staff','viewer'];
+const roleNames={admin:'Admin · Sales Manager / Senior Sales Manager',manager:'Manager',staff:'Staff · Sales Representative',viewer:'Viewer · Office Assistant / Clerk'};
+const delegation='/api/office-delegation';
+
 async function request(body,path='/api/admin/accounts'){
  const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
  const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Account request failed');return d;
@@ -10,24 +13,26 @@ async function load(){
  const host=document.getElementById('nx-account-management');if(!host)return;
  if(document.body.dataset.nxRole!=='super_admin'){host.textContent='Super Admin access required.';return;}
  try{
- const result=await request();if(!host.isConnected)return;
+ const result=await request();const linked=await request(null,delegation);if(!host.isConnected)return;
  const archived=host.dataset.archived==='true';
  host.replaceChildren();
  host.append(button(archived?'Show active accounts':'Show archived accounts',()=>{host.dataset.archived=String(!archived);load();}));
  const form=document.createElement('form'),email=document.createElement('input'),role=document.createElement('select'),submit=document.createElement('button');
  email.type='email';email.required=true;email.placeholder='Google account email';email.setAttribute('aria-label','Google account email');
- for(const v of roles)role.add(new Option(v,v));role.value='staff';role.setAttribute('aria-label','Account role');
+ for(const v of roles)role.add(new Option(roleNames[v],v));role.value='staff';role.setAttribute('aria-label','Account role');
  submit.textContent='Approve account';submit.className='primary';form.append(email,role,submit);host.append(form);
  form.onsubmit=async e=>{e.preventDefault();if(!confirm('Approve this Google account for its own isolated Work N Adapt workspace?'))return;submit.disabled=true;try{await request({action:'invite',email:email.value,role:role.value});await load();}catch(e){alert(e.message);submit.disabled=false;}};
  for(const u of result.users.filter(user=>Boolean(user.archived)===archived)){
  const row=document.createElement('div');row.className='panel';const name=document.createElement('p');const status=u.archived?'Archived':u.blocked||(u.block_at&&u.block_at<=Date.now()/1000)?'Blocked':u.status;
- name.textContent=[u.email,status,u.role,officeRoles[u.office_role],u.block_at&&'Block at '+new Date(u.block_at*1000).toLocaleString()].filter(Boolean).join(' · ');row.append(name);
+ const assistant=linked.assistants.find(item=>item.id===u.id);
+ name.textContent=[u.email,status,roleNames[u.role]||u.role,assistant?.code,officeRoles[u.office_role],u.block_at&&'Block at '+new Date(u.block_at*1000).toLocaleString()].filter(Boolean).join(' · ');row.append(name);
  if(u.role!=='super_admin'){
- const pick=document.createElement('select');for(const v of roles)pick.add(new Option(v,v));pick.value=u.role;
+ const pick=document.createElement('select');for(const v of roles)pick.add(new Option(roleNames[v],v));pick.value=u.role;
  const save=document.createElement('button');save.type='button';save.textContent='Update role';save.className='secondary';
  save.onclick=async()=>{if(!confirm('Change account role?'))return;save.disabled=true;try{await request({action:'role',id:u.id,role:pick.value});await load();}catch(e){alert(e.message);save.disabled=false;}};
  row.append(pick,save,button('Access Settings',()=>accessForm(u)));
- if(status==='active'&&u.office_role)row.append(button('Assign Office Work',()=>assign(u)));
+ if(status==='active'&&u.role==='viewer')row.append(button('Link Assistant / Clerk',()=>linkAssistant(u,result.users,assistant)));
+ if(status==='active'&&u.office_role&&u.role!=='viewer')row.append(button('Assign Office Work',()=>assign(u)));
  }host.append(row);
  }
  }catch(e){host.textContent=e.message;}
@@ -58,8 +63,21 @@ function accessForm(user){
   form.elements.blockAt.value=nxLocalDate(date)+'T'+date.toTimeString().slice(0,5);
  }
 }
-function assign(user){
- modal('Assign Office Work',select('kind','Work type',Object.entries(kinds).map(pair=>option(...pair)).join(''))+
+function linkAssistant(user,users,existing){
+ const supervisors=users.filter(item=>item.status==='active'&&!item.archived&&!item.blocked&&['super_admin','admin','manager','staff'].includes(item.role));
+ modal('Link Assistant / Clerk',
+  select('ownerId','Supervisor account',option('','Select supervisor')+supervisors.map(item=>option(item.id,item.email)).join(''),'required')+
+  field('code','Assistant Code','text','required maxlength="31" placeholder="A208285"'),async data=>{
+   await request({assistantId:user.id,ownerId:data.ownerId,code:data.code},delegation);
+   setTimeout(load,0);
+  });
+ const form=$('#editForm');
+ form.elements.ownerId.value=existing?.owner_id||'';
+ form.elements.code.value=existing?.code||'';
+}
+let showClosed=false;
+function assign(user,officeOnly=false){
+ modal('Assign Office Work',select('kind','Work type',Object.entries(kinds).filter(([kind])=>!officeOnly||kind!=='policy').map(pair=>option(...pair)).join(''))+
   field('title','Title','text','required maxlength="200"')+field('due','Due date','date')+note('instructions','Instructions for assignee'),async data=>{
    await request({...data,action:'assign',assignee:user.id},assignments);
   });
@@ -71,8 +89,17 @@ async function loadAssignments(){
   const result=await request(null,assignments);
   if(!host.isConnected)return;
   host.replaceChildren();
-  if(!result.records.length){host.textContent='No office assignments.';return;}
-  for(const record of result.records){
+  if(['super_admin','admin','manager','staff'].includes(document.body.dataset.nxRole)){
+   const list=await request(null,delegation);
+   if(!host.isConnected)return;
+   for(const user of list.assistants.filter(item=>item.owner_id===nxAccount.userId)){
+    host.append(button('Assign Work · '+user.code,()=>assign(user,true)));
+   }
+  }
+  host.append(button(showClosed?'Show active assignments':'Show approved archive',()=>{showClosed=!showClosed;loadAssignments();}));
+  const visible=result.records.filter(record=>(record.status==='Closed')===showClosed);
+  if(!visible.length){const empty=document.createElement('p');empty.textContent='No office assignments.';host.append(empty);return;}
+  for(const record of visible){
    const row=document.createElement('article');
    row.className='panel';
    const title=document.createElement('h3');
@@ -84,8 +111,8 @@ async function loadAssignments(){
    }
    const canSubmit=String(record.assignee_id)===String(nxAccount.userId)&&['Assigned','In progress'].includes(record.status);
    const canClose=String(record.owner_id)===String(nxAccount.userId)&&record.status==='Submitted';
-   if(canSubmit||canClose)row.append(button(canClose?'Review & close':'Update progress',()=>{
-    modal(record.title,select('status','Status',canClose?option('Closed','Closed'):option('In progress','In progress')+option('Submitted','Submit to office'))+
+   if(canSubmit||canClose)row.append(button(canClose?'Review & approve completion':'Update progress',()=>{
+    modal(record.title,select('status','Status',canClose?option('Closed','Approve & Archive'):option('In progress','In progress')+option('Submitted','Submit to office'))+
      (canSubmit?note('response','Work notes / result'):''),async data=>{
       await request({...data,action:'progress',id:record.id,revision:record.revision},assignments);
      });
