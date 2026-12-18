@@ -138,7 +138,7 @@ test('office assignments are private and scheduled blocks apply to existing sess
  let result=await req(path,undefined,{...staff,method:'GET'});
  const assignment=(await result.json()).records[0];
  assert.equal(assignment.title,'Prepare dispatch');
- assert.equal((await req(path,{...send,title:'Unauthorized'},staff)).status,400);
+ assert.equal((await req(path,{...send,title:'Unauthorized'},staff)).status,403);
  const progress={action:'progress',id:assignment.id,revision:1,status:'Submitted',response:'Ready for review'};
  assert.equal((await req(path,progress)).status,409);
  assert.equal((await req(path,progress,staff)).status,200);
@@ -161,4 +161,34 @@ test('duplicate staff registration is rejected per account while legacy records 
  assert.match((await duplicate.json()).error,/registration number/i);
  sql.prepare("INSERT INTO nx_account_records VALUES('owner','staff','registration-legacy',?,1)").run(JSON.stringify({id:'registration-legacy',nationalId:'001234'}));
  assert.equal((await write({id:'registration-legacy',nationalId:'001234',name:'Updated'},1)).status,200);
+});
+test('linked clerks can see and submit only their supervisor assignments, with owner-only approvals',async()=>{
+ const path='/api/office-assignments';
+ sql.exec(`INSERT INTO users VALUES
+  ('rep','rep-sub','staff','active','rep@example.test','Representative'),
+  ('clerk','clerk-sub','viewer','active','clerk@example.test','Clerk'),
+  ('unrelated','unrelated-sub','staff','active','unrelated@example.test','Other Representative');`);
+ const actor=async id=>({token:await cookie(id),actor:id});
+ const [rep,clerk,unrelated]=await Promise.all(['rep','clerk','unrelated'].map(actor));
+ const setup={assistantId:'clerk',ownerId:'rep',code:'A208285'};
+ assert.equal((await req('/api/office-delegation',setup,rep)).status,403);
+ assert.equal((await req('/api/office-delegation',setup)).status,200);
+ const send={action:'assign',assignee:'clerk',kind:'dispatch',title:'Prepare head office dispatch'};
+ assert.equal((await req(path,send,unrelated)).status,403);
+ assert.equal((await req(path,send,rep)).status,200);
+ assert.equal((await req(path,{...send,kind:'policy'},rep)).status,403);
+ const view=async auth=>(await (await req(path,undefined,{...auth,method:'GET'})).json()).records;
+ const [record]=await view(clerk);
+ assert.equal(record.owner_id,'rep');
+ assert.equal((await view(unrelated)).length,0);
+ assert.equal((await req('/api/cloud/records?collection=staff',undefined,{...clerk,method:'GET'})).status,403);
+ const progress={action:'progress',id:record.id,revision:1,status:'Submitted'};
+ assert.equal((await req(path,{...progress,status:'Closed'},clerk)).status,403);
+ assert.equal((await req(path,progress,clerk)).status,200);
+ const approve={...progress,status:'Closed',revision:2};
+ assert.equal((await req(path,approve,unrelated)).status,409);
+ assert.equal((await req(path,approve,rep)).status,200);
+ assert.equal((await view(clerk))[0].status,'Closed');
+ assert.equal((await req('/api/office-delegation',{...setup,ownerId:'unrelated'})).status,200);
+ assert.deepEqual(await view(clerk),[]);
 });
