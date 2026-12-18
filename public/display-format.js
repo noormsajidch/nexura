@@ -15,12 +15,12 @@ function nxClock(hour, minute) {
 function nxDateDisplay(value) {
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) return '';
-    return nxOfficeDayFormat.format(value).replaceAll('/', '') + ' | ' + nxOfficeTimeFormat.format(value);
+    return nxOfficeDayFormat.format(value) + ' | ' + nxOfficeTimeFormat.format(value);
   }
   return String(value ?? '').replace(/(?<![\w+/-])(\d{4})-(\d{2})-(\d{2})(?:(?:T| \| | )(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?(?: ([AP]M))?)?(?![\w/-])/g,
     (match, year, month, day, hour, minute, zone, period) => {
       if (Number(month) < 1 || Number(month) > 12 || Number(day) < 1 || Number(day) > 31) return match;
-      const date = day + month + year;
+      const date = [day, month, year].join('/');
       if (!hour) return date;
       if (Number(hour) > 23 || Number(minute) > 59) return match;
       if (zone) return nxDateDisplay(new Date(match)) || match;
@@ -38,7 +38,7 @@ function nxReportDisplay(value, header) {
   return nxDateDisplay(text);
 }
 function nxDisplaySortKey(value) {
-  return String(value).replace(/^(\d{2})(\d{2})(\d{4})(?: \| (\d{2}):(\d{2}) (AM|PM))?$/i, (_, day, month, year, hour, minute, period) =>
+  return String(value).replace(/^(\d{2})\/?(\d{2})\/?(\d{4})(?: \| (\d{2}):(\d{2}) (AM|PM))?$/i, (_, day, month, year, hour, minute, period) =>
     year + '-' + month + '-' + day + (hour ? 'T' + String(Number(hour) % 12 + (period.toUpperCase() === 'PM' ? 12 : 0)).padStart(2, '0') + ':' + minute : ''));
 }
 (() => {

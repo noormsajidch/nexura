@@ -296,7 +296,8 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
 .nx-brand-work {color:#2563eb}
 .nx-brand-lockup .nx-brand-accent {
   color:transparent!important;
-  background:linear-gradient(54deg,#2563eb 0 38%,#0a917f 43% 57%,#2563eb 62% 100%);
+  font-weight:500;
+  background:linear-gradient(90deg,#0f766e 0 30%,#111 42% 58%,#2563eb 70% 100%);
   background-clip:text;
 }
 .nx-brand-tagline {display:block; color:#000!important; font-size:clamp(8px,2.35vw,12px)!important; text-align:justify; text-align-last:justify}
