@@ -330,3 +330,6 @@ input[type=checkbox]:disabled {opacity:.65; cursor:default}
 .nx-date-preview[hidden] {display:none}
 .nx-switch input[type=checkbox] {width:100%!important;height:100%!important}
 @media (forced-colors:active) {.nx-brand-lockup .nx-brand-accent {color:CanvasText!important;background:none}}
+
+.nx-todo-warning{display:inline-block;font-size:1em;line-height:1}
+@media(max-width:700px){.tabs.nx-todo-views{grid-template-columns:repeat(2,minmax(0,1fr))!important}}

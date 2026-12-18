@@ -938,7 +938,7 @@ th{background:#e9f1fb}
 <body>
 <header class="report-header"><h1 dir="auto">${escape(reportHeading())}</h1><div class="report-meta">${escape(nxReportMetadata(identity,stamp()))}</div></header>
 ${htmlTable()}
-<footer class="report-footer"><strong>WORK N ADAPT</strong><br><small>Tech That Works Your Way</small></footer>
+<footer class="report-footer"><strong>Work N Adapt</strong><br><small>Tech That Works Your Way</small></footer>
 </body>
 </html>`;
     }
