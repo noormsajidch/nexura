@@ -5,6 +5,24 @@ const read=name=>{try{return localStorage.getItem(storageKey()+name);}catch{retu
 const write=(name,value)=>{try{localStorage.setItem(storageKey()+name,value);}catch{}};
 const message="Check today's To-Do's, Head Office Dispatch and Finance reminders.";
 let notifying=false;
+const officeClock=new Intl.DateTimeFormat('en-GB',{timeZone:nxOfficeTimezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const shown=new Set();
+function timedAlerts(current){
+ const today=nxOfficeDay(current), time=officeClock.format(current);
+ const minute=value=>Number(value.slice(0,2))*60+Number(value.slice(3));
+ return db.tasks.filter(task=>!task.policy&&!task.deletedAt&&task.status!=='Completed').flatMap(task=>{
+  const scheduled=[['Due',nxTaskDue(task)],['Reminder',task.reminder||'']];
+  const eligible=scheduled.filter(([,value])=>{
+   if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)||!value.startsWith(today+'T'))return false;
+   const age=minute(time)-minute(value.slice(11));
+   return age>=0&&age<=5;
+  });
+  return [...new Set(eligible.map(([,value])=>value))].map(value=>({
+   key:JSON.stringify([task.id,value]),title:task.title,value,
+   label:eligible.filter(([,date])=>date===value).map(([label])=>label).join(' / ')
+  }));
+ });
+}
 const sections=["To-Do's","Head Office Dispatch","Finance"];
 
 // Estimate sunrise for Karachi using solar declination and the equation of time.
@@ -28,7 +46,7 @@ function reportRows(from,to){
  const firstDate=(...dates)=>dates.filter(Boolean).sort()[0]||'';
  const tasks=db.tasks.filter(task=>!task.policy&&!task.deletedAt&&task.status!=='Completed'&&
   [task.due,task.reminder?.slice(0,10)].filter(Boolean).some(inRange))
-  .map(task=>[sections[0],firstDate(...[task.due,task.reminder?.slice(0,10)].filter(date=>date&&inRange(date))),task.title,task.reminder||'', '',task.note||'']);
+  .map(task=>[sections[0],firstDate(...[nxTaskDue(task),task.reminder].filter(date=>date&&inRange(date.slice(0,10)))),task.title,task.reminder||'', '',task.note||'']);
  const dispatches=window.NexuraOfficeTools.pendingDispatchRows(db.dispatches,from,to)
   .map(([date,title,index,item])=>[sections[1],date,title+' #'+index,'','',item]);
  const finance=db.cashbooks.filter(book=>!book.deletedAt&&bookBalance(book.id)<0&&
@@ -50,65 +68,97 @@ function printReminders(){
  $('#editForm [type=submit]').textContent='Print All / Save PDF';
 }
 
-async function browserNotice(today){
- if(notifying||!window.Notification||Notification.permission!=='granted'||read('notifications')!=='enabled'||read('notified')===today)return;
+async function browserNotice(key,title,body){
+ if(notifying||!window.Notification||Notification.permission!=='granted'||read('notifications')!=='enabled'||read('notified:'+key))return;
  notifying=true;
- const options={body:message,tag:'work-n-adapt-office-reminders'};
+ const options={body,tag:'work-n-adapt-'+key};
  try{
   if(navigator.serviceWorker){
    const registration=await navigator.serviceWorker.register('/office-notification-worker.js');
-   if(!registration.active)return;
-   if(!available())return;
-   await registration.showNotification('Work N Adapt — Office reminders',options);
+   if(!registration.active||!available())return;
+   await registration.showNotification(title,options);
   }else{
-   new Notification('Work N Adapt — Office reminders',options);
+   new Notification(title,options);
   }
-  write('notified',today);
+  write('notified:'+key,'1');
  }catch{
   // The in-app reminder remains available when device alerts are unavailable.
  }finally{notifying=false;}
 }
-function check(){
- if(!available()){document.getElementById('nx-today-reminder')?.remove();return;}
- const today=nxOfficeDay();
- const showBanner=Date.now()>=sunrise(today)&&read('reviewed')!==today;
- if(showBanner)browserNotice(today);
- const dashboard=document.getElementById('nx-dashboard-reminders');
- if(dashboard&&!dashboard.firstChild){
-  const print=document.createElement('button');
-  print.type='button';print.className='secondary';
-  print.textContent='Print Pending Office Reminders';print.onclick=printReminders;
-  dashboard.append(print);
- }
- if(document.hidden||!showBanner||document.getElementById('nx-today-reminder'))return;
- const box=document.createElement('section');box.id='nx-today-reminder';box.className='panel nx-office-reminder';
- const heading=document.createElement('strong');heading.textContent='Good morning';box.append(heading);
- const description=document.createElement('p');description.textContent=message;box.append(description);
- const actions=document.createElement('div');actions.className='row start';box.append(actions);
- const open=(module,section)=>{tile=module;tab=section;subtab='';render();window.scrollTo(0,0);};
- function button(label,fn){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.onclick=fn;actions.append(b);}
- button("To-Do's",()=>open(6,"To-Do's"));
- button('Head Office Dispatch',()=>open(4,'Head Office Dispatch'));
- button('Finance',()=>open(3,'Payment Reminder'));
- button('Print All',printReminders);
- if(window.Notification&&Notification.permission!=='denied'&&read('notifications')!=='enabled'){
-  button('Enable device alerts',async event=>{
-   const control=event.currentTarget;
-   try{
-    if(await Notification.requestPermission()!=='granted')return;
-    write('notifications','enabled');
-    control.remove();
-    browserNotice(today);
-   }catch{}
-  });
- }
- button('Dismiss for today',()=>{write('reviewed',today);box.remove();});
+function topPanel(){
+ let box=document.getElementById('nx-today-reminder');
+ if(box)return box;
+ box=document.createElement('section');box.id='nx-today-reminder';box.className='panel nx-office-reminder';
+ box.innerHTML='<div class="row start" id="nx-reminder-summary"></div><div id="nx-timed-alerts" aria-live="polite"></div>';
  document.querySelector('.layout')?.before(box);
+ return box;
+}
+function button(host,label,fn){
+ const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.onclick=fn;host.append(b);
+}
+function check(){
+ if(!available()){
+  document.getElementById('nx-today-reminder')?.remove();
+  shown.clear();
+  return;
+ }
+ const current=new Date(),today=nxOfficeDay(current);
+ const overview=tile===6&&tab==='Dashboard';
+ const review=overview&&current>=sunrise(today)&&read('reviewed')!==today;
+ const alerts=timedAlerts(current);
+ const previous=document.getElementById('nx-today-reminder');
+ if(!overview&&!alerts.length&&!previous?.querySelector('#nx-timed-alerts').children.length){
+  previous?.remove();
+  return;
+ }
+ const box=topPanel();
+ const summary=box.querySelector('#nx-reminder-summary');
+ const state=JSON.stringify([today,overview,review,read('notifications')]);
+ if(summary.dataset.state!==state){
+  summary.dataset.state=state;
+  summary.replaceChildren();
+  if(review){
+   const heading=document.createElement('strong');heading.textContent='Daily Office Reminders';summary.append(heading);
+   const open=(module,section)=>{tile=module;tab=section;subtab='';render();window.scrollTo(0,0);};
+   button(summary,"To-Do's",()=>open(6,"To-Do's"));
+   button(summary,'Head Office Dispatch',()=>open(4,'Head Office Dispatch'));
+   button(summary,'Finance',()=>open(3,'Payment Reminder'));
+   button(summary,'Dismiss for today',()=>{write('reviewed',today);check();});
+  }
+  if(overview){
+   button(summary,'Print Pending Office Reminders',printReminders);
+   if(window.Notification&&Notification.permission!=='denied'&&read('notifications')!=='enabled'){
+    button(summary,'Enable device alerts',async ()=>{
+     try{
+      if(await Notification.requestPermission()!=='granted')return;
+      write('notifications','enabled');
+      check();
+     }catch{}
+    });
+   }
+  }
+ }
+ const timed=box.querySelector('#nx-timed-alerts');
+ for(const alert of alerts){
+  if(shown.has(alert.key))continue;
+  shown.add(alert.key);
+  const line=document.createElement('div');line.className='row start';
+  const text=document.createElement('strong');text.textContent=alert.label+' • '+alert.title+' • '+nxDateDisplay(alert.value);line.append(text);
+  button(line,'Dismiss',()=>{line.remove();check();});
+  timed.append(line);
+ }
+ box.hidden=!summary.children.length&&!timed.children.length;
+ const pending=alerts.find(alert=>!read('notified:task:'+alert.key));
+ if(pending){
+  browserNotice('task:'+pending.key,'Work N Adapt — Scheduled tasks','A task is due or has a scheduled reminder. Open Work N Adapt to review it.');
+ }else if(review){
+  browserNotice('daily:'+today,'Work N Adapt — Office reminders',message);
+ }
 }
 new MutationObserver(check).observe(document.body,{attributes:true,attributeFilter:['class','data-nx-role']});
 new MutationObserver(check).observe(document.getElementById('app'),{childList:true});
 window.addEventListener('focus',check);
 document.addEventListener('visibilitychange',check);
-setInterval(check,60000);
+setInterval(check,15000);
 check();
 })();
