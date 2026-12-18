@@ -1,5 +1,5 @@
 # Work N Adapt
 
-Tech that works your way.
+Tech That Works Your Way.
 
 Development is connected to Cloudflare.

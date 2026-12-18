@@ -281,7 +281,7 @@ function proposalReview(c,proposalId=''){
    'table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:10pt}td,th{border:1px solid #cbd5e1;padding:4px;overflow-wrap:anywhere;text-align:start}th{background:#eef3f9}footer{margin-top:14pt;border-top:1px solid #cbd5e1;padding-top:8pt;break-inside:avoid}</style></head><body>'+
    '<h1>'+esc(title)+' — '+esc(c.name)+'</h1><div class="layout">'+(tableHtml?'<div class="facts">'+tableHtml+'</div>':'')+
    (showDiscussion?'<div class="discussion"><h2>Discussion Details</h2>'+detail+'</div>':'')+'</div>'+
-   '<footer>'+esc(generatedLine())+'<br>'+esc(contactLine())+'<br><small>WORK N ADAPT · Tech That Works Your Way</small></footer></body></html>');
+   '<footer>'+esc(generatedLine())+'<br>'+esc(contactLine())+'<br><small>Work N Adapt · Tech That Works Your Way</small></footer></body></html>');
   win.document.close();win.focus();win.print();
  },actions);
  const share=btn('Share via WhatsApp',()=>{

@@ -96,6 +96,22 @@ function topPanel(){
 function button(host,label,fn){
  const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.onclick=fn;host.append(b);
 }
+function bindPendingActions(){
+ const actions=document.getElementById('nx-pending-office-actions');
+ if(!actions||actions.children.length)return;
+ button(actions,'Print Pending Office Reminders',printReminders);
+ if(window.Notification&&Notification.permission!=='denied'&&read('notifications')!=='enabled'){
+  button(actions,'Enable device alerts',async event=>{
+   const control=event.currentTarget;
+   try{
+    if(await Notification.requestPermission()!=='granted')return;
+    write('notifications','enabled');
+    control.remove();
+    check();
+   }catch{}
+  });
+ }
+}
 function check(){
  if(!available()){
   document.getElementById('nx-today-reminder')?.remove();
@@ -103,17 +119,18 @@ function check(){
   return;
  }
  const current=new Date(),today=nxOfficeDay(current);
+ bindPendingActions();
  const overview=tile===6&&tab==='Dashboard';
  const review=overview&&current>=sunrise(today)&&read('reviewed')!==today;
  const alerts=timedAlerts(current);
  const previous=document.getElementById('nx-today-reminder');
- if(!overview&&!alerts.length&&!previous?.querySelector('#nx-timed-alerts').children.length){
+ if(!review&&!alerts.length&&!previous?.querySelector('#nx-timed-alerts').children.length){
   previous?.remove();
   return;
  }
  const box=topPanel();
  const summary=box.querySelector('#nx-reminder-summary');
- const state=JSON.stringify([today,overview,review,read('notifications')]);
+ const state=JSON.stringify([today,review]);
  if(summary.dataset.state!==state){
   summary.dataset.state=state;
   summary.replaceChildren();
@@ -124,18 +141,6 @@ function check(){
    button(summary,'Head Office Dispatch',()=>open(4,'Head Office Dispatch'));
    button(summary,'Finance',()=>open(3,'Payment Reminder'));
    button(summary,'Dismiss for today',()=>{write('reviewed',today);check();});
-  }
-  if(overview){
-   button(summary,'Print Pending Office Reminders',printReminders);
-   if(window.Notification&&Notification.permission!=='denied'&&read('notifications')!=='enabled'){
-    button(summary,'Enable device alerts',async ()=>{
-     try{
-      if(await Notification.requestPermission()!=='granted')return;
-      write('notifications','enabled');
-      check();
-     }catch{}
-    });
-   }
   }
  }
  const timed=box.querySelector('#nx-timed-alerts');
