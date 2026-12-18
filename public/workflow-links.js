@@ -9,14 +9,14 @@
  const destinations = [[6,'Dashboard'],...tiles.map((title,index)=>[index,title])];
  const name = (record,label) => [record.title||record.name||record.number||record.date||label,record.code].filter(Boolean).join(' · ');
  const find = (collection,key) => Object.hasOwn(modules,collection)?get(collection,key):null;
- const valid = (collection,key) => {const record=find(collection,key);return Boolean(record&&!record.deletedAt);};
+ const valid = (collection,key) => {const record=find(collection,key);return Boolean(record&&!record.deletedAt&&(collection!=='customRows'||get('customLists',record.listId)&&!get('customLists',record.listId).deletedAt));};
  const same = (entry,collection,key) => entry.collection===collection&&entry.recordId===key;
  const button = (label,action,key='') => '<button type="button" class="secondary small" data-workflow="'+action+'" data-key="'+esc(key)+'">'+esc(label)+'</button>';
  const sortLinks = items=>[...items].sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
  const allowedTiles = ()=>destinations.filter(([index])=>index!==5||['admin','super_admin'].includes(document.body.dataset.nxRole));
 
  function recordOptions(collection,exclude){
-  return option('','Select record')+(db[collection]||[]).filter(record=>!record.deletedAt&&record.id!==exclude).map(record=>{
+  return option('','Select record')+(db[collection]||[]).filter(record=>valid(collection,record.id)&&record.id!==exclude).map(record=>{
    const label=name(record,modules[collection][1]);
    const number=record.number&&record.number!==label?record.number:'';
    return option(record.id,[label,number].filter(Boolean).join(' · '));

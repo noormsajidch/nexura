@@ -57,7 +57,7 @@ function dispatchProfile(key){
 }
 function dispatchForm(key,seed={}){
  const old=get('dispatches',key),r=old||seed;
- modal(old?'Edit Dispatch':'New Head Office Dispatch',field('title','Dispatch Title','text','required maxlength="200"')+field('date','Dispatch date','date','required')+note('note','Note')+'<div id="nx-dispatch-items"></div><button type="button" class="secondary" id="nx-add-dispatch-item">+ Add Record</button>',d=>{
+ modal(old?'Edit Dispatch':'New Head Office Dispatch',field('title','Dispatch Title','text','required maxlength="200"')+field('date','Dispatch date','date','required')+'<p id="nx-dispatch-date-preview"></p>'+note('note','Note')+'<div id="nx-dispatch-items"></div><button type="button" class="secondary" id="nx-add-dispatch-item">+ Add Record</button>',d=>{
   d.entries=[...document.querySelectorAll('.nx-dispatch-item')].map(row=>({
    done:row.dataset.done==='true',
    name:row.querySelector('[data-dispatch-name]').value.trim(),
@@ -84,6 +84,10 @@ function dispatchForm(key,seed={}){
   f.prepend(openFile);
  }
  f.elements.date.value=r.date||now();f.elements.title.value=r.title||'Head Office Dispatch';f.elements.note.value=r.note||'';
+ const preview=$('#nx-dispatch-date-preview');
+ const showDate=()=>{preview.textContent=f.elements.date.value?'Dispatch date: '+nxDateDisplay(f.elements.date.value):'Choose a dispatch date';};
+ f.elements.date.addEventListener('input',showDate);
+ showDate();
  const host=$('#nx-dispatch-items');
  const renumber=()=>[...host.children].forEach((row,index)=>row.querySelector('legend').textContent='Record '+(index+1));
  function append(record={}){
@@ -125,10 +129,10 @@ function pendingDispatchPrint(){
  $('#editForm [type=submit]').textContent='Print / Save PDF';
 }
 function dispatchText(r,includeHeading=true){
- const heading=[String(r.title||'Head Office Dispatch').trim()||'Head Office Dispatch',String(r.date||'').trim()].filter(Boolean).join(' - ');
+ const heading=[String(r.title||'Head Office Dispatch').trim()||'Head Office Dispatch',nxDateDisplay(r.date).trim()].filter(Boolean).join(' - ');
  const noteText=String(r.note||'').trim();
  const items=dispatchOrder(dispatchEntries(r)).map(({entry,index})=>(index+1)+'. '+dispatchEntryText(entry).trim().replace(/^\d+[.)]\s*/,'')+(entry.done?' [Completed]':'')).join('\n');
- return [includeHeading?heading:String(r.date||''),noteText?'Note: '+noteText:'',items].filter(Boolean).join('\n\n');
+ return [includeHeading?heading:nxDateDisplay(r.date),noteText?'Note: '+noteText:'',items].filter(Boolean).join('\n\n');
 }
 function share(r){const message=dispatchText(r);if(!confirm('Share this dispatch text with a recipient you select in WhatsApp? Check confidential details first.'))return;window.open('https://wa.me/?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');}
 function printDispatch(r){const who=window.NexuraReportIdentity?.get()||{};const popup=window.open('','_blank');if(!popup){alert('Allow popups to print or save PDF.');return;}popup.opener=null;popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(r.title)+'</title><style>body{font:11px Arial;margin:14px}header{display:flex;justify-content:space-between;gap:12px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.35}footer{text-align:center;font-size:11px;margin-top:20px}@page{margin:8mm}</style></head><body><h1 dir="auto">'+esc(r.title||'Head Office Dispatch')+' — Dispatch Report</h1><header>'+esc(nxReportMetadata(who,nxFormatDateTime()))+'</header><pre>'+esc(dispatchText(r,false))+'</pre><footer><strong>WORK N ADAPT</strong><br><small>Tech That Works Your Way</small></footer></body></html>');popup.document.close();popup.focus();popup.print();}
@@ -169,12 +173,12 @@ if(!list||list.deletedAt){
   button(showArchivedLists?'Active Lists':'Archived Lists','toggle-list-archive')+
   (showArchivedLists?'':button('+ Create List','new-list'))+'</div>'+
   table(['List','Staff','Client','Action'],visible,r=>row([r.title,staffName(r.staff),clientName(r.customer)],
-   button('Open','open-list',r.id)+button(r.archivedAt?'Restore':'Archive','archive-list',r.id)))+'</div>';
+   button('Open','open-list',r.id)))+'</div>';
  return;
 }
 const visible=db.customRows.filter(r=>r.listId===list.id&&!r.deletedAt&&(list.archivedAt||Boolean(r.archivedAt)===showArchivedRows));
 host.innerHTML='<div class="panel"><div class="row"><h3>'+esc(list.title)+(list.archivedAt?' (Archived)':'')+'</h3>'+
- button('All Lists','back')+button(list.archivedAt?'Restore List':'Archive List','archive-list',list.id)+
+ button('All Lists','back')+button(list.archivedAt?'Restore List':'Archive List','archive-list',list.id)+(writable()?button('Delete List','delete-list',list.id):'')+
  (list.archivedAt?'':button('Edit Fields','edit-list',list.id)+button('+ Add Record','new-row',list.id)+button('Create Task / Reminder','reminder',list.id)+
   button(showArchivedRows?'Active Records':'Archived Records','toggle-row-archive'))+
  '</div><p class="muted">Staff: '+esc(staffName(list.staff))+' | Client: '+esc(clientName(list.customer))+'</p>'+
@@ -185,6 +189,12 @@ host.querySelector('table').dataset.reportTitle=list.title+' — Custom Report'+
 function officeClick(e){const b=e.target.closest('[data-office-action]');if(!b)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='profile-dispatch'){dispatchProfile(k);return;}if(a==='print-pending-dispatch'){pendingDispatchPrint();return;}if(a==='open-list'){selected=k;showArchivedRows=false;render();return;}if(a==='back'){selected='';render();return;}if(['share','print','download-dispatch'].includes(a)){const r=get('dispatches',k);if(r&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:a==='print'?printDispatch:downloadDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(a==='toggle-list-archive'){showArchivedLists=!showArchivedLists;render();return;}
 if(a==='toggle-row-archive'){showArchivedRows=!showArchivedRows;render();return;}
 if(!writable())return;
+if(a==='delete-list'){
+ const list=get('customLists',k);
+ if(!list||list.deletedAt||!confirm('Delete the custom list “'+list.title+'” and remove its records from view?'))return;
+ if(persist('customLists',{...list,deletedAt:new Date().toISOString()},list)){selected='';showArchivedRows=false;render();}
+ return;
+}
 const archives={'archive-dispatch':'dispatches','archive-list':'customLists','archive-row':'customRows'};
 if(Object.hasOwn(archives,a)){
  const collection=archives[a],record=get(collection,k);
@@ -207,5 +217,5 @@ $('#app').addEventListener('change',event=>{
 });
 $('#app').addEventListener('click',officeClick);
 $('#modalBody').addEventListener('click',officeClick);
-window.NexuraOfficeTools=Object.freeze({render,newListForStaff:key=>{listForm('');if($('#editForm')?.elements.staff)$('#editForm').elements.staff.value=key;},openListInProfile:key=>{const list=get('customLists',key);if(!list||list.deletedAt||list.archivedAt)return;const body=$('#modalBody');body.innerHTML='<div class="row"><h2>'+esc(list.title)+'</h2><button id="closeModal" class="secondary">Close</button></div><button class="primary" id="nx-profile-list-add">+ Add Record</button><button class="secondary" id="nx-profile-list-edit">Edit Fields</button><button class="secondary" id="nx-profile-list-reminder">Create Task / Reminder</button>'+table([...list.fields.map(f=>f.label),'Complete','Action'],db.customRows.filter(r=>r.listId===key&&!r.deletedAt&&!r.archivedAt),r=>row([...list.fields.map(f=>r.values?.[f.id]??''),r.completed==='Yes'?'Yes':'No'],'<button class="secondary" data-profile-row="'+esc(r.id)+'">Edit</button>'));$('#closeModal').onclick=closeModal;$('#nx-profile-list-add').onclick=()=>entryForm(list);$('#nx-profile-list-edit').onclick=()=>listForm(key);$('#nx-profile-list-reminder').onclick=()=>reminder(list);body.querySelectorAll('[data-profile-row]').forEach(b=>b.onclick=()=>entryForm(list,b.dataset.profileRow));$('#modal').classList.remove('hidden');},openDispatch:dispatchProfile,dispatchFile:key=>{if(!writable())return;const f=get('files',key);if(!f||f.deletedAt)return;if(!f.number){alert('Sync the file to receive its official file number before dispatch.');return;}const prior=db.dispatches.filter(d=>d.fileId===key);if(prior.length&&!confirm('This file already has a dispatch. Create another dispatch?'))return;dispatchForm('',{fileId:f.id,taskId:f.taskId||'',staff:f.staff||'',customer:f.customer||'',title:'Head Office Dispatch',date:now(),items:'File '+f.number+' — '+f.title+' — '+(f.name||'')});},openList:key=>{selected=key;render();},openRow:(listId,key)=>{selected=listId;render();const list=get('customLists',listId);if(list)entryForm(list,key);}});
+window.NexuraOfficeTools=Object.freeze({render,pendingDispatchRows,newListForStaff:key=>{listForm('');if($('#editForm')?.elements.staff)$('#editForm').elements.staff.value=key;},openListInProfile:key=>{const list=get('customLists',key);if(!list||list.deletedAt||list.archivedAt)return;const body=$('#modalBody');body.innerHTML='<div class="row"><h2>'+esc(list.title)+'</h2><button id="closeModal" class="secondary">Close</button></div><button class="primary" id="nx-profile-list-add">+ Add Record</button><button class="secondary" id="nx-profile-list-edit">Edit Fields</button><button class="secondary" id="nx-profile-list-reminder">Create Task / Reminder</button>'+table([...list.fields.map(f=>f.label),'Complete','Action'],db.customRows.filter(r=>r.listId===key&&!r.deletedAt&&!r.archivedAt),r=>row([...list.fields.map(f=>r.values?.[f.id]??''),r.completed==='Yes'?'Yes':'No'],'<button class="secondary" data-profile-row="'+esc(r.id)+'">Edit</button>'));$('#closeModal').onclick=closeModal;$('#nx-profile-list-add').onclick=()=>entryForm(list);$('#nx-profile-list-edit').onclick=()=>listForm(key);$('#nx-profile-list-reminder').onclick=()=>reminder(list);body.querySelectorAll('[data-profile-row]').forEach(b=>b.onclick=()=>entryForm(list,b.dataset.profileRow));$('#modal').classList.remove('hidden');},openDispatch:dispatchProfile,dispatchFile:key=>{if(!writable())return;const f=get('files',key);if(!f||f.deletedAt)return;if(!f.number){alert('Sync the file to receive its official file number before dispatch.');return;}const prior=db.dispatches.filter(d=>d.fileId===key&&!d.deletedAt);const dates=[...new Set(prior.map(d=>nxDateDisplay(d.date)).filter(Boolean))];if(prior.length&&!confirm('This file already has a dispatch'+(dates.length?' on '+dates.join(', '):'')+'. Create another dispatch?'))return;dispatchForm('',{fileId:f.id,taskId:f.taskId||'',staff:f.staff||'',customer:f.customer||'',title:'Head Office Dispatch',date:now(),items:'File '+f.number+' — '+f.title+' — '+(f.name||'')});},openList:key=>{selected=key;render();},openRow:(listId,key)=>{selected=listId;render();const list=get('customLists',listId);if(list)entryForm(list,key);}});
 })();
