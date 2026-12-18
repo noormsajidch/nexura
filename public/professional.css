@@ -294,3 +294,42 @@ body.nx-workspace-mode #nav #nx-menu-toggle{background:#1E293B!important;color:w
 .nx-save-toast{position:fixed;z-index:10000;bottom:20px;right:20px;max-width:calc(100vw - 40px);box-shadow:0 4px 14px #13251a26}
 .nx-save-toast[hidden]{display:none!important}
 #nx-issued-number{display:block;font-size:1.5rem;font-weight:700;margin:6px 0 12px}
+
+.nx-brand-lockup {display:inline-grid; inline-size:max-content; max-inline-size:100%; justify-items:stretch}
+.nx-brand-lockup .nx-logo-title {font-size:clamp(18px,5.3vw,28px)!important; white-space:nowrap; margin:0}
+.nx-brand-work {color:#2563eb}
+.nx-brand-lockup .nx-brand-accent {
+  color:transparent!important;
+  background:linear-gradient(54deg,#2563eb 0 38%,#0a917f 43% 57%,#2563eb 62% 100%);
+  background-clip:text;
+}
+.nx-brand-tagline {display:block; color:#000!important; font-size:clamp(8px,2.35vw,12px)!important; text-align:justify; text-align-last:justify}
+form .grid > *, .nx-custom-field > *, .nx-dispatch-item > * {min-inline-size:0}
+form label {overflow-wrap:anywhere}
+form .grid :is(input,select,textarea):not([type=checkbox]):not([type=radio]) {box-sizing:border-box; max-inline-size:100%}
+.nx-file-dispatch-dates {font-size:.875rem; white-space:normal}
+input[type=checkbox] {
+  appearance:none!important; display:inline-grid!important; place-content:center;
+  box-sizing:border-box; width:1.25rem!important; height:1.25rem!important;
+  flex:0 0 1.25rem; vertical-align:middle; padding:0!important;
+  border:2px solid #526682!important; border-radius:.25rem!important;
+  background:#fff!important; color:#fff; cursor:pointer;
+}
+input[type=checkbox]:checked, input[type=checkbox]:indeterminate {
+  background:#1d4ed8!important; border-color:#1d4ed8!important;
+}
+input[type=checkbox]:checked::before {
+  content:''; width:.3rem; height:.58rem; border:solid currentColor;
+  border-width:0 2.5px 2.5px 0; transform:translateY(-.07rem) rotate(45deg);
+}
+input[type=checkbox]:indeterminate::before {content:''; width:.65rem; border-top:2.5px solid currentColor}
+input[type=checkbox]:focus-visible {outline:3px solid #60a5fa!important; outline-offset:3px}
+input[type=checkbox]:disabled {opacity:.65; cursor:default}
+@media (forced-colors:active) {input[type=checkbox] {appearance:auto!important} input[type=checkbox]::before {display:none}}
+
+.nx-office-reminder {margin:12px auto; max-width:960px; border-inline-start:4px solid #2563eb}
+
+.nx-date-preview {display:block; font-variant-numeric:tabular-nums; color:#475569}
+.nx-date-preview[hidden] {display:none}
+.nx-switch input[type=checkbox] {width:100%!important;height:100%!important}
+@media (forced-colors:active) {.nx-brand-lockup .nx-brand-accent {color:CanvasText!important;background:none}}

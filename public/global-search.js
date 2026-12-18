@@ -1,7 +1,8 @@
 (()=>{'use strict';
 const groups={tasks:'Tasks / Diary',staff:'Staff / Team',criteria:'Criteria',targets:'Targets',performanceEntries:'Previous Performance',customers:'Customers / Clients',policies:'Policies',cashbooks:'Cashbooks',transactions:'Transactions',files:'File Records',dispatches:'Head Office Dispatch',customLists:'Custom Lists',customRows:'Custom List Records'};
 let query='';
-function go(c,k){if(document.body.classList.contains('nx-session-locked'))return;const r=get(c,k);if(!r||r.deletedAt)return;subtab='';selectedBook='';switch(c){
+const visible=(collection,record)=>Boolean(record&&!record.deletedAt&&(collection!=='customRows'||get('customLists',record.listId)&&!get('customLists',record.listId).deletedAt));
+function go(c,k){if(document.body.classList.contains('nx-session-locked'))return;const r=get(c,k);if(!visible(c,r))return;subtab='';selectedBook='';switch(c){
 case'tasks':tile=0;tab='Diary / Tasks';render();taskView(k);break;
 case'staff':tile=1;tab='';render();staffProfile(k);break;
 case'criteria':case'targets':tile=1;tab='Targets / Performance / Criteria';subtab=c==='criteria'?'Criteria':'Target';render();criterionForm(c==='targets',k);break;
@@ -36,7 +37,7 @@ function renderSearch(){
   if(!q&&!module.value)return;
   for(const [collection,label] of Object.entries(groups)){
    if(module.value&&module.value!==collection)continue;
-   const matches=(db[collection]||[]).filter(r=>!r.deletedAt&&(!q||JSON.stringify(r).toLowerCase().includes(q))).map(r=>({
+   const matches=(db[collection]||[]).filter(r=>visible(collection,r)&&(!q||JSON.stringify(r).toLowerCase().includes(q)||Object.values(r).some(value=>typeof value==='string'&&nxDateDisplay(value).toLowerCase().includes(q)))).map(r=>({
     record:r,
     name:r.title||r.name||r.number||r.date||r.cutoff||Object.values(r.values||{}).join(' · ')||label
    }));
@@ -64,5 +65,5 @@ function renderSearch(){
  $('#nx-global-reset').onclick=()=>{input.value=module.value=sort.value='';draw();input.focus();};
  draw();
 }
-window.NexuraGlobalSearch=Object.freeze({render:renderSearch,go,viewRecord:(c,k)=>{const r=get(c,k);if(r&&!r.deletedAt)detail(c,r);}});renderSearch();
+window.NexuraGlobalSearch=Object.freeze({render:renderSearch,go,viewRecord:(c,k)=>{const r=get(c,k);if(visible(c,r))detail(c,r);}});renderSearch();
 })();

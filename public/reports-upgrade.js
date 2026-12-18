@@ -183,7 +183,8 @@
     let value=copy.textContent.trim();
     if(/channel|hierarchy/i.test(header))value=value.replace(/\s+\/\s+/g,"\n");
     if(/name|staff|representative/i.test(header))value=value.replace(/\s+(\+\d{7,15})\b/g,"\n$1");
-    return !value||/^(?:—|–|-|N\/A)$/i.test(value)?"N/A":value;
+    if (/\bnotes?\b/i.test(header)) return nxReportDisplay(value,header);
+    return !value||/^(?:—|–|-|N\/A)$/i.test(value)?"N/A":nxReportDisplay(value,header);
   };
 
   const num = value => {
@@ -202,23 +203,16 @@
       maximumFractionDigits:2
     }).format(value);
 
+  const dateColumn = header => /\b(?:date|reminder|follow-up|due|appointment|expiry|meeting)\b/i.test(header) && !/amount|balance/i.test(header);
+  const sortValue = (cell,header) => dateColumn(header) ? nxDisplaySortKey(txt(cell)) : txt(cell);
+
   const compare = (a, b) =>
     String(a).localeCompare(String(b), undefined, {
       numeric:true,
       sensitivity:"base"
     });
 
-  const stamp = () =>
-    new Intl.DateTimeFormat("en-GB", {
-      day:"2-digit",
-      month:"2-digit",
-      year:"numeric"
-    }).format(new Date()) + " | " +
-    new Intl.DateTimeFormat("en-US", {
-      hour:"2-digit",
-      minute:"2-digit",
-      hour12:true
-    }).format(new Date());
+  const stamp = () => nxFormatDateTime();
 
   const safeName = value =>
     String(value).replace(/[^\w-]+/g, "_").slice(0, 60);
@@ -652,6 +646,9 @@
         row.cells[Number(f.field.value)]
       ).toLowerCase();
       const value = f.value.value.trim().toLowerCase();
+      const date = dateColumn(headers[Number(f.field.value)]);
+      const ordered = date ? compare(nxDisplaySortKey(text),nxDisplaySortKey(nxDateDisplay(value))) :
+        num(text)!==null&&num(value)!==null ? num(text)-num(value) : compare(text,value);
 
       switch (f.op.value) {
         case "contains": return text.includes(value);
@@ -661,18 +658,12 @@
         case "ends": return text.endsWith(value);
         case "ne": return text !== value;
         case "in": return value.split(",").some(item=>item.trim()===text);
-        case "gte": return num(text)!==null&&num(value)!==null?num(text)>=num(value):compare(text,value)>=0;
-        case "lte": return num(text)!==null&&num(value)!==null?num(text)<=num(value):compare(text,value)<=0;
+        case "gte": return ordered>=0;
+        case "lte": return ordered<=0;
         case "empty": return !text;
         case "notempty": return !!text;
-        case "gt":
-          return num(text) !== null && num(value) !== null
-            ? num(text) > num(value)
-            : compare(text, value) > 0;
-        case "lt":
-          return num(text) !== null && num(value) !== null
-            ? num(text) < num(value)
-            : compare(text, value) < 0;
+        case "gt": return ordered>0;
+        case "lt": return ordered<0;
         default: return true;
       }
     }
@@ -718,8 +709,8 @@
           if (field === "") return 0;
 
           const result = compare(
-            txt(a.cells[Number(field)]),
-            txt(b.cells[Number(field)])
+            sortValue(a.cells[Number(field)],headers[Number(field)]),
+            sortValue(b.cells[Number(field)],headers[Number(field)])
           );
           return direction === "desc" ? -result : result;
         };
