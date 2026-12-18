@@ -872,7 +872,12 @@
         if(rowIndexes.length)totals.push("");
         rows.push(totals);
       }
-      return {headers:columns,rows};
+      const completedLines=filtered.map(row=>included.map(i=>{
+        const labels=row.cells[i]?.querySelectorAll(".task-check-row:has([data-grid-task]) > span");
+        if(!labels?.length)return;
+        return Array.from(labels).flatMap(label=>label.textContent.trim().split("\n").map(()=>label.classList.contains("task-done")));
+      }));
+      return {headers:columns,rows,completedLines};
 
     }
 
@@ -906,15 +911,15 @@
     function htmlTable() {
       const d = data();
 
-      if(d.rows.length===1)return `<table><thead><tr><th style="width:30%">Field</th><th>Details</th></tr></thead><tbody>${d.headers.map((h,i)=>`<tr><th>${escape(h)}</th><td>${escape(d.rows[0][i])}</td></tr>`).join("")}</tbody></table>`;
+      if(d.rows.length===1)return `<table><thead><tr><th style="width:30%">Field</th><th>Details</th></tr></thead><tbody>${d.headers.map((h,i)=>`<tr><th>${escape(h)}</th><td>${nxReportCellHtml(d.rows[0][i],d.completedLines[0]?.[i])}</td></tr>`).join("")}</tbody></table>`;
       return `<table><thead><tr>${
         d.headers.map(h =>
           `<th style="width:${100*columnWeight(h)/d.headers.reduce((sum,x)=>sum+columnWeight(x),0)}%">${escape(h)}</th>`
         ).join("")
       }</tr></thead><tbody>${
-        d.rows.map(row =>
-          `<tr>${row.map(value =>
-            `<td>${escape(value)}</td>`
+        d.rows.map((row,index) =>
+          `<tr>${row.map((value,column) =>
+            `<td>${nxReportCellHtml(value,d.completedLines[index]?.[column])}</td>`
           ).join("")}</tr>`
         ).join("")
       }</tbody></table>`;
