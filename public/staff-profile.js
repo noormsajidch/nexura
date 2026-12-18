@@ -39,6 +39,19 @@ function open(i,activeSection=''){
  const q=staffQualification(s),safe=x=>esc(x||'—'),line=(label,value)=>'<div><small>'+esc(label)+'</small><strong>'+safe(value)+'</strong></div>';
  const btn=(label,action,key='')=>'<button type="button" class="secondary small" data-sp-action="'+action+'" data-sp-key="'+esc(key)+'">'+label+'</button>';
  body.innerHTML='' + nxCloseMarkup + '<h2>Staff Profile</h2><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(initials(s.name))+'</div><h2>'+safe(s.name)+'</h2><p>'+safe(s.phone)+'</p><p>'+safe(s.address)+'</p><strong>'+safe(s.designation)+'</strong></div><div class="nx-staff-identifiers">'+line('Code No.',s.code)+line('Registration / National ID',s.nationalId)+'</div><div class="row start">'+btn('Edit Staff','edit')+'<div id="nx-staff-add"></div></div><section class="nx-staff-section"><h3>Performance</h3><div class="nx-staff-identifiers">'+line('Appointment / association',s.appointment||s.cadreSince)+line('Code expiry',s.expiryDate)+line('Fresh / FYP',money(q.ach.fresh))+line('Renewal',money(q.ach.renewal))+line('Policies',String(q.ach.nop))+'</div><p>Promotion: '+(q.promotion.map(c=>tickHTML(c,false)+' '+esc(c.title)).join(', ')||'Not yet verified')+'</p><p>Targets: '+(q.targets.map(t=>tickHTML(t,true)+' '+esc(t.title)).join(', ')||'Not yet verified')+'</p></section><div id="nx-linked-staff-records"></div>';
+ const actionsBar=body.querySelector('#nx-staff-add');
+ const editStaff=body.querySelector('[data-sp-action=edit]');
+ if(editStaff)editStaff.hidden=!nxCanManageTeam();
+ if(nxCanManageTeam()){
+  const remove=document.createElement('button');remove.type='button';remove.className='danger';
+  remove.textContent=s.archivedAt?'Restore staff':'Remove staff';
+  remove.onclick=()=>{
+   if(!nxCanManageTeam())return;
+   if(!s.archivedAt&&!confirm('Remove this staff member from active team lists?'))return;
+   update('staff',i,{archivedAt:s.archivedAt?'':new Date().toISOString()});closeModal();render();
+  };
+  actionsBar.before(remove);
+ }
  const registration=nxDuplicateKey('staff',s);
  if(registration&&db.staff.some(other=>other.id!==i&&!other.deletedAt&&nxDuplicateKey('staff',other)===registration)){
   const warning=document.createElement('p');warning.setAttribute('role','status');
