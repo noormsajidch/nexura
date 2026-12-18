@@ -9,6 +9,7 @@ const row=(values,actions)=>'<tr>'+values.map(v=>'<td>'+esc(v)+'</td>').join('')
 function persist(collection,record,old){if(!writable()||old?.deletedAt)return false;const prev=db[collection];if(!old){
  const fields=({dispatches:['title','date','items'],customLists:['title','staff','customer'],customRows:['listId','values']})[collection];
  if(fields&&prev.some(item=>!item.deletedAt&&fields.every(field=>JSON.stringify(item[field])===JSON.stringify(record[field])))&&!confirm('A similar record already exists. Save this entry anyway?'))return false;
+ if(collection==='dispatches')record={...record,createdAt:new Date().toISOString()};
 }db[collection]=old?prev.map(x=>x.id===old.id?record:x):[...prev,record];if(!save()){db[collection]=prev;return false;}return true;}
 const dispatchTypes=['Fresh Proposal','PS','Full Late Fee','Policy Band','Maturity','Loan','Surrender','Claim','New Registration','Agency Renewal','Attachment','Others'];
 function dispatchEntries(record){
@@ -151,7 +152,7 @@ function entryForm(list,key){if(!list||list.deletedAt||list.archivedAt)return;co
 function reminder(list){modal('Create Linked Task',field('title','Task title','text','required')+field('due','Due date','date','required')+field('reminder','Reminder date and time','datetime-local')+note('note','Notes'),d=>{if(!writable())return false;const task={id:id(),...d,staff:list.staff||'',customer:list.customer||'',customListId:list.id,status:'Planned',createdAt:new Date().toISOString()};const prev=db.tasks;db.tasks=[...prev,task];if(!save(task.id)){db.tasks=prev;return false;}return true;});$('#editForm').elements.title.value=list.title;}
 function render(){const host=$('#nx-office-tools');if(!host)return;
 if(tab==='Head Office Dispatch'){
- const visible=db.dispatches.filter(r=>!r.deletedAt&&Boolean(r.archivedAt)===showArchivedDispatches);
+ const visible=nxRecentRecords(db.dispatches.filter(r=>!r.deletedAt&&Boolean(r.archivedAt)===showArchivedDispatches));
  host.innerHTML='<div class="panel"><div class="row"><h3>'+(showArchivedDispatches?'Archived Dispatches':'Head Office Dispatch')+'</h3>'+
   button(showArchivedDispatches?'Active Dispatches':'Archived Dispatches','toggle-dispatch-archive')+
   (showArchivedDispatches?'':button('+ New Dispatch','new-dispatch')+button('Print Pending by Date','print-pending-dispatch'))+'</div>'+
