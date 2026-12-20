@@ -1265,17 +1265,38 @@ async function nxMakeScheduledReport(db,owner,kind,day,frequency){
   return {headers:['Period from','Period to (exclusive)','Type','Count','Amount (PKR)'],rows:result.results.map(r=>[
    start.toISOString().slice(0,10),end,r.type,String(r.count),((r.total||0)/100).toFixed(2)])};
  }
- const [tasks,dispatch,finance]=await db.batch([
-  db.prepare("SELECT title,due_date FROM tasks WHERE owner_id=? AND status<>'Completed' AND due_date<=? AND due_date<>'' AND json_extract(task_data,'$.deletedAt') IS NULL AND json_extract(task_data,'$.policy') IS NULL ORDER BY due_date,id LIMIT 201").bind(owner,day),
+ const [tasks,dispatch,finance,cashbooks]=await db.batch([
+  db.prepare(`WITH pending AS (
+    SELECT id,title,COALESCE(NULLIF(due_date,''),'9999') AS due,
+     COALESCE(NULLIF(substr(json_extract(task_data,'$.reminder'),1,10),''),'9999') AS reminder
+    FROM tasks WHERE owner_id=? AND status<>'Completed' AND json_extract(task_data,'$.deletedAt') IS NULL
+     AND COALESCE(json_extract(task_data,'$.policy'),'')=''
+   ) SELECT title,MIN(due,reminder) AS due_date FROM pending
+     WHERE MIN(due,reminder)<=? ORDER BY due_date,id LIMIT 201`).bind(owner,day),
   db.prepare(`SELECT json_extract(data_json,'$.date') AS due_date,json_extract(data_json,'$.title') AS title
    FROM nx_account_records WHERE owner_id=? AND collection='dispatches' AND json_extract(data_json,'$.deletedAt') IS NULL
-   AND COALESCE(json_extract(data_json,'$.archivedAt'),'')='' AND json_extract(data_json,'$.date')<=? ORDER BY due_date,record_id LIMIT 201`).bind(owner,day),
+    AND COALESCE(json_extract(data_json,'$.archivedAt'),'')='' AND json_extract(data_json,'$.date')<=? ORDER BY due_date,record_id LIMIT 201`).bind(owner,day),
   db.prepare(`SELECT json_extract(data_json,'$.day') AS due_date,json_extract(data_json,'$.title') AS title
    FROM nx_office_items WHERE owner_id=? AND kind IN ('receivable','payable') AND state IN ('pending','approved')
-   AND generation=COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)
-   AND json_extract(data_json,'$.day')<=? ORDER BY due_date,id LIMIT 201`).bind(owner,owner,day)
+    AND generation=COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)
+    AND json_extract(data_json,'$.day')<=? ORDER BY due_date,id LIMIT 201`).bind(owner,owner,day),
+  db.prepare(`WITH books AS (
+    SELECT record_id AS id, json_extract(data_json,'$.name') AS title,
+     MIN(COALESCE(NULLIF(json_extract(data_json,'$.dueDate'),''),'9999'),
+      COALESCE(NULLIF(substr(json_extract(data_json,'$.reminder'),1,10),''),'9999')) AS due,
+     CAST(ROUND(COALESCE(json_extract(data_json,'$.opening'),0)*100) AS INTEGER) AS opening
+    FROM nx_account_records WHERE owner_id=? AND collection='cashbooks' AND json_extract(data_json,'$.deletedAt') IS NULL
+   ), balances AS (
+    SELECT json_extract(data_json,'$.book') AS book_id,
+     SUM((CASE WHEN json_extract(data_json,'$.type')='Credit' THEN 1 ELSE -1 END)*
+      CAST(ROUND(COALESCE(json_extract(data_json,'$.amount'),0)*100) AS INTEGER)) AS movement
+    FROM nx_account_records WHERE owner_id=? AND collection='transactions' AND json_extract(data_json,'$.deletedAt') IS NULL
+    GROUP BY book_id
+   ) SELECT books.title,NULLIF(books.due,'9999') AS due_date FROM books LEFT JOIN balances ON balances.book_id=books.id
+    WHERE (books.due<=? OR books.due='9999') AND books.opening+COALESCE(balances.movement,0)<0
+    ORDER BY books.due,books.id LIMIT 201`).bind(owner,owner,day)
  ]);
- const groups=[['Task',tasks.results],['Dispatch',dispatch.results],['Finance',finance.results]];
+ const groups=[['Task',tasks.results],['Dispatch',dispatch.results],['Finance',finance.results],['Cashbook',cashbooks.results]];
  return {headers:['Module','Record','Due Date'],rows:groups.flatMap(([label,rows])=>rows.slice(0,200).map(row=>[label,row.title||'',row.due_date||''])),
   truncated:groups.some(([,rows])=>rows.length>200)};
 }
@@ -1314,7 +1335,7 @@ const nexuraWorker = {
         app: "NEXURA",
         status: "ok",
         backend: "active",
-        release: "2.1-office"
+        release: "2.1-office.1"
       });
     }
 
