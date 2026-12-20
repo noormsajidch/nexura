@@ -770,7 +770,7 @@ async function nxRecordCloud(request,env,url){
    AND (collection NOT IN ('files','customLists','customRows') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)
    ${duplicate?`AND (${identifierExpr}=? OR (1=1${duplicate}))`:''}`)
     .bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data,...(duplicate?[normalized,...duplicateArgs]:[])).run();
- if(result.meta?.changes!==1){
+ if(!result.meta?.changes){
   if(duplicate){
    const match=await env.DB.prepare(`SELECT 1 AS found FROM nx_account_records
     WHERE owner_id=? AND collection=? AND record_id<>? AND json_extract(data_json,'$.deletedAt') IS NULL AND ${identifierExpr}=? LIMIT 1`).bind(...duplicateArgs).first();
@@ -1181,7 +1181,7 @@ async function nxOfficeAPI(request,env,url){
    return reply({error:'Archive older records before creating another.'},409);
   const key=crypto.randomUUID();
   const result=await nxOfficeInsert(db,owner,generation,key,kind,state,data,nextDay,at).run();
-  return result.meta.changes===1?reply({ok:true,id:key},201):reply({error:'Workspace changed; reload'},409);
+  return result.meta.changes>0?reply({ok:true,id:key},201):reply({error:'Workspace changed; reload'},409);
  }
  if(typeof id!=='string'||!id||id.length>120||!Number.isSafeInteger(revision)||revision<1)return reply({error:'Invalid record'},400);
  const row=await db.prepare(`SELECT * FROM nx_office_items WHERE ${where} AND id=?`).bind(owner,generation,id).first();
@@ -1209,14 +1209,14 @@ async function nxOfficeAPI(request,env,url){
    .bind(state,JSON.stringify(data),at,...match,...(ledgerGuard?[owner,data.book]:[]));
  if(state!=='settled'){
   const result=await update.run();
-  return result.meta.changes===1?reply({ok:true}):reply({error:'Record changed; refresh'},409);
+  return result.meta.changes>0?reply({ok:true}):reply({error:'Record changed; refresh'},409);
  }
  const tx={id:data.transactionId,book:data.book,date:data.settledDay,type:row.kind==='receivable'?'Credit':'Debit',
   amount:(data.amount/100).toFixed(2),category:data.category,personType:'Other',personName:data.person,note:data.title,
   reference:id,createdAt:new Date(at*1000).toISOString(),officeSettlement:id};
  const results=await db.batch([update,db.prepare(`INSERT INTO nx_account_records(owner_id,collection,record_id,data_json,revision)
   SELECT ?,'transactions',?,?,1 WHERE changes()=1`).bind(owner,tx.id,JSON.stringify(tx))]);
- return results[0].meta.changes===1?reply({ok:true,transactionId:tx.id}):reply({error:'Record changed or cashbook unavailable'},409);
+ return results[0].meta.changes>0?reply({ok:true,transactionId:tx.id}):reply({error:'Record changed or cashbook unavailable'},409);
 }
 
 async function nxOfficeScheduled(env,timestamp){
@@ -1335,7 +1335,7 @@ const nexuraWorker = {
         app: "NEXURA",
         status: "ok",
         backend: "active",
-        release: "2.1-office.1"
+        release: "2.1-office.2"
       });
     }
 

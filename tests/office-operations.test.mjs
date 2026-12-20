@@ -27,7 +27,10 @@ async function fixture(){
    async run(){
     const stmt=sql.prepare(query);
     if(/^\s*(?:SELECT|WITH)\b/i.test(query))return {results:stmt.all(...args),meta:{changes:0}};
-    return {meta:{changes:Number(stmt.run(...args).changes)}};
+    // D1 includes rows written by triggers in its metadata.
+    const before=sql.prepare('SELECT total_changes() AS count').get().count;
+    stmt.run(...args);
+    return {meta:{changes:sql.prepare('SELECT total_changes() AS count').get().count-before}};
    }
   };
  }
