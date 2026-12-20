@@ -1061,7 +1061,8 @@ const nexuraWorker = {
       return reply({
         app: "NEXURA",
         status: "ok",
-        backend: "active"
+        backend: "active",
+        release: "2.1-workspace"
       });
     }
 

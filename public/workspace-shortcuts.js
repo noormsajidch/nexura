@@ -1,0 +1,33 @@
+(() => {
+ 'use strict';
+ const visible=button=>!button.disabled&&!button.closest('[hidden],.hidden,details:not([open])')&&button.getClientRects().length>0;
+ const createSelector=[
+  '[data-create-record]','[data-open-task=""]','[data-open-staff=""]','[data-open-customer=""]','[data-open-file=""]',
+  '#customerAddButton','#addBook','#credit','#transfer','#directPolicy','#nx-profile-list-add',
+  '#nx-ref-add','#newPerformance','#newCriterion','#profilePerformance','#nx-linked-file',
+  '[data-office-action="new-dispatch"]','[data-office-action="new-list"]','[data-office-action="new-row"]'
+ ].join(',');
+ document.addEventListener('keydown',event=>{
+  if(event.defaultPrevented||event.repeat||event.isComposing||event.shiftKey||(!event.ctrlKey&&!event.metaKey)
+   ||document.body.classList.contains('nx-session-locked')||document.querySelector('dialog[open]'))return;
+  const key=event.key.toLowerCase();
+  const openModal=document.querySelector('#modal:not(.hidden)');
+  if(key==='s'&&!event.altKey){
+   const form=openModal?.querySelector('form#editForm');
+   const submit=form?.querySelector('[type=submit]');
+   if(!submit)return;
+   event.preventDefault();
+   if(!submit.disabled)form.requestSubmit(submit);
+  }else if(key==='n'){
+   if(openModal?.querySelector('form'))return;
+   const scope=openModal||document.getElementById('app');
+   const buttons=[...scope.querySelectorAll(createSelector)].filter(visible);
+   const button=tile===3&&selectedBook?buttons.find(node=>node.id==='credit')||buttons[0]:buttons[0];
+   const primary=button||[...scope.querySelectorAll('button')].find(node=>
+    visible(node)&&/^\+?\s*(?:Add|New|Create) (?:Transaction|Diary|Task|Staff|Customer|Client|File|List|Record|Reference|Dispatch|Proposal)\b/i.test(node.textContent.trim()));
+   if(!primary)return;
+   event.preventDefault();
+   primary.click();
+  }
+ });
+})();
