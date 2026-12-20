@@ -26,7 +26,7 @@ async function fixture(){
    async all(){return {results:sql.prepare(query).all(...args)};},
    async run(){
     const stmt=sql.prepare(query);
-    if(/^\s*SELECT/i.test(query))return {results:stmt.all(...args),meta:{changes:0}};
+    if(/^\s*(?:SELECT|WITH)\b/i.test(query))return {results:stmt.all(...args),meta:{changes:0}};
     return {meta:{changes:Number(stmt.run(...args).changes)}};
    }
   };
@@ -94,6 +94,10 @@ test('cron redelivery is idempotent and generates a private inbox entry and a pe
  assert.equal(subscription.status,201);
  const recurrence=await request('finance',{action:'create',kind:'recurring',title:'Monthly item',direction:'payable',frequency:'monthly',amount:'1.50',day:today,book:'bank'});
  assert.equal(recurrence.status,201);
+ sql.prepare("INSERT INTO tasks VALUES(?,?,?,?,?,?)").run('reminder','owner','Reminder without due date','Planned','',
+  JSON.stringify({reminder:today+'T07:30'}));
+ sql.prepare("UPDATE nx_account_records SET data_json=? WHERE owner_id='owner' AND record_id='bank'")
+  .run(JSON.stringify({id:'bank',name:'Payment reminder',opening:-100,dueDate:today}));
  const event={scheduledTime:Date.parse(today+'T03:10:00Z')};
  await worker.scheduled(event,env);
  await worker.scheduled(event,env);
@@ -101,6 +105,10 @@ test('cron redelivery is idempotent and generates a private inbox entry and a pe
  assert.deepEqual(items.map(i=>i.kind),['delivery','payable','recurring','subscription']);
  assert.equal(items.find(i=>i.kind==='payable').state,'pending');
  assert.equal((await request('reports',null,'other')).items.length,0);
- assert.equal((await request('reports')).items.find(i=>i.kind==='delivery').state,'available');
+ const delivery=(await request('reports')).items.find(i=>i.kind==='delivery');
+ assert.equal(delivery.state,'available');
+ const report=(await request('reports',null,'owner','&id='+delivery.id)).item.data;
+ assert.ok(report.rows.some(row=>row[0]==='Task'&&row[1]==='Reminder without due date'));
+ assert.ok(report.rows.some(row=>row[0]==='Cashbook'&&row[1]==='Payment reminder'));
  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM nx_account_records WHERE collection='transactions'").get().count,0);
 });
