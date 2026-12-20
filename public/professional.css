@@ -333,3 +333,36 @@ input[type=checkbox]:disabled {opacity:.65; cursor:default}
 
 .nx-todo-warning{display:inline-block;font-size:1em;line-height:1}
 @media(max-width:700px){.tabs.nx-todo-views{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+
+.nx-global-result{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.75rem .25rem;border-block-end:1px solid #e2e8f0}
+.nx-global-result:last-child{border:0}
+.nx-global-result strong,.nx-global-result small{display:block;overflow-wrap:anywhere}
+.nx-global-result small{margin-block-start:.25rem}
+.nx-global-result button{white-space:nowrap}
+.nx-office-range{align-items:end;margin-block:12px}
+.nx-office-report-actions{margin-block:10px}
+
+.nx-report-order>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.35rem;align-items:center;padding-block:.2rem}
+.nx-report-order button{min-width:2rem}
+#app .nx-office-range,#app .nx-todo-views{gap:.6rem}
+#app .nx-office-range label{display:block}
+#app .nx-office-range input{max-inline-size:100%}
+
+/* Shared workspace surfaces */
+#app .panel{border-radius:12px}
+#app .stats{gap:12px}
+#app .stats .stat strong{font-variant-numeric:tabular-nums}
+#app .nx-report-toolbar{align-items:center}
+#app .nx-report-menu summary{white-space:normal}
+#app .nx-global-result>div{min-inline-size:0}
+#app .nx-global-result button:focus-visible,
+#app .nx-todo-views button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+#app .nx-todo-views{margin-block-end:12px}
+[dir=rtl] #app label,[dir=rtl] #app th,[dir=rtl] #app td{text-align:start}
+[dir=rtl] #modalBody input:is([type=date],[type=time],[type=tel],[type=number]),[dir=rtl] .nx-office-range input{direction:ltr;text-align:start}
+@media(max-width:480px){
+ #app .nx-global-result{gap:.45rem}
+ #app .nx-global-result button{font-size:.8rem;min-width:0}
+ #app .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #app .nx-office-range>div{min-inline-size:0;flex:1 1 9rem}
+}

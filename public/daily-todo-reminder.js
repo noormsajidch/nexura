@@ -52,22 +52,8 @@ function reportRows(from,to){
  const finance=db.cashbooks.filter(book=>!book.deletedAt&&bookBalance(book.id)<0&&
   ([book.dueDate,book.reminder?.slice(0,10)].filter(Boolean).some(inRange)||(!book.dueDate&&!book.reminder&&!from)))
   .map(book=>[sections[2],firstDate(...[book.dueDate,book.reminder?.slice(0,10)].filter(inRange)),book.name,book.reminder||'',money(Math.abs(bookBalance(book.id))),book.note||'']);
- return [tasks,dispatches,finance].flatMap((rows,index)=>rows.length?
-  rows.sort((a,b)=>(a[1]||'9999').localeCompare(b[1]||'9999')):
-  [[sections[index],'','No pending records in this date range','','','']]);
+ return [tasks,dispatches,finance].flatMap(rows=>rows.sort((a,b)=>(a[1]||'9999').localeCompare(b[1]||'9999')));
 }
-function printReminders(){
- modal('Print Office Reminders',field('fromDate','From date','date')+field('toDate','Through date','date')+
-  '<p class="muted">The report includes pending To-Do’s, Head Office Dispatch items and Finance balances. Leave the start blank to include overdue items.</p>',data=>{
-  if(!available())return false;
-  if(data.fromDate&&data.toDate&&data.fromDate>data.toDate){alert('From date must be on or before the through date.');return false;}
-  const range=[data.fromDate?nxDateDisplay(data.fromDate):'Earliest',data.toDate?nxDateDisplay(data.toDate):'Any date'].join(' to ');
-  pdf('Office Reminders',['Module','Pending date','Record','Reminder','Amount due','Notes'],reportRows(data.fromDate,data.toDate),{caption:range});
- });
- $('#editForm').elements.toDate.value=nxOfficeDay();
- $('#editForm [type=submit]').textContent='Print All / Save PDF';
-}
-
 async function browserNotice(key,title,body){
  if(notifying||!window.Notification||Notification.permission!=='granted'||read('notifications')!=='enabled'||read('notified:'+key))return;
  notifying=true;
@@ -99,9 +85,29 @@ function button(host,label,fn){
 function bindPendingActions(){
  const actions=document.getElementById('nx-pending-office-actions');
  if(!actions||actions.children.length)return;
- button(actions,'Print Pending Office Reminders',printReminders);
+ const headers=['Module','Pending date','Record','Reminder','Amount due','Notes'];
+ actions.innerHTML='<form class="row start nx-office-range">'+field('fromDate','From date','date')+
+  field('toDate','Through date','date')+'<button type="submit" class="secondary">Apply Dates</button></form>'+
+  '<div class="row start nx-office-report-actions"></div><div class="nx-office-report"></div>';
+ const form=actions.querySelector('form'),report=actions.querySelector('.nx-office-report');
+ const controls=actions.querySelector('.nx-office-report-actions');
+ form.elements.toDate.value=nxOfficeDay();
+ const show=()=>{
+  const from=form.elements.fromDate.value,to=form.elements.toDate.value;
+  if(from&&to&&from>to){form.elements.toDate.setCustomValidity('Through date must be on or after From date.');form.reportValidity();return;}
+  const rows=reportRows(from,to);
+  report.innerHTML=table(headers,rows,row=>'<tr>'+row.map(value=>'<td dir="auto">'+esc(value)+'</td>').join('')+'</tr>');
+  report.querySelector('table').dataset.reportTitle='Pending Office Reminders';
+ };
+ form.oninput=()=>form.elements.toDate.setCustomValidity('');
+ form.onsubmit=event=>{event.preventDefault();if(available())show();};
+ show();
+ button(controls,'Print Pending Office Reminders',()=>{
+  if(available())report.querySelector('.nx-report-print')?.click();
+ });
+
  if(window.Notification&&Notification.permission!=='denied'&&read('notifications')!=='enabled'){
-  button(actions,'Enable device alerts',async event=>{
+  button(controls,'Enable device alerts',async event=>{
    const control=event.currentTarget;
    try{
     if(await Notification.requestPermission()!=='granted')return;

@@ -17,6 +17,8 @@
 
  function recordOptions(collection,exclude){
   return option('','Select record')+(db[collection]||[]).filter(record=>valid(collection,record.id)&&record.id!==exclude).map(record=>{
+   const described=window.NexuraGlobalSearch?.describe(collection,record,modules[collection][1]);
+   if(described)return option(record.id,[described.name,described.details,collection==='customRows'?described.source:''].filter(Boolean).join(' · '));
    const label=name(record,modules[collection][1]);
    const number=record.number&&record.number!==label?record.number:'';
    return option(record.id,[label,number].filter(Boolean).join(' · '));

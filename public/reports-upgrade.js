@@ -190,7 +190,7 @@
   const num = value => {
     const raw = String(value ?? "")
       .replace(/,/g, "")
-      .replace(/^(Rs\.?|PKR|\$)\s*/i, "")
+      .replace(/^(?:Rs\.?|PKR|\$)\s*/i, "")
       .trim();
 
     return /^[-+]?\d+(\.\d+)?$/.test(raw)
@@ -306,6 +306,30 @@
     };
 
     const columns = section("Columns");
+    const defaultColumnOrder=headers.map((_,i)=>i);
+    let columnOrder=defaultColumnOrder.slice();
+    const exportOrder=node("div");
+    exportOrder.className="nx-report-order";
+    function showOrder(){
+      exportOrder.replaceChildren(...columnOrder.filter(i=>!actionColumn(headers[i])).map(i=>{
+        const row=node("div");
+        const label=node("span",headers[i]);
+        const position=columnOrder.indexOf(i);
+        const visible=columnOrder.filter(index=>!actionColumn(headers[index]));
+        const rank=visible.indexOf(i);
+        const move=offset=>{
+          const swapped=columnOrder.indexOf(visible[rank+offset]);
+          [columnOrder[position],columnOrder[swapped]]=[columnOrder[swapped],columnOrder[position]];
+          showOrder();
+        };
+        const up=button("↑",()=>move(-1)),down=button("↓",()=>move(1));
+        up.setAttribute("aria-label","Move "+headers[i]+" earlier in the report");
+        down.setAttribute("aria-label","Move "+headers[i]+" later in the report");
+        up.disabled=rank===0;down.disabled=rank===visible.length-1;
+        row.append(label,up,down);
+        return row;
+      }));
+    }
     const checks = headers.map(h => {
       const label = node("label");
       const input = node("input");
@@ -317,6 +341,11 @@
       columns.append(label);
       return input;
     });
+
+    const reportOrder=node("details");
+    reportOrder.append(node("summary","Print / Export Column Order"),exportOrder);
+    columns.append(reportOrder);
+    showOrder();
 
     const filtersSection = section("Search & Filters");
     const filters = node("div");
@@ -848,10 +877,10 @@
 
     function data() {
       apply();
-      const indexes = visibleIndexes().filter(i=>!actionColumn(headers[i]));
+      const indexes = columnOrder.filter(i=>visibleIndexes().includes(i)&&!actionColumn(headers[i]));
       if(!indexes.length)indexes.push(headers.findIndex(header=>!actionColumn(header)));
       const included=indexes.filter(index=>index>=0);
-      const columns=included.map(index=>headers[index]);
+      const columns=included.map(index=>nxAppText(headers[index]));
       const rows=filtered.map(row=>included.map(i=>reportValue(row.cells[i],headers[i])));
       const rowIndexes=chosen(rowTotals);
       if(rowIndexes.length){
@@ -1242,6 +1271,7 @@ ${htmlTable()}
         search:search.value,
         searchField:searchField.value,
         checks:checks.map(input => input.checked),
+        columnOrder:columnOrder.slice(),
         filters:filterControls.map(f => ({
           join:f.join.value,
           field:f.field.value,
@@ -1291,8 +1321,11 @@ ${htmlTable()}
       if (!saved) return;
 
       search.value = saved.search || "";
-      searchField.value = "all";
-
+      searchField.value = saved.searchField || "all";
+      const savedOrder=saved.columnOrder;
+      columnOrder=Array.isArray(savedOrder)&&savedOrder.length===headers.length&&
+       new Set(savedOrder).size===headers.length&&savedOrder.every(i=>defaultColumnOrder.includes(i))?savedOrder.slice():defaultColumnOrder.slice();
+      showOrder();
       checks.forEach((input, i) => {
         input.checked = saved.checks?.[i] !== false;
       });
@@ -1342,6 +1375,8 @@ ${htmlTable()}
       filters.replaceChildren();
 
       checks.forEach(input => input.checked = true);
+      columnOrder=defaultColumnOrder.slice();
+      showOrder();
       [...rowTotals,...columnTotals].forEach(input=>input.checked=false);
 
       sort1.value = "";
