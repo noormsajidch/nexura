@@ -366,3 +366,36 @@ input[type=checkbox]:disabled {opacity:.65; cursor:default}
  #app .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
  #app .nx-office-range>div{min-inline-size:0;flex:1 1 9rem}
 }
+
+/* Shared office workspace surfaces */
+body.nx-workspace-mode {background:#f4f7fb}
+#app {min-inline-size:0}
+#app>.row>h2 {letter-spacing:-.025em;line-height:1.2}
+#app .panel {border:1px solid #dce6f2;box-shadow:0 2px 10px #142c4b08}
+#app .tabs {margin-block:12px;align-items:stretch}
+#app .tabs button {min-block-size:42px;line-height:1.25}
+#app .scroll {border:1px solid #dce6f2;border-radius:12px;max-inline-size:100%;overflow:auto}
+#app .scroll table {min-inline-size:100%}
+#app .scroll thead th {font-weight:700;color:#173756;background:#edf3fa}
+#app .scroll tbody tr:nth-child(even) {background:#f9fbfe}
+#app .scroll tbody td {vertical-align:top}
+#app .scroll tbody td:last-child button {margin:2px}
+#app [data-office-results]>section+section {margin-block-start:20px}
+#app [data-office-results]>section>h4 {margin-block:10px}
+#app .nx-report-actions details>summary {padding-block:8px}
+#app .nx-report-actions details[open]>summary {color:#184b86}
+#app .nx-report-actions>details {border-block-end:1px solid #e0eaf4}
+#app .nx-report-actions>details:last-child {border:0}
+#app .nx-report-actions input,#app .nx-report-actions select {max-inline-size:100%}
+#app .nx-report canvas {max-inline-size:100%;height:auto}
+#modalBody .grid {gap:14px}
+#modalBody form .grid label {display:block;margin-block-end:5px}
+#modalBody form input:not([type=checkbox]),#modalBody form select,#modalBody form textarea {max-inline-size:100%}
+[dir=rtl] .modal {text-align:start}
+@media(max-width:700px){
+ #app .tabs {display:flex!important;flex-wrap:wrap;gap:6px}
+ #app .tabs button {min-inline-size:min(8.25rem,100%);flex:1 1 auto}
+ #app .nx-report-toolbar {gap:8px}
+ #app .nx-report-search-field {min-inline-size:0}
+ #modalBody .grid {grid-template-columns:minmax(0,1fr)}
+}

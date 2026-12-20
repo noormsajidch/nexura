@@ -250,7 +250,7 @@
 
     const headers = Array.from(
       table.tHead.rows[0]?.cells || []
-    ).map((cell, i) => txt(cell) || `Column ${i + 1}`);
+    ).map((cell, i) => cell.dataset.nxColumn || txt(cell) || `Column ${i + 1}`);
 
     if (!headers.length) return;
 
@@ -270,7 +270,7 @@
     const toolbar = node("div");
     toolbar.className = "nx-report-toolbar";
 
-    const fields = headers.map((h, i) => [String(i), h]);
+    const fields = headers.map((h, i) => [String(i), nxAppText(h)]);
     const fieldOptions = [
       ["", "Select Column"],
       ...fields
@@ -337,7 +337,7 @@
       input.setAttribute("role","switch");
       label.classList.add("nx-report-toggle");
       input.checked = true;
-      label.append(input, document.createTextNode(h));
+      label.append(input, document.createTextNode(nxAppText(h)));
       columns.append(label);
       return input;
     });
@@ -496,6 +496,7 @@
     const chartType = select([
       ["bar", "Bar"],
       ["line", "Line"],
+      ["area", "Area"],
       ["pie", "Pie"]
     ]);
 
@@ -525,6 +526,22 @@
       button("Delete", deleteView)
     );
 
+    const flashback = section("Flashback & Subscriptions");
+    const snapshotStatus=node("p");
+    snapshotStatus.setAttribute("role","status");
+    const snapshot=button("Save Current Snapshot",async()=>{
+      const report=data();
+      if(!report.rows.length){snapshotStatus.textContent=nxAppText("No records to save.");return;}
+      snapshot.disabled=true;
+      try{
+        await window.NexuraOfficeOperations.saveSnapshot(reportHeading(),report.headers,report.rows);
+        snapshotStatus.textContent=nxAppText("Snapshot saved to your report inbox.");
+      }catch(error){snapshotStatus.textContent=nxAppText(error.message);}
+      finally{snapshot.disabled=false;}
+    });
+    flashback.append(snapshot,button("Open Report Inbox",()=>window.NexuraOfficeOperations?.openReports()),snapshotStatus);
+    const help=section("Help");
+    help.append(node("p",nxAppText("Choose columns and filters before printing. Flashback saves a read-only copy of the current report to your private inbox.")));
     const downloadSection = section("Download / Print");
     const paper = select([
       ["A4", "A4"],
@@ -948,7 +965,7 @@
     function reportHtml() {
       const identity=window.NexuraReportIdentity?.get()||{};
       return `<!doctype html>
-<html lang="en">
+<html lang="${document.documentElement.lang==='ur'?'ur':'en'}" dir="${document.documentElement.dir==='rtl'?'rtl':'ltr'}">
 <head>
 <meta charset="utf-8">
 <title>${escape(reportFilename())}</title>
@@ -1171,6 +1188,7 @@ ${htmlTable()}
       ctx.font = "12px Arial";
 
       if (chartType.value === "pie") {
+        if(values.some(item=>item.value<0)){ctx.fillText(nxAppText("Pie charts require non-negative values."),24,35);return;}
         const total = values.reduce(
           (sum, item) => sum + Math.max(0, item.value),
           0
@@ -1203,48 +1221,33 @@ ${htmlTable()}
         return;
       }
 
-      const max = Math.max(
-        1, ...values.map(item => Math.max(0, item.value))
-      );
-
-      const baseline = 270;
-      const step = 620 / values.length;
-      const points = [];
-
-      values.forEach((item, i) => {
-        const x = 55 + step * (i + .5);
-        const y = baseline -
-          Math.max(0, item.value) / max * 210;
-
-        points.push([x, y]);
-
-        if (chartType.value === "bar") {
-          ctx.fillStyle = colors[i % colors.length];
-          ctx.fillRect(
-            x - Math.min(25, step * .3),
-            y,
-            Math.min(50, step * .6),
-            baseline - y
-          );
+      const max=Math.max(0,...values.map(item=>item.value));
+      const min=Math.min(0,...values.map(item=>item.value));
+      const yFor=value=>265-(value-min)/(max-min||1)*210;
+      const baseline=yFor(0),step=620/values.length,width=Math.min(50,step*.6),mode=chartType.value;
+      const points=values.map((item,i)=>[55+step*(i+.5),yFor(item.value)]);
+      ctx.strokeStyle="#aebcce";
+      ctx.beginPath();ctx.moveTo(40,baseline);ctx.lineTo(680,baseline);ctx.stroke();
+      values.forEach((item,i)=>{
+        const [x,y]=points[i];
+        if(mode==="bar"){
+          ctx.fillStyle=colors[i % colors.length];
+          ctx.fillRect(x-width/2,Math.min(baseline,y),width,Math.abs(baseline-y));
         }
-
-        ctx.fillStyle = "#173b67";
-        ctx.fillText(fmt(item.value), x - 10, y - 7);
-        ctx.fillText(item.name.slice(0, 10), x - 20, 290);
+        ctx.fillStyle="#173b67";
+        ctx.fillText(fmt(item.value),x-10,y-7);
+        ctx.fillText(item.name.slice(0,10),x-20,290);
       });
-
-      if (chartType.value === "line") {
-        ctx.strokeStyle = "#2563eb";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-
-        points.forEach(([x, y], i) => {
-          if (!i) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-
+      if(mode==="line"||mode==="area"){
+        ctx.strokeStyle="#2563eb";ctx.lineWidth=3;ctx.beginPath();
+        points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
         ctx.stroke();
+        if(mode==="area"){
+          ctx.lineTo(points.at(-1)[0],baseline);ctx.lineTo(points[0][0],baseline);
+          ctx.closePath();ctx.fillStyle="rgba(37,99,235,.22)";ctx.fill();
+        }
       }
+
     }
 
     function reportKey() {
