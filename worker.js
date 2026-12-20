@@ -711,6 +711,7 @@ async function nxRecordCloud(request,env,url){
  const {record,revision}=input||{};
  const safe=(v,d=0)=>d<=20&&(!v||typeof v!=="object"||Object.keys(v).every(k=>!["__proto__","constructor","prototype"].includes(k)&&safe(v[k],d+1)));
  if(!record||Array.isArray(record)||!valid(record.id)||!safe(record)||!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)return reply({error:"Invalid record"},400);
+ if(collection==='transactions'&&record.officeSettlement)return reply({error:'Use the approved settlement workflow'},403);
  let issueNumber=false;
  if(collection==='files'&&!record.deletedAt){
   const existing=await env.DB.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id=?").bind(user.id,collection,record.id).first();
@@ -765,6 +766,7 @@ async function nxRecordCloud(request,env,url){
   await env.DB.prepare(`UPDATE ${table} SET data_json=?,revision=revision+1
    WHERE owner_id=? AND collection=? AND record_id=? AND revision=?
    AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?
+   AND (collection<>'transactions' OR json_extract(data_json,'$.officeSettlement') IS NULL)
    AND (collection NOT IN ('files','customLists','customRows') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)
    ${duplicate?`AND (${identifierExpr}=? OR (1=1${duplicate}))`:''}`)
     .bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data,...(duplicate?[normalized,...duplicateArgs]:[])).run();
@@ -869,6 +871,11 @@ async function nxResetBusiness(request,env,url){
  const guard="EXISTS (SELECT 1 FROM nx_business_reset WHERE owner_id=? AND execution_id=?)";
  const statements=[env.DB.prepare(`UPDATE nx_business_reset SET generation=generation+1,challenge=NULL,session_id=NULL,ready_at=NULL,expires_at=NULL,execution_id=? WHERE owner_id=? AND generation=? AND challenge=? AND session_id=? AND ready_at<=? AND expires_at>=? AND NOT EXISTS(SELECT 1 FROM nx_workspaces w JOIN nx_workspace_members m ON m.workspace_id=w.id WHERE w.created_by=? AND m.user_id<>?) AND EXISTS(SELECT 1 FROM users WHERE id=? AND role='super_admin' AND status='active')`).bind(execution,user.id,generation,input.challenge,session.jti,now,now,user.id,user.id,user.id)];
  for(const table of ["nx_cloud_file_parts","nx_cloud_files","nx_account_records","nx_workflow_records","tasks"])statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE owner_id=? AND ${guard}`).bind(user.id,user.id,execution));
+ const extra=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('nx_office_items','nx_finance_audit')").all();
+ for(const {name} of extra.results){
+  if(!['nx_office_items','nx_finance_audit'].includes(name))continue;
+  statements.push(env.DB.prepare(`DELETE FROM ${name} WHERE owner_id=? AND ${guard}`).bind(user.id,user.id,execution));
+ }
  statements.push(env.DB.prepare(`DELETE FROM nx_workspace_records WHERE workspace_id IN (SELECT id FROM nx_workspaces WHERE created_by=?) AND ${guard}`).bind(user.id,user.id,execution));
  const results=await env.DB.batch(statements);
  if(results[0].meta?.changes!==1)return reply({error:"Confirmation expired, too early, or already used"},409);
@@ -1029,12 +1036,257 @@ async function nxManageAccounts(request,env,url){
  return reply({error:"Invalid action"},400);
 }
 
+/* Account-scoped office operations, report history and private report delivery. */
+const nxOfficeSchema = [
+ 'CREATE TABLE IF NOT EXISTS nx_office_scheduler(id INTEGER PRIMARY KEY CHECK(id=1), last_tick INTEGER NOT NULL)',
+ `CREATE TABLE IF NOT EXISTS nx_office_items(
+   owner_id TEXT NOT NULL, generation INTEGER NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL,
+   state TEXT NOT NULL, data_json TEXT NOT NULL CHECK(json_valid(data_json)),
+   next_day TEXT, revision INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
+   PRIMARY KEY(owner_id,generation,id))`,
+ `CREATE INDEX IF NOT EXISTS nx_office_schedule ON nx_office_items(next_day) WHERE state='active' AND next_day IS NOT NULL`,
+ `CREATE TABLE IF NOT EXISTS nx_finance_audit(
+   seq INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, generation INTEGER NOT NULL,
+   item_id TEXT NOT NULL, kind TEXT NOT NULL, event TEXT NOT NULL, at INTEGER NOT NULL, data_json TEXT NOT NULL)`,
+ `CREATE INDEX IF NOT EXISTS nx_finance_audit_owner ON nx_finance_audit(owner_id,generation,seq)`,
+ ...['INSERT','UPDATE'].map(operation=>`CREATE TRIGGER IF NOT EXISTS nx_office_audit_${operation.toLowerCase()}
+   AFTER ${operation} ON nx_office_items WHEN NEW.kind IN ('receivable','payable','budget','recurring')
+   BEGIN INSERT INTO nx_finance_audit(owner_id,generation,item_id,kind,event,at,data_json)
+   VALUES(NEW.owner_id,NEW.generation,NEW.id,NEW.kind,NEW.state,NEW.updated_at,NEW.data_json); END`),
+ ...['INSERT','UPDATE'].map(operation=>`CREATE TRIGGER IF NOT EXISTS nx_cashbook_audit_${operation.toLowerCase()}
+   AFTER ${operation} ON nx_account_records WHEN NEW.collection IN ('transactions','cashbooks')
+   BEGIN INSERT INTO nx_finance_audit(owner_id,generation,item_id,kind,event,at,data_json)
+   VALUES(NEW.owner_id,COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=NEW.owner_id),0),
+   NEW.record_id,NEW.collection,'${operation==='INSERT'?'created':'updated'}',unixepoch(),NEW.data_json); END`)
+];
+const nxOfficeReady = new WeakMap();
+function nxPrepareOffice(db){
+ if(!nxOfficeReady.has(db))nxOfficeReady.set(db,db.batch(nxOfficeSchema.map(sql=>db.prepare(sql))).catch(error=>{
+  nxOfficeReady.delete(db);throw error;
+ }));
+ return nxOfficeReady.get(db);
+}
+const nxOfficeGuard="COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?";
+const nxOfficeDateFormat=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'});
+function nxOfficeDate(timestamp){
+ return nxOfficeDateFormat.format(new Date(timestamp)).split('/').reverse().join('-');
+}
+function nxOfficeValidDay(value){
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+ const time=Date.parse(value+'T00:00:00Z');
+ return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===value;
+}
+function nxOfficeNext(day,frequency,anchor){
+ const date=new Date(day+'T00:00:00Z');
+ if(frequency==='monthly'){
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth()+1);
+  const days=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate();
+  date.setUTCDate(Math.min(anchor,days));
+ }else date.setUTCDate(date.getUTCDate()+(frequency==='weekly'?7:1));
+ return date.toISOString().slice(0,10);
+}
+function nxOfficeAmount(value){
+ if(typeof value!=='string'||!/^\d{1,9}(?:\.\d{1,2})?$/.test(value))return 0;
+ return Math.round(Number(value)*100);
+}
+const nxOfficeKinds=['receivable','payable','budget','recurring'];
+const nxOfficeFrequencies=['daily','weekly','monthly'];
+const nxOfficeText=(value,limit=180)=>typeof value==='string'?value.trim().slice(0,limit):'';
+const nxOfficeRow=row=>({id:row.id,kind:row.kind,state:row.state,data:JSON.parse(row.data_json),nextDay:row.next_day,revision:row.revision,updated:row.updated_at});
+function nxOfficeInsert(db,owner,generation,id,kind,state,data,nextDay,at){
+ return db.prepare(`INSERT INTO nx_office_items(owner_id,generation,id,kind,state,data_json,next_day,updated_at)
+  SELECT ?,?,?,?,?,?,?,? WHERE ${nxOfficeGuard} ON CONFLICT DO NOTHING`)
+  .bind(owner,generation,id,kind,state,JSON.stringify(data),nextDay,at,owner,generation);
+}
+async function nxOfficeAPI(request,env,url){
+ const db=env.DB;
+ const session=await readSession(request,env.SESSION_SECRET,db);
+ if(!session?.id||!session?.sub)return reply({error:'Unauthorized'},401);
+ const user=await db.prepare('SELECT id,role,status FROM users WHERE id=? AND google_sub=?').bind(session.id,session.sub).first();
+ const manager=['admin','super_admin','manager'].includes(user?.role);
+ if(user?.status!=='active'||(!manager&&user.role!=='staff')||request.headers.get('X-Nexura-User')!==String(user.id))
+  return reply({error:'Access denied'},403);
+ const owner=user.id,generation=nxGenerationHeader(request);
+ if(generation!==await nxGeneration(db,owner))return reply({error:'Workspace changed; reload'},409);
+ if(!['GET','POST'].includes(request.method))return reply({error:'Method not allowed'},405);
+ if(request.method==='POST'&&request.headers.get('Origin')!==url.origin)return reply({error:'Access denied'},403);
+ await nxPrepareOffice(db);
+ const space=url.searchParams.get('space');
+ if(!['finance','audit','reports'].includes(space))return reply({error:'Invalid office view'},400);
+ const where='owner_id=? AND generation=?';
+ if(request.method==='GET'){
+  if(space==='audit'){
+   const before=Number(url.searchParams.get('before')||Number.MAX_SAFE_INTEGER);
+   if(!Number.isSafeInteger(before)||before<1)return reply({error:'Invalid cursor'},400);
+   const rows=await db.prepare(`SELECT seq,item_id,kind,event,at,data_json FROM nx_finance_audit WHERE ${where} AND seq<? ORDER BY seq DESC LIMIT 51`).bind(owner,generation,before).all();
+   return reply({ok:true,audit:rows.results.slice(0,50),next:rows.results.length>50?rows.results[49].seq:null});
+  }
+  const item=url.searchParams.get('id');
+  if(item){
+   const row=await db.prepare(`SELECT * FROM nx_office_items WHERE ${where} AND id=? AND state<>'archived'`).bind(owner,generation,item).first();
+   if(!row||(space==='reports'?!['snapshot','subscription','delivery'].includes(row.kind):!nxOfficeKinds.includes(row.kind)))return reply({error:'Record not found'},404);
+   return reply({ok:true,item:nxOfficeRow(row)});
+  }
+  const clause=space==='finance'?"kind IN ('receivable','payable','budget','recurring')":"kind IN ('snapshot','subscription','delivery')";
+  const rows=await db.prepare(`SELECT id,kind,state,next_day,revision,updated_at,
+   CASE WHEN kind IN ('snapshot','delivery') THEN json_object('title',json_extract(data_json,'$.title'),'day',json_extract(data_json,'$.day')) ELSE data_json END data_json
+   FROM nx_office_items WHERE ${where} AND ${clause} AND state<>'archived' ORDER BY updated_at DESC,id DESC LIMIT 250`).bind(owner,generation).all();
+  return reply({ok:true,items:rows.results.map(nxOfficeRow),limited:rows.results.length===250});
+ }
+ if(space==='audit')return reply({error:'Method not allowed'},405);
+ if(Number(request.headers.get('Content-Length')||0)>98304)return reply({error:'Report or record is too large'},413);
+ const raw=await request.text();
+ if(encoder.encode(raw).length>98304)return reply({error:'Report or record is too large'},413);
+ let input;
+ try{input=JSON.parse(raw);}catch{return reply({error:'Invalid JSON'},400);}
+ const {action,id,revision}=input||{};
+ const at=Math.floor(Date.now()/1000),today=nxOfficeDate(at*1000);
+ if(action==='create'){
+  const kind=input.kind;
+  let data,state,nextDay=null;
+  if(space==='reports'&&kind==='snapshot'){
+   const {headers,rows}=input,title=nxOfficeText(input.title);
+   if(!title||!Array.isArray(headers)||headers.length<1||headers.length>40||headers.some(v=>typeof v!=='string'||v.length>200)||
+     !Array.isArray(rows)||!rows.length||rows.length>250||rows.some(row=>!Array.isArray(row)||row.length!==headers.length||
+     row.some(cell=>typeof cell!=='string'||cell.length>4000)))return reply({error:'Save up to 250 rows and 40 columns per snapshot.'},400);
+   data={title,headers,rows,day:today};state='available';
+  }else if(space==='reports'&&kind==='subscription'){
+   if(!['office','finance'].includes(input.report)||!nxOfficeFrequencies.includes(input.frequency)||
+    !nxOfficeValidDay(input.day)||input.day<today)return reply({error:'Choose a report, frequency and a valid start date.'},400);
+   data={title:input.report==='office'?'Pending Office Report':'Finance Activity Report',report:input.report,frequency:input.frequency,anchor:Number(input.day.slice(-2))};
+   state='active';nextDay=input.day;
+  }else if(space==='finance'&&nxOfficeKinds.includes(kind)){
+   if(!manager)return reply({error:'Manager approval is required'},403);
+   const title=nxOfficeText(input.title),amount=nxOfficeAmount(input.amount);
+   const category=nxOfficeText(input.category,80),person=nxOfficeText(input.person),book=nxOfficeText(input.book,100);
+   if(!title||!amount||!nxOfficeValidDay(input.day))return reply({error:'Name, amount and a valid date are required.'},400);
+   data={title,amount,day:input.day,category,person,book};
+   if(kind==='budget'){
+    if(!category||!nxOfficeValidDay(input.end)||input.end<input.day)return reply({error:'Choose a category and valid budget dates.'},400);
+    data.end=input.end;state='active';
+   }else if(kind==='recurring'){
+    if(!nxOfficeFrequencies.includes(input.frequency)||!['receivable','payable'].includes(input.direction)||input.day<today)
+     return reply({error:'Choose a direction, frequency and valid start date.'},400);
+    data={...data,frequency:input.frequency,direction:input.direction,anchor:Number(input.day.slice(-2))};
+    state='active';nextDay=input.day;
+   }else state='pending';
+   if(kind!=='budget'){
+    const account=await db.prepare("SELECT 1 AS found FROM nx_account_records WHERE owner_id=? AND collection='cashbooks' AND record_id=? AND json_extract(data_json,'$.deletedAt') IS NULL").bind(owner,book).first();
+    if(!account)return reply({error:'Choose an active, synced cashbook.'},400);
+   }
+  }else return reply({error:'Invalid record type'},400);
+  const total=await db.prepare(`SELECT COUNT(*) AS count FROM nx_office_items WHERE ${where} AND state<>'archived' AND kind=?`).bind(owner,generation,kind).first();
+  if(total.count>=(kind==='snapshot'?40:kind==='subscription'||kind==='recurring'?20:250))
+   return reply({error:'Archive older records before creating another.'},409);
+  const key=crypto.randomUUID();
+  const result=await nxOfficeInsert(db,owner,generation,key,kind,state,data,nextDay,at).run();
+  return result.meta.changes===1?reply({ok:true,id:key},201):reply({error:'Workspace changed; reload'},409);
+ }
+ if(typeof id!=='string'||!id||id.length>120||!Number.isSafeInteger(revision)||revision<1)return reply({error:'Invalid record'},400);
+ const row=await db.prepare(`SELECT * FROM nx_office_items WHERE ${where} AND id=?`).bind(owner,generation,id).first();
+ if(!row||row.revision!==revision||row.state==='archived')return reply({error:'Record changed; refresh'},409);
+ if((space==='finance')!==nxOfficeKinds.includes(row.kind))return reply({error:'Invalid record type'},400);
+ let state;
+ if(space==='reports'&&action==='archive')state='archived';
+ else if(space==='finance'){
+  if(!manager)return reply({error:'Manager approval is required'},403);
+  if(action==='archive'&&(row.state==='active'||row.state==='rejected'||row.state==='settled'))state='archived';
+  if(action==='approve'&&row.state==='pending')state='approved';
+  if(action==='reject'&&row.state==='pending')state='rejected';
+  if(action==='settle'&&row.state==='approved'&&['receivable','payable'].includes(row.kind))state='settled';
+ }
+ if(!state)return reply({error:'Action is unavailable for this record'},409);
+ const data=JSON.parse(row.data_json),match=[owner,generation,id,revision,owner,generation];
+ let ledgerGuard='';
+ if(state==='settled'){
+  if(!nxOfficeValidDay(input.day)||input.day>today)return reply({error:'Choose a settlement date through today.'},400);
+  data.settledDay=input.day;data.transactionId='finance-'+id;
+  ledgerGuard=" AND EXISTS(SELECT 1 FROM nx_account_records WHERE owner_id=? AND collection='cashbooks' AND record_id=? AND json_extract(data_json,'$.deletedAt') IS NULL)";
+ }
+ const update=db.prepare(`UPDATE nx_office_items SET state=?,data_json=?,next_day=NULL,revision=revision+1,updated_at=?
+   WHERE ${where} AND id=? AND revision=? AND ${nxOfficeGuard}${ledgerGuard}`)
+   .bind(state,JSON.stringify(data),at,...match,...(ledgerGuard?[owner,data.book]:[]));
+ if(state!=='settled'){
+  const result=await update.run();
+  return result.meta.changes===1?reply({ok:true}):reply({error:'Record changed; refresh'},409);
+ }
+ const tx={id:data.transactionId,book:data.book,date:data.settledDay,type:row.kind==='receivable'?'Credit':'Debit',
+  amount:(data.amount/100).toFixed(2),category:data.category,personType:'Other',personName:data.person,note:data.title,
+  reference:id,createdAt:new Date(at*1000).toISOString(),officeSettlement:id};
+ const results=await db.batch([update,db.prepare(`INSERT INTO nx_account_records(owner_id,collection,record_id,data_json,revision)
+  SELECT ?,'transactions',?,?,1 WHERE changes()=1`).bind(owner,tx.id,JSON.stringify(tx))]);
+ return results[0].meta.changes===1?reply({ok:true,transactionId:tx.id}):reply({error:'Record changed or cashbook unavailable'},409);
+}
+
+async function nxOfficeScheduled(env,timestamp){
+ const db=env.DB,today=nxOfficeDate(timestamp),at=Math.floor(timestamp/1000);
+ await nxPrepareOffice(db);
+ await db.prepare("INSERT INTO nx_office_scheduler(id,last_tick) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET last_tick=MAX(last_tick,excluded.last_tick)").bind(at).run();
+ // A scheduled inbox entry appears from 08:00 Pakistan time on its due date.
+ if(new Date(timestamp).getUTCHours()<3||new Date(timestamp).getUTCHours()>=19)return;
+ const due=await db.prepare(`SELECT i.* FROM nx_office_items i JOIN users u ON u.id=i.owner_id
+  WHERE i.state='active' AND i.next_day<=? AND i.kind IN ('recurring','subscription') AND u.status='active'
+  AND u.role IN ('admin','super_admin','manager','staff')
+  AND i.generation=COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=i.owner_id),0)
+  AND NOT EXISTS(SELECT 1 FROM nx_account_access a WHERE a.user_id=i.owner_id AND
+   (a.blocked=1 OR a.archived=1 OR a.block_at<=?))
+  ORDER BY i.next_day,i.id LIMIT 25`).bind(today,at).all();
+ for(const row of due.results){
+  const data=JSON.parse(row.data_json),day=row.next_day;
+  try{
+   const report=row.kind==='subscription'?await nxMakeScheduledReport(db,row.owner_id,data.report,day,data.frequency):null;
+   const kind=report?'delivery':data.direction;
+   const item=report?{title:data.title,day,...report}:{title:data.title,amount:data.amount,category:data.category,person:data.person,book:data.book,day};
+   const next=nxOfficeNext(day,data.frequency,data.anchor);
+   const update=db.prepare(`UPDATE nx_office_items SET next_day=?,revision=revision+1,updated_at=?
+    WHERE owner_id=? AND generation=? AND id=? AND revision=? AND state='active' AND ${nxOfficeGuard}`)
+    .bind(next,at,row.owner_id,row.generation,row.id,row.revision,row.owner_id,row.generation);
+   const delivery=db.prepare(`INSERT INTO nx_office_items(owner_id,generation,id,kind,state,data_json,updated_at)
+    SELECT ?,?,?,?,?,?,? WHERE changes()=1 ON CONFLICT DO NOTHING`)
+    .bind(row.owner_id,row.generation,row.id+'-'+day,kind,report?'available':'pending',JSON.stringify(item),at);
+   await db.batch([update,delivery]);
+  }catch(error){console.error('Scheduled office job failed',error?.name||'Error');}
+ }
+ // Keep the generated inbox for 90 days. User-saved Flashback snapshots remain available.
+ await db.prepare("DELETE FROM nx_office_items WHERE kind='delivery' AND updated_at<?").bind(at-90*86400).run();
+}
+async function nxMakeScheduledReport(db,owner,kind,day,frequency){
+ if(kind==='finance'){
+  const start=new Date(day+'T00:00:00Z');
+  if(frequency==='monthly'){start.setUTCDate(1);start.setUTCMonth(start.getUTCMonth()-1);}
+  else start.setUTCDate(start.getUTCDate()-(frequency==='weekly'?7:1));
+  const end=frequency==='monthly'?new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,1)).toISOString().slice(0,10):day;
+  const result=await db.prepare(`SELECT json_extract(data_json,'$.type') AS type,
+   COUNT(*) AS count,SUM(CAST(ROUND(CAST(json_extract(data_json,'$.amount') AS REAL)*100) AS INTEGER)) AS total
+   FROM nx_account_records WHERE owner_id=? AND collection='transactions' AND json_extract(data_json,'$.deletedAt') IS NULL
+   AND json_extract(data_json,'$.transferId') IS NULL AND json_extract(data_json,'$.date')>=? AND json_extract(data_json,'$.date')<?
+   GROUP BY type ORDER BY type`).bind(owner,start.toISOString().slice(0,10),end).all();
+  return {headers:['Period from','Period to (exclusive)','Type','Count','Amount (PKR)'],rows:result.results.map(r=>[
+   start.toISOString().slice(0,10),end,r.type,String(r.count),((r.total||0)/100).toFixed(2)])};
+ }
+ const [tasks,dispatch,finance]=await db.batch([
+  db.prepare("SELECT title,due_date FROM tasks WHERE owner_id=? AND status<>'Completed' AND due_date<=? AND due_date<>'' AND json_extract(task_data,'$.deletedAt') IS NULL AND json_extract(task_data,'$.policy') IS NULL ORDER BY due_date,id LIMIT 201").bind(owner,day),
+  db.prepare(`SELECT json_extract(data_json,'$.date') AS due_date,json_extract(data_json,'$.title') AS title
+   FROM nx_account_records WHERE owner_id=? AND collection='dispatches' AND json_extract(data_json,'$.deletedAt') IS NULL
+   AND COALESCE(json_extract(data_json,'$.archivedAt'),'')='' AND json_extract(data_json,'$.date')<=? ORDER BY due_date,record_id LIMIT 201`).bind(owner,day),
+  db.prepare(`SELECT json_extract(data_json,'$.day') AS due_date,json_extract(data_json,'$.title') AS title
+   FROM nx_office_items WHERE owner_id=? AND kind IN ('receivable','payable') AND state IN ('pending','approved')
+   AND generation=COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)
+   AND json_extract(data_json,'$.day')<=? ORDER BY due_date,id LIMIT 201`).bind(owner,owner,day)
+ ]);
+ const groups=[['Task',tasks.results],['Dispatch',dispatch.results],['Finance',finance.results]];
+ return {headers:['Module','Record','Due Date'],rows:groups.flatMap(([label,rows])=>rows.slice(0,200).map(row=>[label,row.title||'',row.due_date||''])),
+  truncated:groups.some(([,rows])=>rows.length>200)};
+}
+
 const nexuraWorker = {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
 
 
+    if(path==="/api/office-operations"){try{return await nxOfficeAPI(request,env,url);}catch(error){console.error('Office operations failed',error?.name||'Error');return reply({error:"Office operations unavailable"},503);}}
     if(path==="/api/profile"||path==="/api/guest"||path==="/api/guest-office"||path==="/api/feedback-link"||path==="/api/admin/guests"){try{return await nxProfileGuest(request,env,url);}catch{return reply({error:"Service unavailable"},503);}}
     if(path==="/api/office-delegation"){try{return await nxOfficeDelegation(request,env,url);}catch{return reply({error:"Assistant access unavailable"},503);}}
     if(path==="/api/office-assignments"){try{return await nxOfficeAssignments(request,env,url);}catch{return reply({error:"Assignments unavailable"},503);}}
@@ -1062,7 +1314,7 @@ const nexuraWorker = {
         app: "NEXURA",
         status: "ok",
         backend: "active",
-        release: "2.1-workspace"
+        release: "2.1-office"
       });
     }
 
@@ -1078,9 +1330,13 @@ const nexuraWorker = {
       try {
         await env.DB.prepare("SELECT 1 AS test").first();
 
+        const office=await env.DB.prepare("SELECT 1 AS ready FROM sqlite_master WHERE type='table' AND name='nx_office_scheduler'").first();
+        const tick=office&&await env.DB.prepare("SELECT last_tick FROM nx_office_scheduler WHERE id=1").first();
         return reply({
           status: "ok",
-          database: "connected"
+          database: "connected",
+          office_schema:office?"ready":"pending",
+          scheduler:tick&&tick.last_tick>=Math.floor(Date.now()/1000)-900?"active":"pending"
         });
       } catch {
         return reply({
@@ -1633,6 +1889,7 @@ return env.ASSETS.fetch(request);
 
 // NEXURA Security Patch 01
 export default {
+  async scheduled(controller,env){await nxOfficeScheduled(env,controller.scheduledTime);},
   async fetch(request, env, ctx) {
     const response = await nexuraWorker.fetch(request, env, ctx);
     const headers = new Headers(response.headers);

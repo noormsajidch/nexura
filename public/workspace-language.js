@@ -42,7 +42,38 @@ const nxUrdu={
  '+ Add Diary / Task':'ڈائری / کام شامل کریں','Add Task':'کام شامل کریں','Edit Task':'کام میں ترمیم کریں',
  'Add Staff':'عملہ شامل کریں','Edit Staff':'عملے میں ترمیم کریں','Add File':'فائل شامل کریں',
  'Add Cashbook':'کیش بک شامل کریں','Create Custom List':'حسب ضرورت فہرست بنائیں','Add List Record':'فہرست میں اندراج کریں',
- 'Edit List Record':'اندراج میں ترمیم کریں','Print All / Save PDF':'پرنٹ / PDF محفوظ کریں'
+ 'Edit List Record':'اندراج میں ترمیم کریں','Print All / Save PDF':'پرنٹ / PDF محفوظ کریں',
+ 'Reports':'رپورٹس','Report Inbox & Flashback':'رپورٹ ان باکس اور سابقہ نقول',
+ 'Report':'رپورٹ','Scheduled Reports':'طے شدہ رپورٹس','Delivered Reports':'موصول شدہ رپورٹس',
+ 'Saved Flashback Snapshots':'محفوظ رپورٹ نقول','Flashback & Subscriptions':'سابقہ نقول اور رکنیت',
+ 'Schedule Report':'رپورٹ کا شیڈول بنائیں','Open Report Inbox':'رپورٹ ان باکس کھولیں',
+ 'Save Current Snapshot':'موجودہ رپورٹ کی نقل محفوظ کریں','Snapshot saved to your report inbox.':'رپورٹ کی نقل آپ کے ان باکس میں محفوظ ہے۔',
+ 'Next Delivery':'اگلی رپورٹ کی تاریخ','First Delivery Date':'پہلی رپورٹ کی تاریخ',
+ 'Pending Office Report':'زیر التوا دفتری رپورٹ','Finance Activity Report':'مالیاتی سرگرمی رپورٹ',
+ 'Frequency':'وقفہ','Daily':'روزانہ','Weekly':'ہفتہ وار','Monthly':'ماہانہ','daily':'روزانہ','weekly':'ہفتہ وار','monthly':'ماہانہ',
+ 'Receivables':'قابل وصول رقوم','Payables':'قابل ادا رقوم','Budgets':'بجٹ',
+ 'Receivable':'قابل وصول رقم','Payable':'قابل ادا رقم','Budget':'بجٹ',
+ 'Add Receivable':'قابل وصول رقم شامل کریں','Add Payable':'قابل ادا رقم شامل کریں','Add Budget':'بجٹ شامل کریں',
+ 'Recurring Transactions':'بار بار ہونے والے لین دین','Recurring Transaction':'بار بار ہونے والا لین دین',
+ 'Add Recurring Transaction':'بار بار ہونے والا لین دین شامل کریں',
+ 'Finance Audit':'مالیاتی آڈٹ','Budget Limit (PKR)':'بجٹ کی حد (روپے)','Spent (PKR)':'خرچ (روپے)',
+ 'Remaining (PKR)':'باقی رقم (روپے)','Amount (PKR)':'رقم (روپے)','Settlement Date':'تصفیے کی تاریخ',
+ 'Approve':'منظور کریں','Reject':'مسترد کریں','Record Settlement':'تصفیہ درج کریں',
+ 'Post to Cashbook':'کیش بک میں درج کریں','Pending approval':'منظوری درکار','Approved':'منظور شدہ',
+ 'Rejected':'مسترد','Settled':'تصفیہ شدہ','Active':'فعال','Available':'دستیاب','Direction':'قسم',
+ 'Event':'واقعہ','Actions':'کارروائیاں','Profile':'پروفائل','View':'دیکھیں','Help':'مدد','Archive':'محفوظ کریں',
+ 'Refresh':'تازہ کریں','Loading…':'لوڈ ہو رہا ہے…','No records yet':'ابھی کوئی ریکارڈ نہیں ہے',
+ 'No records to save.':'محفوظ کرنے کے لیے کوئی ریکارڈ نہیں ہے۔','Save failed':'محفوظ نہیں ہو سکا',
+ 'Select cashbook':'کیش بک منتخب کریں','Choose an active, synced cashbook.':'ایک فعال اور سنک شدہ کیش بک منتخب کریں۔',
+ 'Name, amount and a valid date are required.':'نام، رقم اور درست تاریخ درکار ہیں۔',
+ 'Record changed; refresh':'ریکارڈ تبدیل ہو گیا ہے۔ صفحہ تازہ کریں۔',
+ 'Access denied':'رسائی کی اجازت نہیں','Sign in to continue.':'جاری رکھنے کے لیے سائن اِن کریں۔',
+ 'Record added successfully.':'ریکارڈ کامیابی سے شامل ہو گیا۔','Record saved successfully.':'ریکارڈ کامیابی سے محفوظ ہو گیا۔',
+ 'Budget limit':'بجٹ کی حد','Show All':'سب دکھائیں','No matching records':'کوئی مماثل ریکارڈ نہیں ملا',
+ 'Select a record to continue.':'جاری رکھنے کے لیے ریکارڈ منتخب کریں۔','Type to narrow the results.':'تلاش محدود کرنے کے لیے مزید لکھیں۔',
+ 'Reports arrive in this private inbox from 08:00 Pakistan time. Office reports use synced data.':'رپورٹس پاکستانی وقت کے مطابق صبح آٹھ بجے سے اس نجی ان باکس میں آتی ہیں۔ دفتری رپورٹس سنک شدہ ریکارڈز استعمال کرتی ہیں۔',
+ 'Choose columns and filters before printing. Flashback saves a read-only copy of the current report to your private inbox.':'پرنٹ سے پہلے کالم اور فلٹر منتخب کریں۔ سابقہ نقل موجودہ رپورٹ کو نجی ان باکس میں صرف پڑھنے کے لیے محفوظ کرتی ہے۔'
+
 };
 function nxUiLanguage(){
  try{return localStorage.getItem('nexura-language:'+encodeURIComponent(nxAccount.userId))==='ur'?'ur':'en';}
@@ -51,7 +82,7 @@ function nxUiLanguage(){
 function nxUi(value){return nxUiLanguage()==='ur'&&Object.hasOwn(nxUrdu,value)?nxUrdu[value]:value;}
 (() => {
  const translations=new WeakMap();
- const selector='#app button,#app summary,#modalBody button,#modalBody summary,#nx-today-reminder button,#nx-auth-signout';
+ const selector='#app button,#app summary,#modalBody button,#modalBody summary,#nx-today-reminder button,#nx-auth-signout,#nx-save-status';
  function refresh(){
   const language=nxUiLanguage();
   document.documentElement.lang=language;
@@ -66,6 +97,12 @@ function nxUi(value){return nxUiLanguage()==='ur'&&Object.hasOwn(nxUrdu,value)?n
     const translated=nxUi(original);
     if(node.data.trim()!==translated)node.data=node.data.replace(node.data.trim(),translated);
    }
+  }
+  for(const field of document.querySelectorAll('#app [placeholder],#modalBody [placeholder]')){
+   const original=field.dataset.nxPlaceholder||field.getAttribute('placeholder');
+   if(!Object.hasOwn(nxUrdu,original))continue;
+   field.dataset.nxPlaceholder=original;
+   field.setAttribute('placeholder',nxUi(original));
   }
   const form=document.getElementById('nx-language-form');
   if(form&&!form.onchange){

@@ -2,7 +2,7 @@
  'use strict';
  const visible=button=>!button.disabled&&!button.closest('[hidden],.hidden,details:not([open])')&&button.getClientRects().length>0;
  const createSelector=[
-  '[data-create-record]','[data-open-task=""]','[data-open-staff=""]','[data-open-customer=""]','[data-open-file=""]',
+  '[data-create-record]','[data-office-command="create"]','[data-office-command="schedule"]','[data-open-task=""]','[data-open-staff=""]','[data-open-customer=""]','[data-open-file=""]',
   '#customerAddButton','#addBook','#credit','#transfer','#directPolicy','#nx-profile-list-add',
   '#nx-ref-add','#newPerformance','#newCriterion','#profilePerformance','#nx-linked-file',
   '[data-office-action="new-dispatch"]','[data-office-action="new-list"]','[data-office-action="new-row"]'

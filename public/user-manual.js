@@ -29,6 +29,12 @@
   ['Workspace language','ورک اسپیس کی زبان',
    'Admin Tools → Language Settings switches the main navigation and supported controls between English and Urdu. The original text of records stays as entered.',
    'انتظامی امور میں زبان کی ترتیبات سے مرکزی مینو اور دستیاب کنٹرولز کی زبان انگریزی یا اردو منتخب کریں۔ ریکارڈ میں درج اصل متن محفوظ رہتا ہے۔'],
+  ['Report inbox and Flashback','رپورٹ ان باکس اور سابقہ نقول',
+   'In Advanced Actions, choose Flashback & Subscriptions to save the filtered table. Open Dashboard → Reports to view saved copies or schedule a daily, weekly or monthly report. Scheduled reports use cloud-synced records and arrive in your private inbox.',
+   'اضافی اختیارات میں سابقہ نقول اور رکنیت سے فلٹر شدہ جدول کی نقل محفوظ کریں۔ مرکزی صفحے میں رپورٹس کھول کر نقول دیکھیں یا روزانہ، ہفتہ وار یا ماہانہ رپورٹ طے کریں۔ طے شدہ رپورٹس کلاؤڈ کے سنک شدہ ریکارڈز سے بن کر نجی ان باکس میں آتی ہیں۔'],
+  ['Receivables, payables and budgets','قابل وصول و ادا رقوم اور بجٹ',
+   'A manager creates a finance item, reviews it, and records an approved settlement against a synced cashbook. Recurring schedules create pending items for review. Budgets compare the selected category and date range. Finance Audit shows changes captured by the server.',
+   'منیجر مالیاتی اندراج بناتا اور جائزہ لیتا ہے، پھر منظور شدہ تصفیہ سنک شدہ کیش بک میں درج کرتا ہے۔ بار بار ہونے والے اندراجات جائزے کے لیے بنتے ہیں۔ بجٹ میں منتخب زمرہ اور مدت کے اخراجات دکھتے ہیں۔ مالیاتی آڈٹ سرور پر درج تبدیلیاں دکھاتا ہے۔'],
   ['Sync, reports and backup','سنک، رپورٹس اور بیک اپ',
    'Use Sync Now when online and review any sync warnings. Use Advanced Actions for reports where available. If your role permits it, open Admin Tools → Workspace Backup to export a backup.',
    'انٹرنیٹ دستیاب ہو تو Sync Now دبائیں اور سنک کی اطلاع دیکھیں۔ جہاں دستیاب ہو، رپورٹس کے لیے Advanced Actions استعمال کریں۔ اجازت ہو تو Admin Tools → Workspace Backup سے بیک اپ ایکسپورٹ کریں۔']
