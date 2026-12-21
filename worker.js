@@ -1335,7 +1335,7 @@ const nexuraWorker = {
         app: "NEXURA",
         status: "ok",
         backend: "active",
-        release: "2.1-office.2"
+        release: "2.1-office.3"
       });
     }
 
