@@ -100,7 +100,8 @@ function dispatchProfile(key){
  const entries=dispatchEntries(record),body=$('#modalBody'),edit=writable();
  body.innerHTML=nxCloseMarkup+'<h2>'+esc(record.title)+'</h2><p>'+esc(record.date)+' · '+(record.archivedAt?'Archived':'Active')+'</p>'+
   '<div class="row start">'+button('WhatsApp','share',key)+button('Download PDF','download-dispatch',key)+button('Print','print',key)+
-  (edit?button('Edit','edit-dispatch',key)+button(record.archivedAt?'Restore':'Archive','archive-dispatch',key):'')+'</div>'+
+  (edit?button('Edit','edit-dispatch',key)+button(record.archivedAt?'Restore':'Archive','archive-dispatch',key)+
+   (record.archivedAt?button(nxAppText('Delete Dispatch'),'delete-dispatch',key):''):'')+'</div>'+
   '<p>'+esc(record.note||'')+'</p>'+dispatchOrder(entries).map(({entry,index})=>
    '<div class="nx-dispatch-profile-row"><div class="task-check-row"><input type="checkbox" aria-label="Toggle dispatch item '+(index+1)+' completion" data-dispatch-check="'+index+'" '+(entry.done?'checked ':'')+(edit?'':'disabled')+'><span>'+esc((index+1)+'. '+dispatchEntryText(entry))+'</span></div>'+
    (entry.fileId&&get('files',entry.fileId)&&!get('files',entry.fileId).deletedAt?
@@ -123,6 +124,7 @@ function dispatchProfile(key){
 }
 function dispatchForm(key){
  const old=get('dispatches',key),r=old||{};
+ if(old?.deletedAt)return;
  const rowLinks=new WeakMap();
  modal(old?'Edit Dispatch':'New Head Office Dispatch',field('title','Dispatch Title','text','required maxlength="200"')+field('date','Dispatch date','date','required')+'<p id="nx-dispatch-date-preview"></p>'+note('note','Note')+'<div id="nx-dispatch-items"></div><button type="button" class="secondary" id="nx-add-dispatch-item">+ Add Record</button>',d=>{
   if(old&&get('dispatches',key)!==old)throw Error('This dispatch changed. Open it again to edit the latest version.');
@@ -266,7 +268,8 @@ if(tab==='Head Office Dispatch'){
   (showArchivedDispatches?'':button('+ New Dispatch','new-dispatch')+button('Print Pending by Date','print-pending-dispatch'))+'</div>'+
   table(['Date','Title','Work details','Action'],visible,record=>'<tr><td>'+esc(record.date)+'</td><td>'+esc(record.title)+'</td><td>'+
    dispatchOrder(dispatchEntries(record)).map(({entry,index})=>'<div class="task-check-row"><input type="checkbox" aria-label="Toggle dispatch item '+(index+1)+' completion" data-dispatch-grid-key="'+esc(record.id)+'" data-dispatch-grid-index="'+index+'" '+(entry.done?'checked ':'')+(writable()?'':'disabled')+'><span>'+esc((index+1)+'. '+dispatchEntryText(entry))+'</span></div>').join('')+
-   '</td><td>'+button('Profile','profile-dispatch',record.id)+'</td></tr>')+'</div>';
+   '</td><td>'+button('Profile','profile-dispatch',record.id)+
+   (record.archivedAt&&writable()?button(nxAppText('Delete Dispatch'),'delete-dispatch',record.id):'')+'</td></tr>')+'</div>';
 
  return;
 }
@@ -290,10 +293,19 @@ host.innerHTML='<div class="panel"><div class="row"><h3>'+esc(list.title)+(list.
   list.archivedAt?'':button('Edit','edit-row',r.id)+button(r.archivedAt?'Restore':'Archive','archive-row',r.id)))+'</div>';
 host.querySelector('table').dataset.reportTitle=list.title+' — Custom Report'+(list.archivedAt||showArchivedRows?' (Archived)':'');
 }
-function officeClick(e){const b=e.target.closest('[data-office-action]');if(!b)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='profile-dispatch'){dispatchProfile(k);return;}if(a==='print-pending-dispatch'){pendingDispatchPrint();return;}if(a==='open-list'){selected=k;showArchivedRows=false;render();return;}if(a==='back'){if(window.NexuraNavigation?.backToLists())return;selected='';showArchivedRows=false;render();return;}if(['share','print','download-dispatch'].includes(a)){const r=get('dispatches',k);if(r&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:a==='print'?printDispatch:downloadDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(a==='toggle-list-archive'){showArchivedLists=!showArchivedLists;render();return;}
+function officeClick(e){const b=e.target.closest('[data-office-action]');if(!b)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='profile-dispatch'){dispatchProfile(k);return;}if(a==='print-pending-dispatch'){pendingDispatchPrint();return;}if(a==='open-list'){selected=k;showArchivedRows=false;render();return;}if(a==='back'){if(window.NexuraNavigation?.backToLists())return;selected='';showArchivedRows=false;render();return;}if(['share','print','download-dispatch'].includes(a)){const r=get('dispatches',k);if(r&&!r.deletedAt&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:a==='print'?printDispatch:downloadDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(a==='toggle-list-archive'){showArchivedLists=!showArchivedLists;render();return;}
 if(a==='blank-register'){blankRegister(get('customLists',k));return;}
 if(a==='toggle-row-archive'){showArchivedRows=!showArchivedRows;render();return;}
 if(!writable())return;
+if(a==='delete-dispatch'){
+ const dispatch=get('dispatches',k);
+ if(!dispatch?.archivedAt||dispatch.deletedAt||!confirm(nxAppText('Delete this archived dispatch?')+'\n'+dispatch.title))return;
+ if(persist('dispatches',{...dispatch,deletedAt:new Date().toISOString()},dispatch)){
+  if(b.closest('#modalBody'))closeModal();
+  render();
+ }
+ return;
+}
 if(a==='delete-list'){
  const list=get('customLists',k);
  if(!list||list.deletedAt||!confirm('Delete the custom list “'+list.title+'” and remove its records from view?'))return;

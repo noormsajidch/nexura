@@ -192,3 +192,17 @@ test('linked clerks can see and submit only their supervisor assignments, with o
  assert.equal((await req('/api/office-delegation',{...setup,ownerId:'unrelated'})).status,200);
  assert.deepEqual(await view(clerk),[]);
 });
+
+test('archived dispatch deletion syncs without losing its linked file or accepting stale restoration',async()=>{
+ const path='/api/cloud/records?collection=dispatches';
+ const save=(record,revision)=>req(path,{record,revision},{generation:1});
+ const original={id:'delete-dispatch-fixture',title:'Head Office',entries:[{fileId:'fixture-file',details:'Linked file'}]};
+ assert.equal((await save(original,0)).status,200);
+ const tombstone={...original,deletedAt:'2026-12-21T09:00:00Z'};
+ assert.equal((await save(tombstone,1)).status,400);
+ tombstone.archivedAt='2026-12-21T08:30:00Z';
+ assert.equal((await save(tombstone,1)).status,200);
+ assert.equal((await save(original,2)).status,409);
+ const row=sql.prepare("SELECT data_json FROM nx_account_records WHERE owner_id='owner' AND collection='dispatches' AND record_id=?").get(original.id);
+ assert.deepEqual(JSON.parse(row.data_json),tombstone);
+});
