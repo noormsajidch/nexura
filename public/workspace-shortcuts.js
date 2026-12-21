@@ -8,17 +8,18 @@
   '[data-office-action="new-dispatch"]','[data-office-action="new-list"]','[data-office-action="new-row"]'
  ].join(',');
  document.addEventListener('keydown',event=>{
-  if(event.defaultPrevented||event.repeat||event.isComposing||event.shiftKey||(!event.ctrlKey&&!event.metaKey)
+  const key=event.key;
+  if((key!=='F2'&&key!=='F8')||event.defaultPrevented||event.repeat||event.isComposing
+   ||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey
    ||document.body.classList.contains('nx-session-locked')||document.querySelector('dialog[open]'))return;
-  const key=event.key.toLowerCase();
   const openModal=document.querySelector('#modal:not(.hidden)');
-  if(key==='s'&&!event.altKey){
-   const form=openModal?.querySelector('form#editForm');
+  if(key==='F8'){
+   const form=openModal?.querySelector('form#editForm:not([data-no-save-shortcut])');
    const submit=form?.querySelector('[type=submit]');
-   if(!submit)return;
+   if(!submit||!visible(submit))return;
    event.preventDefault();
-   if(!submit.disabled)form.requestSubmit(submit);
-  }else if(key==='n'){
+   form.requestSubmit(submit);
+  }else{
    if(openModal?.querySelector('form'))return;
    const scope=openModal||document.getElementById('app');
    const buttons=[...scope.querySelectorAll(createSelector)].filter(visible);
