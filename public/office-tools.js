@@ -198,7 +198,9 @@ function pendingDispatchPrint(){
    if(!rows.length){alert('No pending dispatch items in this date range.');return false;}
    pdf('Pending Dispatch Items by Date',['Dispatch Date','Dispatch','Item No.','Pending Item'],rows,{orientation:'portrait'});
   });
- $('#editForm [type=submit]').textContent='Print / Save PDF';
+ const form=$('#editForm');
+ form.setAttribute('data-no-save-shortcut','');
+ form.querySelector('[type=submit]').textContent='Print / Save PDF';
 }
 function dispatchText(r,includeHeading=true){
  const heading=[String(r.title||'Head Office Dispatch').trim()||'Head Office Dispatch',nxDateDisplay(r.date).trim()].filter(Boolean).join(' - ');
@@ -252,7 +254,9 @@ function blankRegister(list){
   pdf(list.title+' — Blank Register',headers,Array.from({length:count},(_,i)=>[i+1,...list.fields.map(()=> '')]),
    {orientation:headers.length>5?'landscape':'portrait',preserveBlanks:true});
  });
- $('#editForm [type=submit]').textContent='Print / Save PDF';
+ const form=$('#editForm');
+ form.setAttribute('data-no-save-shortcut','');
+ form.querySelector('[type=submit]').textContent='Print / Save PDF';
 }
 function reminder(list){modal('Create Linked Task',field('title','Task title','text','required')+field('due','Due date','date','required')+field('reminder','Reminder date and time','datetime-local')+note('note','Notes'),d=>{if(!writable())return false;const task={id:id(),...d,staff:list.staff||'',customer:list.customer||'',customListId:list.id,status:'Planned',createdAt:new Date().toISOString()};const prev=db.tasks;db.tasks=[...prev,task];if(!save(task.id)){db.tasks=prev;return false;}return true;});$('#editForm').elements.title.value=list.title;}
 function route(){return {selected,showArchivedDispatches,showArchivedLists,showArchivedRows};}
