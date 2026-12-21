@@ -80,6 +80,8 @@ const nxUrdu={
  'File No.':'فائل نمبر','Select an active dispatch.':'فعال ڈسپیچ منتخب کریں۔',
  'This file is already in the selected dispatch.':'یہ فائل پہلے سے منتخب ڈسپیچ میں ہے۔',
  'No active dispatch on this date. Choose another date or clear the date to see all active dispatches.':'اس تاریخ پر کوئی فعال ڈسپیچ نہیں ہے۔ دوسری تاریخ منتخب کریں یا تمام فعال ڈسپیچ دیکھنے کے لیے تاریخ خالی کریں۔'
+,
+ 'Delete Dispatch':'ڈسپیچ حذف کریں','Delete this archived dispatch?':'یہ محفوظ شدہ ڈسپیچ حذف کریں؟'
 
 };
 function nxUiLanguage(){

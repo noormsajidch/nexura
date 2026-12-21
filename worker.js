@@ -749,6 +749,7 @@ async function nxRecordCloud(request,env,url){
   const assigned=JSON.parse(result.data_json);
   return reply({ok:true,id:record.id,revision:revision+1,number:assigned.number,previousNumber:assigned.previousNumber});
  }
+ if(collection==='dispatches'&&record.deletedAt&&!record.archivedAt)return reply({error:'Archive the dispatch before deleting it'},400);
  const data=JSON.stringify(record);
  if(['customLists','customRows'].includes(collection)&&!record.deletedAt){const existing=await env.DB.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id=?").bind(user.id,collection,record.id).first();if(existing&&JSON.parse(existing.data_json).deletedAt)return reply({error:'File was deleted'},409);}
  const identifier=({staff:'nationalId',customers:'nationalId',policies:'number',files:'number'})[collection];
@@ -767,7 +768,7 @@ async function nxRecordCloud(request,env,url){
    WHERE owner_id=? AND collection=? AND record_id=? AND revision=?
    AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?
    AND (collection<>'transactions' OR json_extract(data_json,'$.officeSettlement') IS NULL)
-   AND (collection NOT IN ('files','customLists','customRows') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)
+   AND (collection NOT IN ('files','customLists','customRows','dispatches') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)
    ${duplicate?`AND (${identifierExpr}=? OR (1=1${duplicate}))`:''}`)
     .bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data,...(duplicate?[normalized,...duplicateArgs]:[])).run();
  if(!result.meta?.changes){
@@ -1335,7 +1336,7 @@ const nexuraWorker = {
         app: "NEXURA",
         status: "ok",
         backend: "active",
-        release: "2.1-office.3"
+        release: "2.1-office.4"
       });
     }
 
