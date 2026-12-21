@@ -9,11 +9,17 @@
  ].join(',');
  document.addEventListener('keydown',event=>{
   const key=event.key;
-  if((key!=='F2'&&key!=='F8')||event.defaultPrevented||event.repeat||event.isComposing
+  if((key!=='F2'&&key!=='F8'&&key!=='Escape')||event.defaultPrevented||event.repeat||event.isComposing
    ||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey
    ||document.body.classList.contains('nx-session-locked')||document.querySelector('dialog[open]'))return;
   const openModal=document.querySelector('#modal:not(.hidden)');
-  if(key==='F8'){
+  if(key==='Escape'){
+   if(!openModal?.querySelector('form'))return;
+   const close=openModal.querySelector('#closeModal');
+   if(!close||!visible(close))return;
+   event.preventDefault();
+   close.click();
+  }else if(key==='F8'){
    const form=openModal?.querySelector('form#editForm:not([data-no-save-shortcut])');
    const submit=form?.querySelector('[type=submit]');
    if(!submit||!visible(submit))return;
