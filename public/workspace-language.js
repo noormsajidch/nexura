@@ -73,6 +73,13 @@ const nxUrdu={
  'Select a record to continue.':'جاری رکھنے کے لیے ریکارڈ منتخب کریں۔','Type to narrow the results.':'تلاش محدود کرنے کے لیے مزید لکھیں۔',
  'Reports arrive in this private inbox from 08:00 Pakistan time. Office reports use synced data.':'رپورٹس پاکستانی وقت کے مطابق صبح آٹھ بجے سے اس نجی ان باکس میں آتی ہیں۔ دفتری رپورٹس سنک شدہ ریکارڈز استعمال کرتی ہیں۔',
  'Choose columns and filters before printing. Flashback saves a read-only copy of the current report to your private inbox.':'پرنٹ سے پہلے کالم اور فلٹر منتخب کریں۔ سابقہ نقل موجودہ رپورٹ کو نجی ان باکس میں صرف پڑھنے کے لیے محفوظ کرتی ہے۔'
+,
+ 'Add File to Existing Dispatch':'فائل موجودہ ڈسپیچ میں شامل کریں',
+ 'Add File to Dispatch':'فائل ڈسپیچ میں شامل کریں','Dispatch date':'ڈسپیچ کی تاریخ',
+ 'Existing dispatch':'موجودہ ڈسپیچ','Select a dispatch':'ڈسپیچ منتخب کریں','Open File':'فائل کھولیں',
+ 'File No.':'فائل نمبر','Select an active dispatch.':'فعال ڈسپیچ منتخب کریں۔',
+ 'This file is already in the selected dispatch.':'یہ فائل پہلے سے منتخب ڈسپیچ میں ہے۔',
+ 'No active dispatch on this date. Choose another date or clear the date to see all active dispatches.':'اس تاریخ پر کوئی فعال ڈسپیچ نہیں ہے۔ دوسری تاریخ منتخب کریں یا تمام فعال ڈسپیچ دیکھنے کے لیے تاریخ خالی کریں۔'
 
 };
 function nxUiLanguage(){
