@@ -9,7 +9,7 @@
  let busy=false,generation=0,requested=false;let reviews=[];
  const recoveryKey=key+':approved';
  const pendingKey=key+':new-records';
- function approveNew(previous,current){const pending=JSON.parse(localStorage.getItem(pendingKey)||'{}');for(const c of collections){const old=new Set((previous[c]||[]).map(r=>r.id));for(const r of current[c]||[])if(valid(r.id)&&!old.has(r.id))(pending[c]||={})[r.id]=true;}localStorage.setItem(pendingKey,JSON.stringify(pending));}
+ function approveNew(previous,current){const pending=JSON.parse(localStorage.getItem(pendingKey)||'{}');let changed=false;for(const c of collections){const old=new Set((previous[c]||[]).map(r=>r.id));for(const r of current[c]||[])if(valid(r.id)&&!old.has(r.id)&&!pending[c]?.[r.id]){(pending[c]||={})[r.id]=true;changed=true;}}if(changed)localStorage.setItem(pendingKey,JSON.stringify(pending));}
  const active=()=>navigator.onLine&&!document.hidden&&!document.body.classList.contains('nx-session-locked')&&window.NexuraScopedReady===true;
  async function call(collection,method='GET',body,cursor=''){
   const url='/api/cloud/records?collection='+encodeURIComponent(collection)+(cursor?'&after='+encodeURIComponent(cursor):'');
@@ -49,6 +49,10 @@
   const hold=(collection,id,reason)=>{held++;holds.push({collection,id:String(id),reason});};
   try{
    const bases=JSON.parse(localStorage.getItem(key)||'{}');
+   let basesDirty=false;
+   function setBase(base,id,row){if(!base[id]||base[id].revision!==row.revision||!equal(base[id].record,row.record)){base[id]=clone(row);basesDirty=true;}}
+   function persistBases(){if(basesDirty){localStorage.setItem(key,JSON.stringify(bases));basesDirty=false;}}
+   const yieldUI=()=>window.NexuraWorkPerf?.yieldUI()||new Promise(resolve=>setTimeout(resolve,0));
    const pendingFirst=JSON.parse(localStorage.getItem(pendingKey)||'{}');
    const ordered=[...collections].sort((a,b)=>Object.keys(pendingFirst[b]||{}).length-Object.keys(pendingFirst[a]||{}).length);
    for(const collection of ordered){
@@ -57,11 +61,36 @@
      const remote=await read(collection);if(!alive())return;
      const base=bases[collection]||={};
      const ids=new Set([...db[collection].map(x=>x.id),...remote.keys()]);
+     let localIndex,pending,step=0,sliceStart=Date.now();
+     const cleared=new Set(),downloads=new Map();
+     const reindex=()=>{localIndex=new Map(db[collection].map(item=>[item.id,item]));pending=JSON.parse(localStorage.getItem(pendingKey)||'{}');};
+     // Persist revision metadata once per slice, not once per already-synced record.
+     // Re-read pending approvals so edits made during an awaited request are never overwritten.
+     function checkpoint(){
+      // Apply a bounded group of cloud downloads atomically to local storage before any yield.
+      // The revision bases are only advanced after the records themselves are durable.
+      if(downloads.size){
+       const previous=db[collection],next=previous.slice(),indexes=new Map(next.map((item,i)=>[item.id,i]));
+       for(const [id,row] of downloads){const index=indexes.get(id);if(index===undefined)next.push(clone(row.record));else next[index]=clone(row.record);}
+       db[collection]=next;
+       try{nxAccount.write('records',db);}catch(error){db[collection]=previous;throw error;}
+       for(const [id,row] of downloads)setBase(base,id,row);
+       synced+=downloads.size;changed=true;downloads.clear();
+      }
+      persistBases();
+      if(cleared.size){
+       const latest=JSON.parse(localStorage.getItem(pendingKey)||'{}'),byId=new Map(db[collection].map(item=>[item.id,item]));let dirty=false;
+       for(const id of cleared)if(latest[collection]?.[id]&&base[id]&&equal(base[id].record,byId.get(id))){delete latest[collection][id];dirty=true;}
+       if(dirty)localStorage.setItem(pendingKey,JSON.stringify(latest));
+       cleared.clear();
+      }
+     }
+     reindex();
      for(const id of ids){
       if(!alive())return;
+      if(step++>=48||Date.now()-sliceStart>=14){checkpoint();await yieldUI();if(!alive())return;reindex();step=1;sliceStart=Date.now();}
       if(!valid(id)){hold(collection,id,'Invalid record ID');continue;}
-      const local=db[collection].find(x=>x.id===id),row=remote.get(id),prior=Object.hasOwn(base,id)?base[id]:null;
-      const pending=JSON.parse(localStorage.getItem(pendingKey)||'{}');
+      const local=localIndex.get(id),row=remote.get(id),prior=Object.hasOwn(base,id)?base[id]:null;
       let action=decide(local,row,prior,recover||pending[collection]?.[id]===true);
       if(['files','customLists','customRows'].includes(collection)){
        if(row?.record.deletedAt&&!local?.deletedAt)action='download';
@@ -81,14 +110,16 @@
         else if(prior&&equal(applyNumber(prior.record),row.record))action='update';
        }
       }
-      if(action==='matching'){if(local.attachmentId&&!await window.NexuraCloudFiles?.ensure(local.attachmentId)){hold(collection,id,'Attachment not available in cloud');continue;}base[id]=clone(row);synced++;}
+      if(action==='matching'){
+       if(local.attachmentId){checkpoint();const available=await window.NexuraCloudFiles?.ensure(local.attachmentId);if(!alive())return;reindex();if(!available){hold(collection,id,'Attachment not available in cloud');continue;}}
+       setBase(base,id,row);synced++;
+      }
       else if(action==='download'){
-       const before=db[collection].slice();
-       if(!local)db[collection].push(clone(row.record));else db[collection][db[collection].indexOf(local)]=clone(row.record);
-       try{nxAccount.write('records',db);}catch(e){db[collection]=before;throw e;}base[id]=clone(row);changed=true;synced++;
+       downloads.set(id,row);
       }else if(action==='create'||action==='update'){
        const record=clone(local);const revision=action==='create'?0:row.revision;
-       if(record.attachmentId&&!await window.NexuraCloudFiles?.ensure(record.attachmentId)){hold(collection,id,'Attachment not available in cloud');continue;}
+       checkpoint();
+       if(record.attachmentId&&!await window.NexuraCloudFiles?.ensure(record.attachmentId)){hold(collection,id,'Attachment not available in cloud');reindex();continue;}
        if(!alive())return;
        try{const ack=await call(collection,'POST',{record,revision});
         if(ack.id!==id||ack.revision!==revision+1)throw Error('Invalid acknowledgement');
@@ -106,16 +137,17 @@
          record.number=ack.number;
          if(ack.previousNumber)record.previousNumber=ack.previousNumber;
         }
-        base[id]={record,revision:ack.revision};synced++;
+        setBase(base,id,{record,revision:ack.revision});persistBases();synced++;
        }catch(e){if(e.status===409)hold(collection,id,e.message||'Cloud revision changed; review required');else fail(collection,id,e);}
+       if(!alive())return;reindex();
       }else if(action==='conflict'){conflicts.push({collection,id,local:local?clone(local):null,remote:row?clone(row):null});}else hold(collection,id,action==='conflict'?'Local and cloud versions differ':action==='local-missing'?'Local record missing; cloud copy retained':action==='local-only'?'Local-only record; press Sync Now to approve upload':action);
-      localStorage.setItem(key,JSON.stringify(bases));
-      if(base[id]&&['matching','create','update'].includes(action)&&equal(base[id].record,db[collection].find(item=>item.id===id))&&pending[collection]?.[id]){const latest=JSON.parse(localStorage.getItem(pendingKey)||'{}');if(latest[collection])delete latest[collection][id];localStorage.setItem(pendingKey,JSON.stringify(latest));}
+      if(base[id]&&['matching','create','update'].includes(action)&&pending[collection]?.[id])cleared.add(id);
      }
+     checkpoint();
     }catch(e){fail(collection,'',e);}
    }
    if(alive()&&label){label.textContent='Records: '+synced+' synced | '+held+' held | '+failed+' errors | '+conflicts.length+' conflicts';reviews=conflicts;showHeld(holds);showErrors(errors);showConflicts(conflicts);}
-   if(changed&&alive()&&document.getElementById('modal')?.classList.contains('hidden')&&!document.activeElement?.matches('input,select,textarea'))render();
+   if(changed&&alive())window.NexuraWorkPerf?.requestRefresh();
   }catch{if(alive()&&label)label.textContent='Record sync unavailable; local data retained.';}
   finally{busy=false;if(requested){requested=false;queueMicrotask(()=>refresh(false));}}
  }

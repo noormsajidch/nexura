@@ -67,7 +67,7 @@ function nxDisplaySortKey(value) {
     if(event.target.matches(calendarControl))updatePreview(event.target);
   });
 
-  const excluded = 'script,style,textarea,input,option,[contenteditable],.nx-raw-text';
+  const excluded = 'script,style,textarea,input,option,[contenteditable],.nx-raw-text,.nx-record-picker';
   function format(root) {
     if (root.nodeType === Node.TEXT_NODE) {
       const parent = root.parentElement;

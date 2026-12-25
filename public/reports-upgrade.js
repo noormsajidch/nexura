@@ -1441,26 +1441,13 @@ ${htmlTable()}
     apply();
   }
 
-  let scheduled = false;
-
-  function scan() {
-    scheduled = false;
-    app.querySelectorAll("table").forEach(enhance);
-  }
-
-  const observer = new MutationObserver(() => {
-    if (scheduled) return;
-
-    scheduled = true;
-    queueMicrotask(scan);
-  });
-
-  observer.observe(app, {
-    childList:true,
-    subtree:true
-  });
-
-  scan();
+  const scan = node => {
+    window.NexuraWorkPerf.matchesWithin(node,"table",enhance);
+    const parent=node.closest("table");
+    if(parent&&app.contains(parent))enhance(parent);
+  };
+  scan(app);
+  window.NexuraWorkPerf.observeAdded(app,scan);
 })();
 /* NEXURA+ REPORT UI POLISH START */
 (() => {

@@ -9,12 +9,16 @@ function capture(){
  const state=current();
  if(restoring||state?.kind!=='page')return;
  const inputs=Object.fromEntries([...document.querySelectorAll('#app :is('+filters+')')].filter(el=>el.id).map(el=>[el.id,el.value]));
+ if(JSON.stringify(state.inputs||{})===JSON.stringify(inputs)&&state.scrollY===window.scrollY)return;
  history.replaceState({[tag]:{...state,inputs,scrollY:window.scrollY}},'');
 }
-document.getElementById('app').addEventListener('click',capture,true);
-document.getElementById('app').addEventListener('input',capture);
-document.getElementById('app').addEventListener('change',capture);
-window.addEventListener('scroll',capture,{passive:true});
+const delayedCapture=window.NexuraWorkPerf.debounce(capture,250);
+const captureClick=e=>{if(e.target.closest('button,summary,a,[role=button]')){delayedCapture.cancel();capture();}};
+document.getElementById('app').addEventListener('click',captureClick,true);
+document.getElementById('nav').addEventListener('click',captureClick,true);
+document.getElementById('app').addEventListener('input',e=>{if(e.target.matches(filters))delayedCapture(e);});
+document.getElementById('app').addEventListener('change',e=>{if(e.target.matches(filters))delayedCapture(e);});
+window.addEventListener('scroll',delayedCapture,{passive:true});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const current=()=>history.state?.[tag];
 const put=(kind,r,replace=false)=>history[replace?'replaceState':'pushState']({[tag]:{kind,route:r}},'');
@@ -27,6 +31,7 @@ const previousRender=render;
 function checkpoint(){
  const next=route();
  if(!restoring&&!equal(last,next)){
+  delayedCapture.cancel();
   history.pushState({[tag]:{kind:'page',route:next,previous:last}},'');
   last=next;
  }

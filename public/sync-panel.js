@@ -3,8 +3,9 @@
  const button=document.getElementById('nx-sync-all'),feedback=document.getElementById('nx-sync-feedback');
  function metrics(sourceId,targetId,pattern,labels){
   const source=document.getElementById(sourceId),target=document.getElementById(targetId);
+  let previous=null;
   const update=()=>{
-   const status=source.textContent.trim(),match=status.match(pattern);
+   const status=source.textContent.trim();if(previous===status)return;previous=status;const match=status.match(pattern);
    if(!match){target.textContent=status;return;}
    const cells=labels.map((label,i)=>{
     const cell=document.createElement('div'),name=document.createElement('span'),value=document.createElement('strong');

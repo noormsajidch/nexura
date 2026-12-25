@@ -1,7 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="NEXURA+ N plus monogram">
- <rect width="64" height="64" rx="14" fill="#0B162B"/>
- <path d="M13 47V17L34 47V17" fill="none" stroke="#60A5FA" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
- <path d="M34 47V17" fill="none" stroke="#2DD4BF" stroke-width="6.5" stroke-linecap="round"/>
- <path d="M40 32H56" stroke="#60A5FA" stroke-width="5.5" stroke-linecap="round"/>
- <path d="M48 24V40" stroke="#2DD4BF" stroke-width="5.5" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="NEXURA+ Fusion monogram">
+  <defs>
+    <mask id="fusion-cutout" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="white"/>
+      <path d="M29 21.5h7v6.5h10v7.5H36V42h-7v-6.5H19V28h10z" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#fusion-cutout)">
+    <path d="M5 56V12.5A4.5 4.5 0 0 1 9.5 8h11.6c2 0 3.5.7 5.3 1.9L44 21.7v15.8L19 24.2v22.6z" fill="#2563EB"/>
+    <path d="M44 16.2 59 6v44.5a5 5 0 0 1-5 5H43c-3.4 0-5.1-.7-8.3-2.9L19 41.8v-7.5l25 0z" fill="#0F766E"/>
+  </g>
 </svg>

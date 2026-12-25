@@ -2,7 +2,7 @@
 (function(root){
 'use strict';
 function signature(scope){
- return JSON.stringify([...scope.querySelectorAll('input,select,textarea')].filter(el=>!el.readOnly&&el.type!=='button'&&el.type!=='submit'&&el.type!=='reset').map(el=>{
+ return JSON.stringify([...scope.querySelectorAll('input,select,textarea')].filter(el=>!el.readOnly&&!el.closest?.('.nx-record-picker')&&el.type!=='button'&&el.type!=='submit'&&el.type!=='reset').map(el=>{
   let value=el.value;
   if(el.type==='checkbox'||el.type==='radio')value=[el.value,el.checked];
   else if(el.type==='file')value=[...(el.files||[])].map(f=>[f.name,f.size,f.lastModified]);
@@ -48,8 +48,8 @@ function saveForm(form){
  return null;
 }
 function modalForm(){return doc.querySelector('#modal:not(.hidden) #editForm:not([data-no-save-shortcut])');}
-function tracked(){for(const el of doc.querySelectorAll('#modal:not(.hidden) #editForm:not([data-no-save-shortcut]), #nx-account-profile[open] form, [data-nx-guard]'))track(el);}
-new MutationObserver(tracked).observe(doc.body,{childList:true,subtree:true});
+const trackedSelector='#editForm:not([data-no-save-shortcut]), #nx-account-profile form, [data-nx-guard]';
+root.NexuraWorkPerf.observeAdded(doc.body,node=>root.NexuraWorkPerf.matchesWithin(node,trackedSelector,track));
 doc.addEventListener('focusin',e=>{const el=e.target.closest?.('#editForm,#nx-account-profile form,[data-nx-guard]');if(el)track(el);});
 doc.addEventListener('click',e=>{
  const button=e.target.closest?.('#modal #closeModal,#modal #closeTaskView');
@@ -63,7 +63,7 @@ function closeModal(){const button=doc.querySelector('#modal:not(.hidden) #close
 function escape(event){
  if(event.defaultPrevented||event.isComposing||event.repeat||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey||event.key!=='Escape'||doc.body.classList.contains('nx-session-locked'))return;
  // Native dialogs have their own cancel handling; do not close underlying screens.
- if(doc.querySelector('dialog[open]'))return;
+ if(doc.querySelector('dialog[open]')||event.target.closest?.('.nx-record-picker')?.querySelector('.nx-record-results:not([hidden])'))return;
  if(closeModal()){event.preventDefault();event.stopImmediatePropagation();return;}
  const panel=[...doc.querySelectorAll('#nx-team-review:not([hidden]),#nx-review:not([hidden]),#nx-verification:not([hidden])')].at(-1);
  if(panel){panel.hidden=true;event.preventDefault();event.stopImmediatePropagation();return;}

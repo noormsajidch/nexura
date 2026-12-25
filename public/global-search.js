@@ -80,7 +80,7 @@ function renderSearch(){
   exportCsv.disabled=print.disabled=!reportRows.length;
   if(!reportRows.length)out.textContent='No matching records';
  }
- input.oninput=module.onchange=sort.onchange=draw;
+ input.oninput=window.NexuraWorkPerf.debounce(draw);module.onchange=sort.onchange=draw;
  exportCsv.onclick=()=>csv(nxReportFilename('Dashboard Search'),headers,reportRows);
  print.onclick=()=>pdf('Dashboard Search Results',headers,reportRows);
  $('#nx-global-reset').onclick=()=>{input.value=module.value=sort.value='';draw();input.focus();};

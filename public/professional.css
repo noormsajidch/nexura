@@ -418,3 +418,25 @@ body.nx-workspace-mode {background:#f4f7fb}
 #nx-account-profile[open]{display:block!important}
 #nx-account-profile form label{margin:4px 0}
 @media(forced-colors:active){.nx-brand-plus{-webkit-text-fill-color:CanvasText;background:none;color:CanvasText!important}}
+
+/* The office owns the header; NEXURA+ is the consistent module signature. */
+#nx-office-title{font-size:clamp(19px,4.2vw,29px)!important;letter-spacing:-.025em!important;font-weight:800!important;margin:0!important}
+#nx-brand-footer{grid-column:1;display:flex;justify-content:center;align-items:center;padding:22px 12px 12px;border-top:1px solid #dce6f2;margin-top:4px;min-width:0}
+.nx-footer-lockup{display:flex;align-items:center;gap:9px;text-align:left;color:#475569;pointer-events:none}
+.nx-footer-lockup .nx-brand-mark{width:38px;height:38px;flex:none}
+.nx-footer-wordmark{font-size:23px;font-weight:850;letter-spacing:-.035em;line-height:1.05}
+.nx-footer-wordmark .nx-brand-plus{background:none; -webkit-text-fill-color:initial;color:#0f766e}
+.nx-footer-lockup small{font-size:10px;letter-spacing:.02em;color:#475569}
+body.nx-session-locked #nx-brand-footer{display:none!important}
+body.nx-workspace-mode #nx-team-review{grid-column:1;min-width:0}
+@media(min-width:801px){
+ body.nx-workspace-mode.nx-sidebar-open #nx-brand-footer,
+ body.nx-workspace-mode.nx-sidebar-open #nx-team-review{grid-column:2}
+}
+button,summary,[role=button],label{touch-action:manipulation}
+@media(hover:none),(pointer:coarse){
+ button:hover,nav button:hover,.primary:hover,.secondary:hover,.danger:hover{transform:none!important;filter:none}
+ .modal{backdrop-filter:none!important}
+}
+.nx-footer-wordmark .nx-brand-plus{background:linear-gradient(135deg,#2563eb 0 50%,#0f766e 50% 100%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+@media(forced-colors:active){.nx-footer-wordmark .nx-brand-plus{background:none;-webkit-text-fill-color:CanvasText}}

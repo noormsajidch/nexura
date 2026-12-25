@@ -92,44 +92,57 @@ function nxUi(value){return nxUiLanguage()==='ur'&&Object.hasOwn(nxUrdu,value)?n
 (() => {
  const translations=new WeakMap();
  const selector='#app button,#app summary,#modalBody button,#modalBody summary,#nx-today-reminder button,#nx-auth-signout,#nx-save-status';
- function refresh(){
-  const language=nxUiLanguage();
-  document.documentElement.lang=language;
-  document.documentElement.dir=language==='ur'?'rtl':'ltr';
-  for(const control of document.querySelectorAll(selector)){
-   if(control.matches('[role=option]')||control.closest('.nx-record-picker'))continue;
-   for(const node of control.childNodes){
-    if(node.nodeType!==3)continue;
-    const original=translations.get(node)||node.data.trim();
-    if(!Object.hasOwn(nxUrdu,original))continue;
-    translations.set(node,original);
-    const translated=nxUi(original);
-    if(node.data.trim()!==translated)node.data=node.data.replace(node.data.trim(),translated);
-   }
-  }
-  for(const field of document.querySelectorAll('#app [placeholder],#modalBody [placeholder]')){
-   const original=field.dataset.nxPlaceholder||field.getAttribute('placeholder');
+ let language='';
+ const placeholders='#app [placeholder],#modalBody [placeholder]';
+ function controlText(control){
+  if(control.matches('[role=option]')||control.closest('.nx-record-picker'))return;
+  for(const node of control.childNodes){
+   if(node.nodeType!==3)continue;
+   const original=translations.get(node)||node.data.trim();
    if(!Object.hasOwn(nxUrdu,original))continue;
-   field.dataset.nxPlaceholder=original;
-   field.setAttribute('placeholder',nxUi(original));
+   translations.set(node,original);
+   const translated=language==='ur'?nxUrdu[original]:original;
+   if(node.data.trim()!==translated)node.data=node.data.replace(node.data.trim(),translated);
   }
+ }
+ function placeholder(field){
+  const original=field.dataset.nxPlaceholder||field.getAttribute('placeholder');
+  if(!Object.hasOwn(nxUrdu,original))return;
+  field.dataset.nxPlaceholder=original;
+  const translated=language==='ur'?nxUrdu[original]:original;
+  if(field.getAttribute('placeholder')!==translated)field.setAttribute('placeholder',translated);
+ }
+ function bind(){
   const form=document.getElementById('nx-language-form');
   if(form&&!form.onchange){
    form.elements.language.value=language;
    form.onchange=()=>{try{
     localStorage.setItem('nexura-language:'+encodeURIComponent(nxAccount.userId),form.elements.language.value);
-    render();
+    refresh();render();
    }catch{alert('Could not save the language preference.');}};
   }
  }
+ function refresh(){
+  language=nxUiLanguage();
+  document.documentElement.lang=language;
+  document.documentElement.dir=language==='ur'?'rtl':'ltr';
+  document.querySelectorAll(selector).forEach(controlText);
+  document.querySelectorAll(placeholders).forEach(placeholder);
+  bind();
+ }
  function start(){
-  let queued=false;
-  new MutationObserver(()=>{
-   if(queued)return;
-   queued=true;
-   queueMicrotask(()=>{queued=false;refresh();});
-  }).observe(document.body,{childList:true,subtree:true});
   refresh();
+  new MutationObserver(changes=>{
+   // Read the preference once per batch, not once per button.
+   if(nxUiLanguage()!==language){refresh();return;}
+   const perf=window.NexuraWorkPerf;
+   for(const node of perf.minimalRoots(changes.flatMap(change=>[...change.addedNodes]))){
+    perf.matchesWithin(node,selector,controlText);
+    perf.matchesWithin(node,placeholders,placeholder);
+   }
+   for(const change of changes)if(change.target.matches?.(selector))controlText(change.target);
+   bind();
+  }).observe(document.body,{childList:true,subtree:true});
  }
  document.addEventListener('DOMContentLoaded',start,{once:true});
 })();

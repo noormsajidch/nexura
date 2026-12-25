@@ -26,11 +26,12 @@
  nav.addEventListener('click',e=>{if(e.target.closest('[data-tile]'))enter();});
  document.getElementById('nx-admin').addEventListener('click',()=>{if(!document.getElementById('nx-admin').hidden)enter();});
  function normalize(root){
-  for(const input of root.querySelectorAll('input[type="search"]')){
+  const inputs=root.matches('input[type="search"]')?[root]:root.querySelectorAll('input[type="search"]');
+  for(const input of inputs){
    if(input.placeholder!=='Live Search')input.placeholder='Live Search';
    input.setAttribute('aria-label','Live Search');
    if(!input.id)continue;
-   if(input.closest('label')||root.querySelector('label[for="'+CSS.escape(input.id)+'"]'))continue;
+   if(input.closest('label')||app.querySelector('label[for="'+CSS.escape(input.id)+'"]'))continue;
    const label=document.createElement('label');label.htmlFor=input.id;label.textContent='Live Search';
    const wrapper=document.createElement('div');wrapper.className='nx-search-field';
    input.before(wrapper);wrapper.append(label,input);
@@ -59,8 +60,7 @@
   else if(trigger.dataset.nxTool==='team-review'){document.getElementById('nx-review').hidden=true;window.NexuraOpenTeamReview?.();}
   else if(trigger.dataset.nxTool==='verification')window.NexuraOpenVerification?.();
  });
- let queued=false;
- const observer=new MutationObserver(()=>{if(queued)return;queued=true;queueMicrotask(()=>{queued=false;normalize(app);panels();});});
- observer.observe(layout,{childList:true,subtree:true});
+ window.NexuraWorkPerf.observeAdded(app,normalize);
+ new MutationObserver(panels).observe(layout,{childList:true});
  normalize(app);
 })();

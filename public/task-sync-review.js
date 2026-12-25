@@ -151,12 +151,13 @@
         nxAccount.write('taskQueue',queue);
       }
       const bases=nxAccount.read('taskRevisions',{});
+      const localIndexes=new Map(db.tasks.map((task,i)=>[task.id,i]));
       let changed=false;
       for(const row of rows){
         let task;
         try{task=JSON.parse(row.task_data);}catch{continue;}
         if(!task || task.id!==row.id || !Number.isSafeInteger(row.revision) || row.revision<1) continue;
-        const local=db.tasks.find(t=>t.id===row.id);
+        const index=localIndexes.get(row.id),local=index===undefined?undefined:db.tasks[index];
         const pending=queue[row.id];
         const base=bases[row.id];
         if(local && equal(local,task)){
@@ -171,9 +172,9 @@
         if(pending) continue;
         if(!local){
           // Completed tasks remain recoverable in the permanent archive.
-          db.tasks.push(task); changed=true;
+          localIndexes.set(task.id,db.tasks.length);db.tasks.push(task); changed=true;
         }else if(bases[row.id] && JSON.stringify(canonical(local))===JSON.stringify(canonical(bases[row.id].task)) && JSON.stringify(canonical(local))!==JSON.stringify(canonical(task))){
-          db.tasks[db.tasks.indexOf(local)]=task; changed=true;
+          db.tasks[index]=task; changed=true;
         }
       }
       nxAccount.write('taskQueue',queue);
@@ -181,7 +182,7 @@
       if(changed){
         nxAccount.write('records',db);
         for(const t of db.tasks) nxTaskBefore.set(t.id,JSON.stringify(t));
-        if(tile===0 && document.getElementById('modal')?.classList.contains('hidden') && !document.activeElement?.matches('input,select,textarea')) render();
+        if(tile===0||tile===6)window.NexuraWorkPerf?.requestRefresh();
       }
       for(const entry of Object.values(queue)){
         if(ticket!==generation || !active()) return;
@@ -202,7 +203,8 @@
       if(ticket!==generation || !active()) return;
       const result=compare(db.tasks,fresh);
       window.NexuraTasksSync.observe(db.tasks,fresh);
-      conflicts=fresh.flatMap(row=>{try{const remote=JSON.parse(row.task_data),local=db.tasks.find(t=>t.id===row.id);return local&&remote?.id===row.id&&!equal(local,remote)?[{id:row.id,local:JSON.parse(JSON.stringify(local)),remote,revision:row.revision}]:[];}catch{return [];}});
+      const currentTasks=new Map(db.tasks.map(t=>[t.id,t]));
+      conflicts=fresh.flatMap(row=>{try{const remote=JSON.parse(row.task_data),local=currentTasks.get(row.id);return local&&remote?.id===row.id&&!equal(local,remote)?[{id:row.id,local:JSON.parse(JSON.stringify(local)),remote,revision:row.revision}]:[];}catch{return [];}});
       showConflicts();
       label.textContent="Task sync: "+result.matching+" synced | "+result.localOnly+" device only | "+result.serverOnly+" cloud only | "+result.conflicts+" conflicts | "+result.invalid+" invalid";
 

@@ -6,7 +6,7 @@ const guard=()=>window.NexuraWorkspaceGuard;
 const officeName=()=>String(profile.office||'').trim();
 function brand(){
  const name=officeName(),heading=document.getElementById('nx-office-title');
- if(heading){heading.textContent=name;heading.hidden=!name;}
+ if(heading){const title=name||"Office workspace";if(heading.textContent!==title)heading.textContent=title;heading.hidden=false;}
  document.title=name?name+' — NEXURA+':'NEXURA+';
 }
 function show(){

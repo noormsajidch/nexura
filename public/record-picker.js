@@ -12,6 +12,10 @@
   ].join(',');
   const installed = new WeakSet();
   let nextId = 0;
+  let opened=null;
+  document.addEventListener('pointerdown',event=>{
+    if(opened&&!opened.picker.contains(event.target))opened.close();
+  },true);
 
   function enhance(select) {
     if (installed.has(select) || select.multiple || select.size > 1) return;
@@ -25,6 +29,7 @@
     const label = select.previousElementSibling?.matches('label') ? select.previousElementSibling : select.labels[0];
     input.id = 'nx-record-input-' + ++nextId;
     input.type = 'text';
+    input.setAttribute("data-nx-picker-input","");
     input.autocomplete = 'off';
     input.dir = 'auto';
     input.placeholder = 'Search records';
@@ -46,10 +51,11 @@
     select.tabIndex = -1;
 
     let choices = [];
-    let active = -1;
+    let active = -1, cachedOptions=null, touching=false;
     const selectedLabel = () => select.value ? select.selectedOptions[0]?.textContent.trim() || '' : '';
     function close() {
       popup.hidden = true;
+      if(opened?.picker===picker)opened=null;
       input.value = selectedLabel();
       input.setAttribute('aria-expanded', 'false');
       input.removeAttribute('aria-activedescendant');
@@ -75,12 +81,10 @@
     }
     function show() {
       const terms = input.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-      const options = [...select.options].filter(option => !option.disabled && !option.hidden &&
-        !option.closest('optgroup')?.disabled && (option.value || !select.required));
-      const matches = options.filter(option => {
-        const searchable = [option.textContent, option.value, option.dataset.search].join(' ').toLocaleLowerCase();
-        return terms.every(term => searchable.includes(term));
-      });
+      if(!cachedOptions)cachedOptions=[...select.options].filter(option=>!option.disabled&&!option.hidden&&
+        !option.closest('optgroup')?.disabled&&(option.value||!select.required))
+        .map(option=>({option,search:[option.textContent,option.value,option.dataset.search].join(' ').toLocaleLowerCase()}));
+      const matches=cachedOptions.filter(({search})=>terms.every(term=>search.includes(term))).map(({option})=>option);
       choices = matches.slice(0, 60);
       active = -1;
       input.removeAttribute('aria-activedescendant');
@@ -93,12 +97,14 @@
         item.setAttribute('aria-selected', String(select.selectedIndex === option.index));
         item.dir = 'auto';
         item.textContent = option.textContent.trim() || 'Clear selection';
-        item.addEventListener('pointerdown', event => event.preventDefault());
+        item.addEventListener('pointerdown', event => {if(event.pointerType==='mouse'||event.pointerType==='pen')event.preventDefault();});
         item.onclick = () => choose(option);
         return item;
       }));
       status.textContent = !matches.length ? 'No matching records' : matches.length > choices.length ? 'Type to narrow the results.' : '';
       status.hidden = !status.textContent;
+      if(opened&&opened.picker!==picker)opened.close();
+      opened={picker,close};
       popup.hidden = false;
       input.setAttribute('aria-expanded', 'true');
     }
@@ -111,7 +117,10 @@
     input.addEventListener('focus', open);
     input.addEventListener('click', open);
     input.addEventListener('input', show);
-    picker.addEventListener('focusout', event => { if (!picker.contains(event.relatedTarget)) close(); });
+    popup.addEventListener('pointerdown',()=>{touching=true;});
+    popup.addEventListener('pointerup',()=>setTimeout(()=>{touching=false;},0));
+    popup.addEventListener('pointercancel',()=>{touching=false;});
+    picker.addEventListener('focusout', event => { if (!touching&&!picker.contains(event.relatedTarget)) close(); });
     input.addEventListener('keydown', event => {
       if (event.key === 'Escape' && !popup.hidden) {
         event.preventDefault();
@@ -136,6 +145,7 @@
       status.textContent = 'Select a record to continue.';
     });
     function sync() {
+      cachedOptions=null;
       input.disabled = select.disabled;
       input.setAttribute('aria-required', String(select.required));
       if (popup.hidden || input.disabled) close();
