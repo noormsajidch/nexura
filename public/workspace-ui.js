@@ -37,10 +37,10 @@
   }
  }
  function panels(){
-  for(const [id,name] of [['nx-review','Promotion Review'],['nx-verification','Criteria Verification + Diary']]){
+  for(const [id,name] of [['nx-review','Promotion Review'],['nx-team-review','Promotion Review'],['nx-verification','Criteria Verification + Diary']]){
    const panel=document.getElementById(id);if(!panel)continue;
    if(panel.parentNode===layout && !panel.dataset.nxUiPlaced){panel.dataset.nxUiPlaced='true';app.after(panel);}
-   if((tile!==5||tab!==name)&&!panel.hidden)panel.hidden=true;
+   if((tile!==5||tab!==name||!['admin','super_admin'].includes(body.dataset.nxRole))&&!panel.hidden)panel.hidden=true;
   }
  }
  let lastTile=tile,lastTab=tab,lastSubtab=subtab;
@@ -54,8 +54,9 @@
  };
  app.addEventListener('click',e=>{
   const trigger=e.target.closest('[data-nx-tool]');if(!trigger)return;
-  if(tile!==5||document.getElementById('nx-admin').hidden)return;
-  if(trigger.dataset.nxTool==='review')window.NexuraOpenPromotionReview?.();
+  if(tile!==5||body.classList.contains('nx-session-locked')||!['admin','super_admin'].includes(body.dataset.nxRole))return;
+  if(trigger.dataset.nxTool==='review'){document.getElementById('nx-team-review').hidden=true;window.NexuraOpenPromotionReview?.();}
+  else if(trigger.dataset.nxTool==='team-review'){document.getElementById('nx-review').hidden=true;window.NexuraOpenTeamReview?.();}
   else if(trigger.dataset.nxTool==='verification')window.NexuraOpenVerification?.();
  });
  let queued=false;

@@ -11,3 +11,10 @@ const criterion=category=>({regularPromotion:{category}});
 test('verified complete evidence qualifies recorded A and B requirements',()=>{for(const c of ['A','B'])assert.equal(evaluate(staff,criterion(c),records,'2027-01-01').complete,true);});
 test('missing, duplicate, future or unverified annual evidence cannot qualify',()=>{for(const entries of [records.slice(0,2),[...records,records[0]],records.map(r=>({...r,verified:'no'}))])assert.equal(evaluate(staff,criterion('A'),entries,'2027-01-01').complete,false);assert.equal(evaluate(staff,criterion('A'),records,'2026-12-05').complete,false);});
 test('different A and B thresholds and unresolved source conflict',()=>{const rows=records.map(r=>({...r,distinctLives:250,juniorsPromotion:2,productiveSR:20}));assert.equal(evaluate(staff,criterion('A'),rows,'2027-01-01').complete,false);assert.equal(evaluate(staff,criterion('B'),rows,'2027-01-01').complete,true);rows[2].sourceConfirmed='';assert.equal(evaluate(staff,criterion('B'),rows,'2027-01-01').complete,false);});
+test('provisional financial review uses recorded totals without granting official qualification',()=>{
+ const p=root.NexuraPromotionEngine.preview(staff,criterion('A'),records,'2027-01-01',()=>({fresh:20000000,renewal:6000000}));
+ assert.equal(p.complete,false);
+ assert.equal(p.checks.find(x=>x.label==='2026 FYP').actual,20000000);
+ assert.equal(p.checks.find(x=>x.label==='2026 renewal premium').actual,6000000);
+ assert.equal(evaluate(staff,criterion('A'),records,'2027-01-01').checks.find(x=>x.label==='2026 FYP').actual,16000000);
+});

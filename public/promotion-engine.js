@@ -2,8 +2,9 @@
 'use strict';
 const valid=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
 const num=v=>valid(v)?Number(v):null;
-function evaluate(staff,criterion,entries,asOf=new Date().toISOString().slice(0,10)){
- if(criterion?.fieldPromotion?.route)return evaluateUnified(staff,criterion,entries,asOf);
+function evaluate(staff,criterion,entries,asOf=new Date().toISOString().slice(0,10),recorded=null){
+ entries=entries.filter(e=>!e.deletedAt);
+ if(criterion?.fieldPromotion?.route)return evaluateUnified(staff,criterion,entries,asOf,recorded);
  const category=criterion?.regularPromotion?.category;
  if(!['A','B'].includes(category))return null;
  const checks=[];
@@ -11,7 +12,7 @@ function evaluate(staff,criterion,entries,asOf=new Date().toISOString().slice(0,
  const minimum=(label,v,min)=>{const x=num(v);check(label,x,min,x!==null&&x>=min);};
  const yes=(label,v)=>check(label,v==='yes'?'Yes':v==='no'?'No':null,'Yes',v==='yes');
  const records=entries.filter(e=>e.staff===staff.id&&e.kind==='period'&&e.verified==='yes'&&String(e.note||'').trim());
- const annual=y=>{const a=records.filter(e=>e.periodStart===y+'-01-01'&&e.cutoff===y+'-12-31'&&e.cutoff<=asOf);return a.length===1?a[0]:{};};
+ const annual=y=>{const a=records.filter(e=>e.periodStart===y+'-01-01'&&e.cutoff===y+'-12-31'&&e.cutoff<=asOf);const evidence=a.length===1?a[0]:{};return recorded?{...evidence,...recorded(y)}:evidence;};
  const a=annual(2024),b=annual(2025),c=annual(2026);
  check('Current designation',staff.designation,'Senior Sales Manager',staff.designation==='Senior Sales Manager');
  const education=staff.education;check('Education',education||null,'Matric or higher',['Matric','Intermediate','Bachelor','Master','Doctorate'].includes(education));
@@ -34,16 +35,16 @@ function evaluate(staff,criterion,entries,asOf=new Date().toISOString().slice(0,
  yes('Source discrepancies resolved and documented by authorized reviewer',c.sourceConfirmed);
  minimum('Pre-interview aggregate %',c.aggregate,50);
  minimum('Interview marks',c.interview,5);
- return {checks,complete:checks.every(x=>x.status==='Met'),missing:checks.filter(x=>x.status!=='Met').map(x=>x.label+' — '+x.status)};
+ return {checks,complete:!recorded&&checks.every(x=>x.status==='Met'),missing:checks.filter(x=>x.status!=='Met').map(x=>x.label+' — '+x.status)};
 }
 
-function evaluateUnified(staff,criterion,entries,asOf){
+function evaluateUnified(staff,criterion,entries,asOf,recorded){
  const route=criterion.fieldPromotion.route,checks=[];
  const check=(label,actual,required,ok)=>checks.push({label,actual:actual??'Missing',required,status:actual==null?'Missing evidence':ok?'Met':'Not met'});
  const min=(label,v,n)=>{const x=num(v);check(label,x,n,x!==null&&x>=n);};
  const yes=(label,v)=>check(label,v==='yes'?'Yes':v==='no'?'No':null,'Yes',v==='yes');
  const year=Number(String(asOf).slice(0,4))-(String(asOf).slice(5)==='12-31'?0:1),end=year+'-12-31';
- const annual=y=>{const rows=entries.filter(e=>e.staff===staff.id&&e.kind==='period'&&e.verified==='yes'&&String(e.note||'').trim()&&e.periodStart===y+'-01-01'&&e.cutoff===y+'-12-31'&&e.cutoff<=asOf);return rows.length===1?rows[0]:{};};
+ const annual=y=>{const rows=entries.filter(e=>e.staff===staff.id&&e.kind==='period'&&e.verified==='yes'&&String(e.note||'').trim()&&e.periodStart===y+'-01-01'&&e.cutoff===y+'-12-31'&&e.cutoff<=asOf);const evidence=rows.length===1?rows[0]:{};return recorded?{...evidence,...recorded(y)}:evidence;};
  const a=annual(year-2),b=annual(year-1),c=annual(year);
  check('Current designation',staff.designation,criterion.designation,staff.designation===criterion.designation);
  const am=route.startsWith('am-'),fast=route.startsWith('fast-'),sm=route.endsWith('sm-ssm');
@@ -78,8 +79,9 @@ function evaluateUnified(staff,criterion,entries,asOf){
    yes('FC and MOSC completed',staff.fcMosc);yes('Applicable regular circular confirmed',c.sourceConfirmed);
   }
  }
- return {checks,complete:checks.every(x=>x.status==='Met'),missing:checks.filter(x=>x.status!=='Met').map(x=>x.label+' — '+x.status)};
+ return {checks,complete:!recorded&&checks.every(x=>x.status==='Met'),missing:checks.filter(x=>x.status!=='Met').map(x=>x.label+' — '+x.status)};
 }
 
-const api={evaluate};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.NexuraPromotionEngine=api;
+function preview(staff,criterion,entries,asOf,calculate){return evaluate(staff,criterion,entries,asOf,y=>{const a=calculate(y);return {fresh:a.fresh,renewal:a.renewal};});}
+const api={evaluate,preview};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.NexuraPromotionEngine=api;
 })(typeof window!=='undefined'?window:globalThis);
