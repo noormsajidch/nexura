@@ -1,6 +1,6 @@
 'use strict';
-/* Work N Adapt v2 CLEAN: no v1 scripts, no v1 storage keys, no cloud credentials. */
-// Work N Adapt Frontend Stage 13
+/* NEXURA+ v2 CLEAN: no v1 scripts, no v1 storage keys, no cloud credentials. */
+// NEXURA+ Frontend Stage 13
 const nxAccount =
   window.NexuraAccountStorage.fromPage();
 const KEY = nxAccount.key('records');
@@ -174,6 +174,7 @@ function add(collection, fields) {
   db[collection].push(r);
   if(!save(collection === 'tasks' ? r.id : null)){db[collection]=db[collection].filter(x=>x!==r);throw Error('Record was not saved. Free local storage and retry.');}
 
+  nxShowSuccess('Record added on this device.');
   return r;
 }
 function update(collection, recordId, fields) {
@@ -199,7 +200,7 @@ function update(collection, recordId, fields) {
     }
 
     if(!save()){db.taskOccurrences.length=occurrenceCount;for(const k of Object.keys(r))delete r[k];Object.assign(r,snapshot);throw Error('Changes were not saved. Retry after freeing storage.');}
-
+    nxShowSuccess('Record saved on this device.');
   }
 
   return r;
@@ -222,7 +223,7 @@ async function storeAttachment(file){if(!file)return null;const fid=id();await f
 async function readAttachment(fid){if(!fid)return null;return (await fileOperation('readonly',fid))||await window.NexuraCloudFiles?.download(fid)||null}
 async function removeAttachment(fid){if(fid)await fileOperation('readwrite',fid,null)}
 
-// Work N Adapt Security Patch 02
+// NEXURA+ Security Patch 02
 async function attachmentType(file) {
   if (!file || !file.size || file.size > 50 * 1024 * 1024)
     return null;
@@ -326,7 +327,7 @@ function nxShowSuccess(message){
  const status=document.getElementById('nx-save-status');
  if(!status)return;
  clearTimeout(nxSuccessTimer);
- status.textContent=message;status.hidden=false;
+ status.textContent='✓ '+message;status.hidden=false;
  nxSuccessTimer=setTimeout(()=>{status.hidden=true;status.textContent='';},5500);
 }
 function nxFileNumberScreen(fileId){
@@ -360,7 +361,22 @@ function nxFileNumberScreen(fileId){
  };
  retry.click();
 }
-function modal(title,html,onSubmit){$('#modalBody').innerHTML=`${nxCloseMarkup}<h2>${esc(nxAppText(title))}</h2><form id="editForm">${html}<div class="row start"><button class="primary" type="submit">Save</button></div></form>`;$('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;$('#editForm').onsubmit=async e=>{e.preventDefault();const form=e.target,button=form.querySelector('[type=submit]');button.disabled=true;try{const data=formData(form);if(await onSubmit(data,form)!==false){closeModal();render();nxShowSuccess(/^Add|^New|^Create/i.test(title)?'Record added successfully.':'Record saved successfully.');}}catch(err){alert(nxAppText('Save failed')+': '+nxAppText(err.message))}finally{button.disabled=false}}}
+function modal(title,html,onSubmit){
+ $('#modalBody').innerHTML=`${nxCloseMarkup}<h2>${esc(nxAppText(title))}</h2><form id="editForm">${html}<div class="row start"><button class="primary" type="submit">Save</button></div></form>`;
+ $('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;
+ const form=$('#editForm');window.NexuraWorkspaceGuard?.track(form);
+ form.onsubmit=async e=>{
+  e.preventDefault();const button=form.querySelector('[type=submit]');
+  if(!button||button.disabled)return;
+  button.disabled=true;window.NexuraWorkspaceGuard?.saving(form,true);
+  try{const data=formData(form);if(await onSubmit(data,form)!==false){
+   window.NexuraWorkspaceGuard?.clean(form);closeModal();render();
+   if(!form.hasAttribute('data-no-save-shortcut'))nxShowSuccess(/^Add|^New|^Create/i.test(title)?'Record added successfully on this device.':'Record saved successfully on this device.');
+  }}catch(err){alert(nxAppText('Save failed')+': '+nxAppText(err.message))}
+  finally{button.disabled=false;window.NexuraWorkspaceGuard?.saving(form,false);}
+ };
+}
+
 const nxModalBody=$('#modalBody');
 if(nxModalBody)new MutationObserver(()=>{
  const close=nxModalBody.querySelector('#closeModal:not(.nx-modal-close)');
@@ -371,7 +387,7 @@ if(nxModalBody)new MutationObserver(()=>{
 function closeModal(){if(window.NexuraClientProfile?.returnToClient())return;if(window.NexuraStaffProfile?.returnToStaff())return;$('#modal').classList.add('hidden')}
 function table(headers,records,renderRow){return `<div class="scroll"><table><thead><tr>${headers.map(h=>`<th data-nx-column="${esc(h)}">${esc(nxAppText(h))}</th>`).join('')}</tr></thead><tbody>${records.length?records.map(renderRow).join(''):`<tr><td colspan="${headers.length}" class="empty">${esc(nxAppText('No records yet'))}</td></tr>`}</tbody></table></div>`}
 
-// Work N Adapt Security Patch 04
+// NEXURA+ Security Patch 04
 function nxCsvCell(value) {
   let text = String(value ?? '');
   const normalized = text.normalize('NFKC');
@@ -388,7 +404,7 @@ function nxCsvCell(value) {
   return '"' + text.replace(/"/g,'""') + '"';
 }
 
-function nxReportFilename(label,subject=''){const date=nxOfficeDay();const clean=x=>String(x||'').normalize('NFKC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,65);return ['Work N Adapt',clean(label)||'Report',clean(subject),date].filter(Boolean).join(' - ');}
+function nxReportFilename(label,subject=''){const date=nxOfficeDay();const clean=x=>String(x||'').normalize('NFKC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,65);return [clean(window.NexuraReportIdentity?.get()?.office)||'NEXURA+',clean(label)||'Report',clean(subject),date].filter(Boolean).join(' - ');}
 function csv(name,head,rows){const q=nxCsvCell;download(nxReportFilename(name.replace(/^nexura-/i,'').replace(/-/g,' '),rows.length===1?rows[0][0]:'')+'.csv','\ufeff'+[head,...rows.map(row=>row.map((value,i)=>typeof value==='number'?value:nxReportDisplay(value,head[i])))].map(a=>a.map(q).join(',')).join('\r\n'),'text/csv')}
 function download(name,content,type){const u=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function nxFormatDateTime(value = new Date()) {
@@ -396,7 +412,7 @@ function nxFormatDateTime(value = new Date()) {
 }
 
 function nxReportMetadata(identity, date) {
-  return [identity.office||'Office report','Generated by: '+(identity.name||'N/A'),date].join('  |  ');
+  return [identity.office||'NEXURA+','Generated by: '+(identity.name||'N/A'),date].join('  |  ');
 }
 
 function nxReportCellHtml(value, completedLines){
@@ -471,12 +487,12 @@ function pdf(title, headers, rows, {orientation, caption, completedLines, preser
     </head>
     <body>
       <div class="report-header">
-        <h2 dir="auto">${safeTitle}</h2>
+        <h2 dir="auto">${esc(identity.office||"NEXURA+")}</h2><h3 dir="auto">${safeTitle}</h3>
         <div class="report-meta">${esc(nxReportMetadata(identity,printedOn))}</div>
       </div>
       ${reportTable}
       ${caption?`<p>${esc(caption)}</p>`: ''}
-      <footer><strong>Work N Adapt</strong><br><small>Tech That Works Your Way</small></footer>
+      <footer><strong>NEXURA+</strong><br><small>Tech That Works Your Way</small></footer>
     </body>
     </html>
   `);
@@ -740,7 +756,7 @@ function hierarchyOrderedStaff(){
  db.staff.filter(s=>!seen.has(s.id)).sort(codeOrder).forEach(s=>out.push(s));
  return out;
 }
-function staff(){const t=['Hierarchy / Transfers','Targets / Performance / Criteria','Attendance and Leaves'];return main('Staff / Team',tab||!nxCanManageTeam()?'':`<button class="primary" data-open-staff="">+ Add Staff</button>`,tabs(t)+(tab===t[0]?`<div class="panel">${tabs2(['Assign Staff Managers','Transfer / Attachment - De Attachment'])}<div id="staffMove"></div></div>`:tab===t[1]?`<div class="panel">${tabs2(['Criteria','Target'])}<div id="staffTargets"></div></div>`:tab===t[2]?`<div class="panel"><h3>Attendance and Leaves</h3><p class="muted">Reserved for future implementation, as approved. No forms or buttons.</p></div>`:'')+(tab?'':`<div class="panel"><div class="row"><h3>Staff / Team</h3><span class="muted" id="staffCount"></span></div><div class="row start"><label style="flex:1;min-width:200px">Live Search<input id="staffSearch" type="search" placeholder="Live Search"></label></div><div class="row start" style="margin:12px 0"><button class="secondary small" id="staffCsv">Download CSV</button><button class="secondary small" id="staffPdf">Print / Save PDF</button></div><div id="staffListing"></div></div>`))}
+function staff(){const t=['Hierarchy / Transfers','Targets / Performance / Criteria','Attendance and Leaves'];return main('Staff / Team',tab||!nxCanManageTeam()?'':`<button class="primary" data-open-staff="">+ Add Staff</button>`,tabs(t)+(tab===t[0]?`<div class="panel">${tabs2(['Assign Staff Managers','Transfer / Attachment - De Attachment','Hierarchy Check'])}<div id="staffMove"></div></div>`:tab===t[1]?`<div class="panel">${tabs2(['Criteria','Target'])}<div id="staffTargets"></div></div>`:tab===t[2]?`<div class="panel"><h3>Attendance and Leaves</h3><p class="muted">Reserved for future implementation, as approved. No forms or buttons.</p></div>`:'')+(tab?'':`<div class="panel"><div class="row"><h3>Staff / Team</h3><span class="muted" id="staffCount"></span></div><div class="row start"><label style="flex:1;min-width:200px">Live Search<input id="staffSearch" type="search" placeholder="Live Search"></label></div><div class="row start" style="margin:12px 0"><button class="secondary small" id="nx-hierarchy-audit">Check Hierarchy</button><button class="secondary small" id="staffCsv">Download CSV</button><button class="secondary small" id="staffPdf">Print / Save PDF</button></div><div id="staffListing"></div></div>`))}
 function tabs2(names){return `<div class="tabs">${names.map(n=>`<button data-subtab="${esc(n)}" class="${subtab===n?'active':''}">${esc(n)}</button>`).join('')}</div>`}
 function nxCanManageTeam(){
  return !document.body.classList.contains('nx-session-locked')&&['super_admin','admin','manager'].includes(document.body.dataset.nxRole);
@@ -758,8 +774,9 @@ function renderStaffHierarchy(host){
    staffOptions(person=>active(person)&&person.designation===label&&(!isAssignment||key!=='representative'||!person.manager)))).join('')+'</div>'+
   (isAssignment?'':'<div id="nx-detach-member" hidden>'+select('staff','Staff member to detach',staffOptions(active))+'</div>')+
   '<button type="button" class="primary" id="assignHierarchy">'+(isAssignment?'Assign Team':'Transfer / Attach')+'</button>';
+ host.setAttribute('data-nx-guard','');window.NexuraWorkspaceGuard?.track(host);
  const action=host.querySelector('[name=hierarchyAction]');
- const apply=host.querySelector('#assignHierarchy');
+ const apply=host.querySelector('#assignHierarchy');apply.setAttribute('data-nx-inline-save','');
  if(action)action.onchange=()=>{
   const detach=action.value==='detach';
   host.querySelector('#nx-hierarchy-levels').hidden=detach;
@@ -771,8 +788,8 @@ function renderStaffHierarchy(host){
   const chosen=levels.map(([key])=>host.querySelector('[name='+key+']').value);
   const detach=action?.value==='detach';
   const changes=detach?[[host.querySelector('[name=staff]').value,'']]:
-   chosen.slice(0,-1).map((key,index)=>[key,chosen[index+1]]).filter(([key,parent])=>key&&parent);
-  if(!changes.length||!changes[0][0]){alert(detach?'Select a staff member.':'Select at least two adjacent reporting levels.');return;}
+   window.NexuraHierarchy.assignments(chosen);
+  if(!changes.length||!changes[0][0]){alert(detach?'Select a staff member.':'Select at least two reporting levels.');return;}
   if(isAssignment&&chosen[0]&&get('staff',chosen[0])?.manager){alert('This representative is already assigned. Use Transfer / Attachment.');return;}
   const managers=new Map(db.staff.map(person=>[person.id,person.manager||'']));
   for(const [key,parent] of changes){
@@ -788,12 +805,34 @@ function renderStaffHierarchy(host){
     visited.add(current);
    }
   }
+  if(!detach){
+   const missing=window.NexuraHierarchy.missingSelections(chosen);
+   const proposed=db.staff.map(s=>({...s,manager:managers.get(s.id)}));
+   const gaps=window.NexuraHierarchy.audit(proposed).filter(r=>chosen.includes(r.staff.id)&&r.missing.length);
+   let message='';
+   if(missing.length)message='The following channel fields are empty: '+missing.join(', ')+'.';
+   if(gaps.length)message+=(message?'\n\n':'')+'After this assignment: '+gaps.map(r=>r.staff.name+' ('+r.staff.code+') — missing '+r.missing.join(', ')).join('\n');
+   if(message&&!confirm(message+'\n\nDo you really want to assign this incomplete channel? Direct reporting is allowed; unselected existing assignments remain unchanged.'))return;
+  }
   if(!isAssignment&&!confirm(detach?'Detach the selected staff member?':'Save the updated reporting chain?'))return;
   const previous=db.staff,updates=new Map(changes);
   db.staff=previous.map(person=>updates.has(person.id)?{...person,manager:updates.get(person.id)}:person);
   if(!save()){db.staff=previous;return;}
-  render();nxShowSuccess(detach?'Staff member detached.':isAssignment?'Team assigned successfully.':'Reporting chain updated.');
+  window.NexuraWorkspaceGuard?.clean(host);render();nxShowSuccess(detach?'Staff member detached.':isAssignment?'Team assigned successfully.':'Reporting chain updated.');
  };
+}
+function renderHierarchyCheck(host){
+ const audit=window.NexuraHierarchy.audit(db.staff);
+ const count=audit.filter(r=>r.missing.includes('Area Manager')).length;
+ host.innerHTML='<h3>Hierarchy Check</h3><p class="muted">Shows actual reporting channels and missing senior levels. Direct reporting is permitted.</p><div class="row start"><label>Filter<select id="nx-hierarchy-filter"><option value="am">Missing Area Manager ('+count+')</option><option value="incomplete">All incomplete channels</option><option value="all">All active staff</option></select></label><label>Live Search <input type="search" id="nx-hierarchy-search" placeholder="Live Search"></label></div><div id="nx-hierarchy-results"></div>';
+ const output=host.querySelector('#nx-hierarchy-results'),filter=host.querySelector('#nx-hierarchy-filter'),search=host.querySelector('#nx-hierarchy-search');
+ function draw(){
+  const q=search.value.trim().toLowerCase();
+  const rows=audit.filter(r=>(filter.value==='all'||(filter.value==='am'?r.missing.includes('Area Manager'):r.missing.length||r.issue))&&[r.staff.name,r.staff.code,r.staff.designation,...r.chain.map(s=>s.name+' '+s.code)].join(' ').toLowerCase().includes(q));
+  output.innerHTML='<p role="status">'+rows.length+' staff member(s)</p>'+table(['Staff','Designation','Actual reporting channel','Missing levels','Status','Action'],rows,r=>'<tr><td>'+esc(r.staff.name+' ('+r.staff.code+')')+'</td><td>'+esc(r.staff.designation)+'</td><td>'+esc([r.staff,...r.chain].map(s=>s.name+' ('+s.code+')').join(' → '))+'</td><td>'+esc(r.missing.join(', ')||'None')+'</td><td>'+esc(r.issue||(r.missing.length?'Incomplete / direct reporting':'Complete'))+'</td><td><button type="button" class="secondary small" data-hierarchy-profile="'+esc(r.staff.id)+'">Profile</button></td></tr>');
+  output.querySelectorAll('[data-hierarchy-profile]').forEach(b=>b.onclick=()=>staffProfile(b.dataset.hierarchyProfile));
+ }
+ filter.onchange=draw;search.oninput=draw;draw();
 }
 function descendants(i,seen=new Set()){for(const s of db.staff.filter(x=>x.manager===i&&!seen.has(x.id))){seen.add(s.id);descendants(s.id,seen)}return seen}
 const periodMetrics=[['fresh','Fresh / FYP (Rs.)'],['renewal','Renewal Collection (Rs.)'],['nop','Number of Policies'],['persistency','Persistency %'],['juniorsPromotion','Junior promotions'],['juniorsBasic','Junior basic quota'],['juniorsAnnual','Junior annual promotion quota'],['affiliationMonths','Affiliation duration (months)']];
@@ -866,7 +905,7 @@ function customers(){
  return main('Customers / Clients',`<button class="primary" id="customerAddButton">+ Add Customer</button>`,`<div class="panel nx-customer-intro"><h3>Customer Journey & Policy Records</h3><p class="muted">Expected Client → Discussion / Submission → Policy Records.</p></div>`+tabs([...new Set(stages),'Proposal Dashboard','Case Tracking'])+`<div class="panel"><div class="row start"><label style="flex:1;min-width:230px">Live Search <input id="clientSearch" type="search" placeholder="Live Search"></label></div><div class="row start" style="margin:12px 0"><button class="secondary small" id="clientCsv">Download CSV</button><button class="secondary small" id="clientPdf">Print / Save PDF</button><span class="muted" id="clientCount"></span></div><div id="clientTable"></div></div>`) }
 function customerHierarchy(staffId){const chain=[];const seen=new Set();let cur=staffId;while(cur&&!seen.has(cur)){seen.add(cur);const s=get('staff',cur);if(!s)break;chain.push(`${s.name} (${s.code})`);cur=s.manager}return chain.join(' / ')}
 function customerDateMatch(date,from,to){return (!from||String(date||'')>=from)&&(!to||String(date||'')<=to)}
-function shareClientReport(title,head,rows){const textReport=[title,head.join(' | '),...rows.map(r=>r.join(' | '))].join('\n');if(navigator.share)navigator.share({title,text:textReport}).catch(()=>{});else if(navigator.clipboard?.writeText)navigator.clipboard.writeText(textReport).then(()=>alert('Report copied for sharing.')).catch(()=>alert('Please download CSV to share.'));else alert('Please download CSV to share.')}
+function shareClientReport(title,head,rows){const textReport=[window.NexuraReportIdentity?.get()?.office||'NEXURA+',title,head.join(' | '),...rows.map(r=>r.join(' | '))].join('\n');if(navigator.share)navigator.share({title,text:textReport}).catch(()=>{});else if(navigator.clipboard?.writeText)navigator.clipboard.writeText(textReport).then(()=>alert('Report copied for sharing.')).catch(()=>alert('Please download CSV to share.'));else alert('Please download CSV to share.')}
 
 function nxPhone(phone){let x=String(phone||'').trim().replace(/[\s().-]/g,'');if(!x)return '';if(/^03\d{9}$/.test(x))return '+92'+x.slice(1);if(/^923\d{9}$/.test(x))return '+'+x;if(/^3\d{9}$/.test(x))return '+92'+x;return x}
 function validWhatsapp(phone){return !phone||/^\+[1-9][0-9]{7,14}$/.test(phone.trim())}
@@ -1004,7 +1043,7 @@ function movementForm(i){const f=get('files',i);if(!f)return;modal('File Movemen
 // Search and exports are scoped to the visible To-Do's or Diary / Tasks tab.
 const taskExportHead=['Title','Subtasks','Reminder Date & Time','Due Date','Assigned Staff','Phone','Status','NOTE'];
 function taskExportRows(arr){return arr.map(t=>[t.title||'',(t.subtasks||[]).map(x=>(x.done?'[x] ':'[ ] ')+x.text).join('\n'),t.reminder||'',nxTaskDue(t),get('staff',t.staff)?.name||'',get('staff',t.staff)?.phone||'',nxTaskStatus(t),t.note||''])}
-function shareTaskReport(arr){const lines=[taskExportHead.join(' | '),...taskExportRows(arr).map(row=>row.join(' | '))];const content=lines.join('\n');if(navigator.share){navigator.share({title:'Work N Adapt '+tab,text:content}).catch(err=>{if(err.name!=='AbortError')alert('Sharing unavailable: '+err.message)})}else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(content).then(()=>alert('Report copied. Paste it into WhatsApp or email.')).catch(()=>alert('Use CSV download to share this report.'))}else alert('Use CSV download to share this report.')}
+function shareTaskReport(arr){const lines=[window.NexuraReportIdentity?.get()?.office||'NEXURA+',taskExportHead.join(' | '),...taskExportRows(arr).map(row=>row.join(' | '))];const content=lines.join('\n');if(navigator.share){navigator.share({title:(window.NexuraReportIdentity?.get()?.office||'NEXURA+')+' '+tab,text:content}).catch(err=>{if(err.name!=='AbortError')alert('Sharing unavailable: '+err.message)})}else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(content).then(()=>alert('Report copied. Paste it into WhatsApp or email.')).catch(()=>alert('Use CSV download to share this report.'))}else alert('Use CSV download to share this report.')}
 const nxTaskFilterState={filter:'All',from:'',to:'',search:''};
 function renderTaskFilter(){
  if(tile!==0&&!(tile===6&&tab==="To-Do's"))return;
@@ -1097,7 +1136,8 @@ $('#staffCsv').onclick=()=>csv('nexura-staff-team',head,rows);$('#staffPdf').onc
 controls.forEach(k=>{const e=$('#'+k);if(e){e.oninput=draw;e.onchange=draw}});if($('#staffListing'))draw();
 $$('[data-subtab]').forEach(b=>b.onclick=()=>{subtab=subtab===b.dataset.subtab?'':b.dataset.subtab;render()});
 const move=$('#staffMove'),targets=$('#staffTargets');
-if(move&&subtab)renderStaffHierarchy(move);
+if(move&&subtab){if(subtab==='Hierarchy Check')renderHierarchyCheck(move);else renderStaffHierarchy(move);}
+const hierarchyCheck=$('#nx-hierarchy-audit');if(hierarchyCheck)hierarchyCheck.onclick=()=>{tab='Hierarchy / Transfers';subtab='Hierarchy Check';render();};
 
 if(targets&&subtab){if(subtab==='Performance'){targets.innerHTML=`<div class="row"><h3>Add / Manage Performance</h3><button class="primary" id="newPerformance">+ Add Previous Performance</button></div><p class="muted">Historical performance entries are shown only inside each Staff Profile. Use the staff table to open a profile and edit entries. New live business is tracked separately.</p>`;$('#newPerformance').onclick=()=>performanceForm()}else{const isTarget=subtab==='Target',arr=db[isTarget?'targets':'criteria'];targets.innerHTML=`<div class="row"><h3>${esc(subtab)}</h3><button class="primary" id="newCriterion">+ Add ${esc(subtab)}</button></div>`+table(['Title / Purpose','Color',isTarget?'Staff':'Designation','Fresh/FYP','Renewal Collection','Persistency %','NOP','Action'],arr,r=>`<tr><td>${esc(r.title||'Untitled')}</td><td>${tickHTML(r,isTarget)}</td><td>${esc(isTarget?(r.staff?staffName(r.staff):r.designation||'Unassigned'):r.designation)}</td><td>${money(r.fresh)}</td><td>${money(r.renewal)}</td><td>${esc(r.persistency||'—')}</td><td>${esc(r.nop||'—')}</td><td><button class="secondary small" data-edit-criterion="${esc(r.id)}">Edit</button> <button class="danger small" data-delete-criterion="${esc(r.id)}">Delete</button></td></tr>`);$('#newCriterion').onclick=()=>criterionForm(isTarget);$$('[data-edit-criterion]').forEach(b=>b.onclick=()=>criterionForm(isTarget,b.dataset.editCriterion));$$('[data-delete-criterion]').forEach(b=>b.onclick=()=>{const coll=isTarget?'targets':'criteria';const record=get(coll,b.dataset.deleteCriterion);if(record&&confirm(`Delete ${record.title}? Its completion ticks will disappear. Performance records will remain.`)){db[coll]=db[coll].filter(x=>x.id!==record.id);save();render()}})}}}
 function customerTableRow(client){
@@ -1146,7 +1186,7 @@ function nxFileDispatchDates(fileId){
 function renderFiles(){if(tile!==4)return;if(tab==='Reference Library'){window.NexuraReferenceLibrary?.render();return;}if(!['File Records','Archived Files'].includes(tab)){window.NexuraOfficeTools?.render();return;}const search=$('#fileSearch'),status=$('#fileStatus');const draw=()=>{const q=search.value.toLowerCase(),st=status?.value||'All';const types={'Policy Holder Files':'Policy Holder','Staff / Team Files':'Staff / Team','Office Files':'Office'};const arr=nxRecentRecords(db.files.filter(f=>!f.deletedAt&&f.type!=='Reference Document'&&(tab==='Archived Files'?f.status==='Archived':f.status!=='Archived')&&(st==='All'||f.status===st)&&JSON.stringify(f).toLowerCase().includes(q)));$('#fileTable').innerHTML=table(['File Number','File Title','Name/Father/Spouse Name','Phone / WhatsApp','Address','Code Number / Policy Number','File Status','Date','Due Date','Linked Record','Details'],arr,f=>`<tr><td>${esc(f.number||"Pending cloud sync")}</td><td>${esc(f.title)}</td><td>${esc(f.name)}</td><td>${esc(f.phone||'—')}</td><td>${esc(f.address||'—')}</td><td>${esc(f.code)}</td><td>${esc(f.status)}</td><td>${esc(f.date)}</td><td>${esc(f.due||"—")}</td><td>${esc(fileSourceLabel(f)||"—")}</td><td><button class="secondary small" data-edit-file="${esc(f.id)}">View / Edit</button> <button class="secondary small" data-move="${esc(f.id)}">Issue / Return / Transfer</button> <button class="secondary small" data-dispatch-file="${esc(f.id)}">Dispatch</button> <span class="nx-file-dispatch-dates">${esc(nxFileDispatchDates(f.id).join(", "))}</span> <button class="secondary small" data-archive-file="${esc(f.id)}">${f.status==='Archived'?'Restore':'Archive'}</button></td></tr>`);$$('[data-archive-file]').forEach(b=>b.onclick=()=>{const f=get('files',b.dataset.archiveFile);if(f&&confirm(f.status==='Archived'?'Restore file?':'Archive file and retain all details?')){const archived=f.status==='Archived';update('files',f.id,{status:archived?(f.previousFileStatus||'Available'):'Archived',previousFileStatus:archived?'':f.status});render();}});$$('[data-dispatch-file]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.dispatchFile(b.dataset.dispatchFile));$$('[data-edit-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.editFile));$$('[data-move]').forEach(b=>b.onclick=()=>movementForm(b.dataset.move))};search.oninput=draw;if(status)status.onchange=draw;draw()}
 const originalRender=render;render=function(){originalRender();const inbox=$('#nx-report-inbox');if(inbox)window.NexuraOfficeOperations?.renderReports(inbox);renderTaskFilter();renderStaff();renderCustomers();renderFinance();renderFiles();window.NexuraGlobalSearch?.render();window.NexuraWorkflow?.render();window.NexuraOfficeAccounts?.loadAssignments();window.NexuraManual?.render()};
 
-// Work N Adapt Security Patch 03
+// NEXURA+ Security Patch 03
 function validateNexuraBackup(payload) {
   const plain = v => v !== null &&
     typeof v === 'object' && !Array.isArray(v);
@@ -1154,7 +1194,7 @@ function validateNexuraBackup(payload) {
   if (!plain(payload) ||
       payload.format !== 'nexura-v2-clean-test' ||
       !plain(payload.data)) {
-    throw Error('Invalid Work N Adapt backup format');
+    throw Error('Invalid NEXURA+ backup format');
   }
 
   function inspect(value, depth = 0) {
@@ -1223,7 +1263,7 @@ function validateNexuraBackup(payload) {
   return result;
 }
 
-$('#backup').onclick=()=>download('Work_N_Adapt_v2_CLEAN_TEST_BACKUP_'+now()+'.json',JSON.stringify({format:'nexura-v2-clean-test',data:db},null,2),'application/json');
+$('#backup').onclick=()=>download('NEXURA_Plus_v2_CLEAN_TEST_BACKUP_'+now()+'.json',JSON.stringify({format:'nexura-v2-clean-test',data:db},null,2),'application/json');
 $('#import').onclick=()=>$('#backupFile').click();$('#backupFile').onchange=async e=>{
   const f=e.target.files[0];
   if(!f)return;

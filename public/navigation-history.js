@@ -59,6 +59,13 @@ window.addEventListener('popstate',()=>{
  const state=current();
  if(!state)return;
  if(document.body.classList.contains('nx-session-locked')){window.NexuraClientProfile?.clearReturn();window.NexuraStaffProfile?.clearReturn();modalEl.classList.add('hidden');return;}
+ const guard=window.NexuraWorkspaceGuard,form=guard?.modalForm();
+ if(isOpen()&&(guard?.dirty(form)||guard?.busy(form))){
+  // Browser Back arrived before the form was dismissed. Restore its history entry and ask.
+  put('modal',route());
+  guard.request(form,()=>guard.closeModal(),guard.saveForm(form));
+  return;
+ }
  if(isOpen()&&window.NexuraClientProfile?.hasReturn()&&equal(state.route,route())){window.NexuraClientProfile.returnToClient();put('modal',route());return;}
  if(isOpen()&&window.NexuraStaffProfile?.hasReturn()&&equal(state.route,route())){
   window.NexuraStaffProfile.returnToStaff();put('modal',route());return;

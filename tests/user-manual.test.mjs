@@ -24,7 +24,7 @@ test('first verified login opens bilingual guide and either choice persists per 
  const first=setup('one',storage);
  first.manual.signedIn();
  assert.equal(first.dialog.open,true);
- assert.match(first.dialog.innerHTML,/Welcome to Work N Adapt/);
+ assert.match(first.dialog.innerHTML,/Welcome to NEXURA\+/);
  first.languages[1].onclick();
  assert.equal(first.content.dir,'rtl');
  first.choices[0].onclick();
@@ -33,7 +33,7 @@ test('first verified login opens bilingual guide and either choice persists per 
  assert.equal(resumed.dialog.open,false);
  resumed.button.onclick();
  assert.equal(resumed.dialog.open,true);
- assert.doesNotMatch(resumed.dialog.innerHTML,/Welcome to Work N Adapt/);
+ assert.doesNotMatch(resumed.dialog.innerHTML,/Welcome to NEXURA\+/);
  const other=setup('two',storage);
  other.manual.signedIn();
  assert.equal(other.dialog.open,true);

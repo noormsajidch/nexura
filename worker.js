@@ -1799,7 +1799,7 @@ const session = await readSession(request, env.SESSION_SECRET, env.DB);
 if (!session || !session.id || !session.sub) {
   // Allow only the login page and its required assets.
   const publicFiles = new Set([
-    "/local-login-trial.js","/guest.html","/guest.js"
+    "/local-login-trial.js","/guest.html","/guest.js","/brand-mark.svg"
   ]);
 
   if (publicFiles.has(path)) {

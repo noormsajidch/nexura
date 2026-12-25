@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="NEXURA+ N plus monogram">
+ <rect width="64" height="64" rx="14" fill="#0B162B"/>
+ <path d="M13 47V17L34 47V17" fill="none" stroke="#60A5FA" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M34 47V17" fill="none" stroke="#2DD4BF" stroke-width="6.5" stroke-linecap="round"/>
+ <path d="M40 32H56" stroke="#60A5FA" stroke-width="5.5" stroke-linecap="round"/>
+ <path d="M48 24V40" stroke="#2DD4BF" stroke-width="5.5" stroke-linecap="round"/>
+</svg>

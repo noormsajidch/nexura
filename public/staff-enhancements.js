@@ -1,4 +1,4 @@
-/* Work N Adapt focused staff enhancements; preserves login and other tiles. */
+/* NEXURA+ focused staff enhancements; preserves login and other tiles. */
 (()=>{'use strict';
  const oldStaff=staff;
  staff=function(){const html=oldStaff();return html.replace('+ Add Staff</button>', '+ Add Staff</button> <button class="secondary" id="nx-bulk-staff">Bulk Add Staff (CSV)</button>')};
@@ -27,7 +27,7 @@
   modal('Bulk Add Staff — CSV Preview',`<p class="muted">CSV only in this trial. Required: Name and Code. Optional: Designation, Phone, Registration Number, Appointment Date, Expiry Date, Manager Code. Existing staff will not be overwritten.</p><input id="nx-staff-file" type="file" accept=".csv,text/csv"><p><button type="button" class="secondary small" id="nx-template">Download CSV Template</button></p><div id="nx-staff-preview" class="scroll"></div><button type="button" class="primary" id="nx-confirm" disabled>Confirm Import</button>`);
   document.querySelector('#editForm button[type=submit]')?.remove();
   const template='Name,Code,Designation,Phone,Registration Number,Appointment Date,Expiry Date,Manager Code\n';
-  document.getElementById('nx-template').onclick=()=>{const url=URL.createObjectURL(new Blob([template],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='Work_N_Adapt_STAFF_BULK_TEMPLATE.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+  document.getElementById('nx-template').onclick=()=>{const url=URL.createObjectURL(new Blob([template],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='NEXURA_Plus_STAFF_BULK_TEMPLATE.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
   let valid=[];const preview=document.getElementById('nx-staff-preview'),confirmBtn=document.getElementById('nx-confirm');
   document.getElementById('nx-staff-file').onchange=async e=>{
    valid=[];confirmBtn.disabled=true;const file=e.target.files?.[0];if(!file)return;

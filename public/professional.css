@@ -399,3 +399,22 @@ body.nx-workspace-mode {background:#f4f7fb}
  #app .nx-report-search-field {min-inline-size:0}
  #modalBody .grid {grid-template-columns:minmax(0,1fr)}
 }
+
+/* NEXURA+ office identity and globally visible save confirmation. */
+.nx-brand-lockup {display:flex;flex-direction:column;align-items:flex-start;inline-size:auto;min-width:0;max-width:min(75vw,650px)}
+.nx-brand-lockup .nx-logo-title {background:transparent!important;display:flex;align-items:center;gap:7px;font-weight:850!important;line-height:1.1;padding:0!important;letter-spacing:.045em!important}
+.nx-brand-mark {width:34px;height:34px;display:block;flex:none}
+.nx-brand-nex {color:#2563eb!important}
+.nx-brand-ura {color:#0f766e!important}
+.nx-brand-plus {color:#2563eb;background:linear-gradient(102deg,#2563eb 9%,#0f766e 91%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+#nx-office-title {font-size:clamp(18px,4.6vw,28px);line-height:1.15;color:#0b162b;overflow-wrap:anywhere;white-space:normal;margin:0 0 4px;max-width:100%}
+#nx-office-title[hidden]{display:none!important}
+#nx-office-title:not([hidden])+.nx-logo-title{font-size:17px!important}
+#nx-office-title:not([hidden])+.nx-logo-title .nx-brand-mark{width:26px;height:26px}
+.nx-brand-tagline{margin-top:4px;text-align:start!important;text-align-last:auto!important;color:#475569!important;font-size:11px!important}
+.nx-save-toast{position:fixed!important;z-index:2147483000!important;top:max(12px,env(safe-area-inset-top))!important;bottom:auto!important;left:50%!important;right:auto!important;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);text-align:center;line-height:1.45;font-size:15px;box-shadow:0 5px 22px #13251a35!important;pointer-events:none}
+#nx-account-profile,.nx-unsaved-dialog{position:fixed;inset:0;margin:auto;width:min(460px,calc(100vw - 24px));max-height:88dvh;overflow:auto;padding:22px!important;border:1px solid #dce4ed;border-radius:14px;background:white;box-shadow:0 15px 60px #0b162b3b;color:#0b162b}
+#nx-account-profile::backdrop,.nx-unsaved-dialog::backdrop{background:#0b162b8a}
+#nx-account-profile[open]{display:block!important}
+#nx-account-profile form label{margin:4px 0}
+@media(forced-colors:active){.nx-brand-plus{-webkit-text-fill-color:CanvasText;background:none;color:CanvasText!important}}

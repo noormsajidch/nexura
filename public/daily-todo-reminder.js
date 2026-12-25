@@ -161,9 +161,9 @@ function check(){
  box.hidden=!summary.children.length&&!timed.children.length;
  const pending=alerts.find(alert=>!read('notified:task:'+alert.key));
  if(pending){
-  browserNotice('task:'+pending.key,'Work N Adapt — Scheduled tasks','A task is due or has a scheduled reminder. Open Work N Adapt to review it.');
+  browserNotice('task:'+pending.key,'NEXURA+ — Scheduled tasks','A task is due or has a scheduled reminder. Open NEXURA+ to review it.');
  }else if(review){
-  browserNotice('daily:'+today,'Work N Adapt — Office reminders',message);
+  browserNotice('daily:'+today,'NEXURA+ — Office reminders',message);
  }
 }
 new MutationObserver(check).observe(document.body,{attributes:true,attributeFilter:['class','data-nx-role']});

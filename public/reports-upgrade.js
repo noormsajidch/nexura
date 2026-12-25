@@ -1,4 +1,4 @@
-﻿/* Work N Adapt V2.0 — Unified Interactive Reporting
+﻿/* NEXURA+ V2.0 — Unified Interactive Reporting
    Single Actions Menu / Search / Filters / Group / Pivot
    Charts / Saved Views / CSV / HTML / Excel / PDF Print
 */
@@ -975,16 +975,16 @@ table{width:100%;border-collapse:collapse}
 th,td{border:1px solid #aaa;padding:4px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}table{table-layout:fixed}
 th{background:#e9f1fb}
 .report-header{margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid #aab7c7;overflow-wrap:anywhere}
-.report-header h1{font-size:16px;margin:0 0 4px}
+.report-header h1{font-size:16px;margin:0 0 4px}.report-header h2{font-size:13px;margin:0 0 4px}
 .report-meta{font-size:11px;line-height:1.45}
 .report-footer{text-align:center;font-size:11px;margin-top:12px}
 @page{size:${paper.value} ${pageOrientation()};margin:8mm}
 </style>
 </head>
 <body>
-<header class="report-header"><h1 dir="auto">${escape(reportHeading())}</h1><div class="report-meta">${escape(nxReportMetadata(identity,stamp()))}</div></header>
+<header class="report-header"><h1 dir="auto">${escape(identity.office||"NEXURA+")}</h1><h2 dir="auto">${escape(reportHeading())}</h2><div class="report-meta">${escape(nxReportMetadata(identity,stamp()))}</div></header>
 ${htmlTable()}
-<footer class="report-footer"><strong>Work N Adapt</strong><br><small>Tech That Works Your Way</small></footer>
+<footer class="report-footer"><strong>NEXURA+</strong><br><small>Tech That Works Your Way</small></footer>
 </body>
 </html>`;
     }
@@ -1462,7 +1462,7 @@ ${htmlTable()}
 
   scan();
 })();
-/* Work N Adapt REPORT UI POLISH START */
+/* NEXURA+ REPORT UI POLISH START */
 (() => {
   const style = document.createElement("style");
   style.id = "nx-report-polish";
@@ -1617,4 +1617,4 @@ ${htmlTable()}
   `;
   document.head.appendChild(style);
 })();
-/* Work N Adapt REPORT UI POLISH END */
+/* NEXURA+ REPORT UI POLISH END */

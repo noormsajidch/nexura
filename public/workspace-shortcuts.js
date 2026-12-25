@@ -14,7 +14,7 @@
    ||document.body.classList.contains('nx-session-locked')||document.querySelector('dialog[open]'))return;
   const openModal=document.querySelector('#modal:not(.hidden)');
   if(key==='Escape'){
-   if(!openModal?.querySelector('form'))return;
+   if(!openModal)return;
    const close=openModal.querySelector('#closeModal');
    if(!close||!visible(close))return;
    event.preventDefault();

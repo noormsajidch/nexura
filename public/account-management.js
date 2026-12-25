@@ -18,10 +18,10 @@ async function load(){
  host.replaceChildren();
  host.append(button(archived?'Show active accounts':'Show archived accounts',()=>{host.dataset.archived=String(!archived);load();}));
  const form=document.createElement('form'),email=document.createElement('input'),role=document.createElement('select'),submit=document.createElement('button');
- email.type='email';email.required=true;email.placeholder='Google account email';email.setAttribute('aria-label','Google account email');
- for(const v of roles)role.add(new Option(roleNames[v],v));role.value='staff';role.setAttribute('aria-label','Account role');
+ form.setAttribute('data-nx-guard','');email.name='email';role.name='role';submit.type='submit';email.type='email';email.required=true;email.placeholder='Google account email';email.setAttribute('aria-label','Google account email');
+ for(const v of roles)role.add(new Option(roleNames[v],v,v==='staff',v==='staff'));role.value='staff';role.setAttribute('aria-label','Account role');
  submit.textContent='Approve account';submit.className='primary';form.append(email,role,submit);host.append(form);
- form.onsubmit=async e=>{e.preventDefault();if(!confirm('Approve this Google account for its own isolated Work N Adapt workspace?'))return;submit.disabled=true;try{await request({action:'invite',email:email.value,role:role.value});await load();}catch(e){alert(e.message);submit.disabled=false;}};
+ form.onsubmit=async e=>{e.preventDefault();if(!confirm('Approve this Google account for its own isolated NEXURA+ workspace?'))return;submit.disabled=true;window.NexuraWorkspaceGuard?.saving(form,true);try{await request({action:'invite',email:email.value,role:role.value});window.NexuraWorkspaceGuard?.clean(form);nxShowSuccess('Account approved successfully.');await load();}catch(e){alert(e.message);submit.disabled=false;}finally{window.NexuraWorkspaceGuard?.saving(form,false);}};
  for(const u of result.users.filter(user=>Boolean(user.archived)===archived)){
  const row=document.createElement('div');row.className='panel';const name=document.createElement('p');const status=u.archived?'Archived':u.blocked||(u.block_at&&u.block_at<=Date.now()/1000)?'Blocked':u.status;
  const assistant=linked.assistants.find(item=>item.id===u.id);

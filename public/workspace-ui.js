@@ -22,7 +22,7 @@
  toggle.addEventListener('click',()=>setOpen(!open));
  const shade=document.createElement('button');shade.type='button';shade.className='nx-sidebar-shade';shade.setAttribute('aria-label','Close navigation');shade.addEventListener('click',()=>setOpen(false));layout.append(shade);
  mobile.addEventListener('change',()=>{if(entered)setOpen(!mobile.matches);});
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open&&mobile.matches){setOpen(false);toggle.focus();}});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!document.querySelector('dialog[open],#modal:not(.hidden)')&&open&&mobile.matches){setOpen(false);toggle.focus();}});
  nav.addEventListener('click',e=>{if(e.target.closest('[data-tile]'))enter();});
  document.getElementById('nx-admin').addEventListener('click',()=>{if(!document.getElementById('nx-admin').hidden)enter();});
  function normalize(root){

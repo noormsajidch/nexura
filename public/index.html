@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Work N Adapt Version 2.1</title>
+<title>NEXURA+</title>
 <meta name="theme-color" content="#0B162B">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230B162B'/%3E%3Cpath d='M12 10V54M52 10V54' stroke='%232563EB' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M12 10L52 54' stroke='%232DD4BF' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="/brand-mark.svg">
 <style>
 :root{font-family:system-ui,Segoe UI,sans-serif;color:#172a43;background:#f3f6fb}
 *{box-sizing:border-box}
@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=office-21-2">
+<link rel="stylesheet" href="professional.css?v=nexura-plus-1">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -107,12 +107,12 @@ body.nx-session-locked #modal {
   <div class="nx-brand">
     <button id="nx-menu-toggle" type="button" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation" hidden>☰ <span>Menu</span></button>
     <div class="nx-brand-lockup">
-      <h1 class="nx-logo-title"><span><span class="nx-brand-work">Work</span> <span class="nx-brand-accent">N</span> <span class="nx-brand-adapt">Adapt</span></span></h1>
+      <h1 id="nx-office-title" dir="auto" hidden></h1><div class="nx-logo-title" aria-label="NEXURA Plus"><img class="nx-brand-mark" src="/brand-mark.svg" alt=""><span><span class="nx-brand-nex">NEX</span><span class="nx-brand-ura">URA</span><span class="nx-brand-plus">+</span></span></div>
       <small class="nx-brand-tagline">Tech That Works Your Way</small>
     </div>
   </div>
   <div class="nx-account">
-    <button type="button" id="nx-auth-email" aria-expanded="false" aria-controls="nx-account-profile">Loading account...</button><section id="nx-account-profile" hidden></section>
+    <button type="button" id="nx-auth-email" aria-expanded="false" aria-controls="nx-account-profile">Loading account...</button><dialog id="nx-account-profile" aria-labelledby="nx-profile-title" hidden></dialog>
 <section id="nx-sync-panel" class="nx-sync-panel" aria-label="Database synchronization">
   <div class="nx-sync-heading"><strong>Records Sync</strong><button id="nx-sync-all" type="button" class="secondary small" disabled>Sync Now</button></div>
   <div id="nx-combined-metrics" class="nx-metrics" role="status">Waiting for sync</div>
@@ -130,7 +130,7 @@ body.nx-session-locked #modal {
 
 <div class="layout">
   <nav id="nav" aria-label="Workspace modules"></nav>
-  <div class="nx-save-confirmation nx-save-toast" id="nx-save-status" role="status" hidden></div>
+
   <main id="app"></main>
   <div id="nx-backup-controls" hidden>
     <span class="muted"></span>
@@ -142,6 +142,7 @@ body.nx-session-locked #modal {
   </div>
 </div>
 
+<div class="nx-save-confirmation nx-save-toast" id="nx-save-status" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 <div class="modal hidden" id="modal">
   <div class="inside" id="modalBody"></div>
 </div>
@@ -152,17 +153,19 @@ body.nx-session-locked #modal {
 <script src="display-format.js?v=2"></script>
 <script src="workspace-language.js?v=archived-dispatch-delete-1"></script>
 <script src="team-performance.js?v=1"></script>
-<script src="app.js?v=team-performance-1"></script>
-<script src="workspace-ui.js?v=team-performance-1"></script>
+<script src="hierarchy-check.js?v=1"></script>
+<script src="workspace-guard.js?v=1"></script>
+<script src="app.js?v=nexura-plus-1"></script>
+<script src="workspace-ui.js?v=nexura-plus-1"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
-<script src="policy-records-stage2.js?v=nx-43"></script>
-<script src="promotion-review.js?v=team-performance-1"></script>
+<script src="policy-records-stage2.js?v=nexura-plus-1"></script>
+<script src="promotion-review.js?v=nexura-plus-1"></script>
 <script src="promotion-integration.js?v=team-performance-1"></script>
 <script src="promotion-team-review.js?v=1"></script>
 <script src="tile1-diary-premiums.js?v=nx-43"></script>
-<script src="report-pdf.js?v=todo-subtabs-1"></script>
-<script src="reports-upgrade.js?v=office-21-2"></script>
-<script src="staff-enhancements.js?v=record-picker-1"></script>
+<script src="report-pdf.js?v=nexura-plus-1"></script>
+<script src="reports-upgrade.js?v=nexura-plus-1"></script>
+<script src="staff-enhancements.js?v=nexura-plus-1"></script>
 
 
 <!-- NEXURA_STAGE16_REVIEW -->
@@ -170,29 +173,29 @@ body.nx-session-locked #modal {
 <script src="task-upload-engine.js?v=nx-17"></script>
 <script src="cloud-files.js?v=nx-45"></script>
 <script src="record-cloud-sync.js?v=workspace-refinements-1"></script>
-<script src="task-sync-review.js?v=nx-workflow-1"></script>
+<script src="task-sync-review.js?v=nexura-plus-1"></script>
 <script src="sync-panel.js?v=21"></script>
 <script src="dashboard-ui.js?v=nx-47"></script>
-<script src="business-reset.js?v=1"></script>
+<script src="business-reset.js?v=nexura-plus-1"></script>
 <script src="mobile-record-cards.js?v=1"></script>
-<script src="account-management.js?v=office-roles-1"></script>
-<script src="report-identity.js?v=nx-dec10-2"></script>
-<script src="office-tools.js?v=office-21-5"></script>
+<script src="account-management.js?v=nexura-plus-1"></script>
+<script src="report-identity.js?v=nexura-plus-1"></script>
+<script src="office-tools.js?v=nexura-plus-1"></script>
 <script src="global-search.js?v=workspace-21-1"></script>
 <script src="staff-profile.js?v=team-performance-1"></script>
 <script src="ratebook-engine.js?v=workspace-refinements-1"></script>
-<script src="client-profile.js?v=team-performance-1"></script>
-<script src="navigation-history.js?v=workspace-21-1"></script>
+<script src="client-profile.js?v=nexura-plus-1"></script>
+<script src="navigation-history.js?v=nexura-plus-1"></script>
 <script src="reference-library.js?v=1"></script>
 <script src="guest-inbox.js?v=nx-dec10-2"></script>
 <script src="navigation-icons.js?v=todo-subtabs-1"></script>
 <script src="office-operations.js?v=1"></script>
 <script src="finance-overview.js?v=1"></script>
-<script src="daily-todo-reminder.js?v=workspace-21-1"></script>
+<script src="daily-todo-reminder.js?v=nexura-plus-1"></script>
 <dialog id="nx-manual-dialog" aria-labelledby="nx-manual-title"></dialog>
-<script src="user-manual.js?v=office-21-6"></script>
+<script src="user-manual.js?v=nexura-plus-1"></script>
 <script>
-// Work N Adapt Security Patch 05
+// NEXURA+ Security Patch 05
 (function () {
   "use strict";
 
@@ -230,7 +233,7 @@ body.nx-session-locked #modal {
         const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=true;
     document.getElementById("nx-admin").hidden=true;
     email.textContent = message;
-    window.NexuraReportIdentity?.clear();window.NexuraGuests?.clear?.();
+    window.NexuraWorkspaceGuard?.cancelPrompt();window.NexuraReportIdentity?.clear();window.NexuraGuests?.clear?.();
     window.NexuraTaskReview?.clear();
     window.NexuraRecordSync?.clear();
   }
@@ -347,7 +350,7 @@ body.nx-session-locked #modal {
         if(data.user.role!=="viewer")for(const engine of [window.NexuraTaskReview,window.NexuraRecordSync]){Promise.resolve().then(()=>engine?.refresh()).catch(error=>console.error("Sync check:",error));}
         // Refresh the role-dependent dashboard only after authentication succeeds.
         try{if(typeof tile!=="undefined"&&tile===6&&data.user.role==="super_admin"&&!document.querySelector('[data-tab="Guest Visitors"]'))render();window.NexuraGuests?.refresh();}catch(error){console.error("Guest dashboard:",error);}
-        window.NexuraManual?.signedIn();
+        window.NexuraManual?.signedIn();window.NexuraReportIdentity?.maybeSetup();
         const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=false;
       }
       return true;
@@ -374,7 +377,7 @@ body.nx-session-locked #modal {
     while(!ending&&!accountChanged&&Date.now()<deadline&&(document.hidden||!pageActive||checking)){
       await new Promise(resolve=>setTimeout(resolve,150));
     }
-    if(ending||accountChanged||document.hidden||!pageActive)throw Error("Session unavailable. Reopen Work N Adapt and sign in again.");
+    if(ending||accountChanged||document.hidden||!pageActive)throw Error("Session unavailable. Reopen NEXURA+ and sign in again.");
     const confirmed=await checkSession(true);
     if(!confirmed||ending||accountChanged||document.body.classList.contains("nx-session-locked"))throw Error("Session verification could not complete. Retry connection before importing.");
     if(!["admin","super_admin"].includes(document.body.dataset.nxRole))throw Error("An authorized admin account is required.");
@@ -456,7 +459,7 @@ body.nx-session-locked #modal {
 
 
 <script src="workflow-links.js?v=workspace-21-1"></script>
-<script src="workspace-shortcuts.js?v=office-21-6"></script>
+<script src="workspace-shortcuts.js?v=nexura-plus-1"></script>
 <script src="record-picker.js?v=1"></script>
 </body>
 </html>
