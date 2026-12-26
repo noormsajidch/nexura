@@ -1,4 +1,4 @@
-/* Read-only performance roll-up. Each credit is counted once per beneficiary, never copied into the ledger. */
+/* Historical entries belong only to their selected staff member. Live policy/renewal credits follow the recorded channel. */
 (function(root){
 'use strict';
 const keys=['fresh','renewal','nop'];
@@ -31,7 +31,7 @@ function create(db){
  }
  function members(id){return [...staff.values()].filter(s=>ancestry(s.id).includes(id));}
  const historic=(db.performanceEntries||[]).filter(e=>active(e)&&staff.has(e.staff)&&['baseline','period','adjustment'].includes(e.kind)).map(e=>({
-  ...e,from:date(e.periodStart||e.date),to:date(e.cutoff||e.periodEnd||e.date),path:chain(e.staff,e.performanceChannel),
+  ...e,from:date(e.periodStart||e.date),to:date(e.cutoff||e.periodEnd||e.date),path:[e.staff],
   scope:e.performanceScope==='personal'?'personal':e.performanceScope==='team'?'team':staff.get(e.staff)?.designation==='Sales Representative'?'personal':'team',
   legacyScope:!e.performanceScope
  }));
@@ -51,16 +51,16 @@ function create(db){
  function calculate(id,{start='',end=''}={}){
   const direct=zeros(),inherited=zeros(),historical=zeros(),live=zeros(),warnings=new Set(),contributions=new Map(),lives=new Set();
   const byMetric=Object.fromEntries(keys.map(k=>[k,[]]));
-  const scoped=historic.filter(e=>e.path.includes(id));
+  const scoped=historic.filter(e=>e.staff===id);
   const usable=scoped.filter(e=>{
    if(!e.from||!e.to||e.from>e.to){warnings.add('Historical entry without a valid period: review '+(staff.get(e.staff)?.name||e.staff));return false;}
    if((start&&e.to<start)||(end&&e.from>end))return false;
    if((start&&e.from<start)||(end&&e.to>end)){warnings.add('Partially overlapping historical period excluded; enter a matching period.');return false;}
-   if(e.legacyScope&&e.scope==='team')warnings.add('Legacy manager history treated as an inclusive team total; edit Credit scope if it is personal.');
+   if(e.legacyScope&&e.scope==='team')warnings.add('Legacy manager history treated as an inclusive team total on this profile only; edit Recorded figures if it is personal.');
    return true;
   });
-  // Most senior inclusive totals first, then baseline and dated periods. Overlap is never prorated.
-  const rows=usable.filter(e=>e.kind!=='adjustment').sort((a,b)=>a.path.indexOf(id)-b.path.indexOf(id)||(a.kind==='baseline'?0:1)-(b.kind==='baseline'?0:1)||a.from.localeCompare(b.from)||b.to.localeCompare(a.to));
+  // Only this staff member’s history: opening baseline first, then dated periods. Overlap is never prorated.
+  const rows=usable.filter(e=>e.kind!=='adjustment').sort((a,b)=>(a.kind==='baseline'?0:1)-(b.kind==='baseline'?0:1)||a.from.localeCompare(b.from)||b.to.localeCompare(a.to));
   function add(source,k,amount,kind){
    const bucket=source===id?direct:inherited;
    bucket[k]+=amount;(kind==='live'?live:historical)[k]+=amount;
@@ -76,8 +76,7 @@ function create(db){
   }
   for(const e of usable.filter(e=>e.kind==='adjustment'))for(const k of keys){
    if(!present(e[k]))continue;
-   // Adjustments are additional to the person's own recorded amounts. An ancestor's inclusive total may already contain them.
-   if(byMetric[k].some(a=>a.staff!==e.staff&&covers(a,e)&&overlap(a,e))){warnings.add('Adjustment overlaps an inclusive supervisor total; review the scope.');continue;}
+   // Adjustments are additional to the selected person's own recorded amounts only.
    add(e.staff,k,Number(e[k]),'historical');
   }
   for(const e of credits){

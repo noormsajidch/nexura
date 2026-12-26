@@ -70,13 +70,13 @@ function draw(){
  const row=(title,b)=>[title,...keys.map(k=>fmt(b[k],k))];
  const credited=total.contributions.map(c=>{const s=(db.staff||[]).find(r=>r.id===c.staff);return [s?s.name+' ('+s.code+')':'Former staff '+c.staff,s?.designation||'—',...keys.map(k=>fmt(c[k],k))];});
  host.innerHTML='<h3>'+esc(person.name)+' — '+esc(person.designation)+'</h3><p>'+team.length+' active reporting team members · '+esc(start||'All records')+(end?' through '+esc(end):'')+'</p>'+
-  table(['Credit source','Fresh / FYP','Renewal','NOP'],[row('Direct recorded (may include team totals)',total.direct),row('Additional credited from juniors',total.inherited),row('Combined credited performance',total),row('Of which historical',total.historical),row('Of which live',total.live)])+
+  table(['Credit source','Fresh / FYP','Renewal','NOP'],[row('Direct recorded (may include team totals)',total.direct),row('Additional live credit from juniors',total.inherited),row('Combined credited performance',total),row('Of which own previous performance',total.historical),row('Of which live',total.live)])+
   '<p>Live policy customers not covered by historical totals: <strong>'+total.liveDistinctCustomers+'</strong> · Recorded persistency: <strong>'+esc(total.persistency==null?'Not recorded':total.persistency+'%')+'</strong></p>'+
   (total.warnings.length?'<p class="muted">'+esc(total.warnings.join(' · '))+'</p>':'')+
   '<h3>Credit breakdown for selected staff</h3>'+ (credited.length?table(['Origin','Designation','Fresh / FYP','Renewal','NOP'],credited):'<p>No credited records in this period.</p>')+
-  '<p class="muted">Credits follow the recorded reporting channel where available. Inclusive historical totals are counted once; former team members may appear above.</p>'+
+  '<p class="muted">Previous performance belongs only to the selected staff member. Live policy and renewal credits follow the recorded reporting channel; former team members may appear above.</p>'+
   '<h3>Current reporting hierarchy</h3>'+table(['Staff member','Designation','Reports to','Direct FYP','Team FYP total','Renewal total','NOP total'],current.map(s=>{const a=engine.calculate(s.id,period),m=(db.staff||[]).find(x=>x.id===s.manager);return [s.name+' ('+s.code+')',s.designation,m?.name||'—',fmt(a.direct.fresh,'fresh'),fmt(a.fresh,'fresh'),fmt(a.renewal,'renewal'),fmt(a.nop,'nop')];}))+
-  '<p class="muted">Each manager total already includes credited juniors. Do not add the hierarchy rows together.</p><h3>Detailed promotion and target requirements</h3><p class="muted">Uses each criterion’s own assessment period. Recorded financial totals are not a substitute for verified annual evidence or official eligibility.</p>'+
+  '<p class="muted">Manager totals include live credit from juniors, but not their previous performance. Do not add hierarchy rows together.</p><h3>Detailed promotion and target requirements</h3><p class="muted">Uses each criterion’s own assessment period. Recorded financial totals are not a substitute for verified annual evidence or official eligibility.</p>'+
   current.map(s=>detail(s,engine)).join('');
 }
 window.NexuraOpenTeamReview=()=>{if(!allowed())return;panel.hidden=!panel.hidden;draw();if(!panel.hidden)panel.scrollIntoView({behavior:'smooth',block:'start'});};

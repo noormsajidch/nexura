@@ -29,21 +29,37 @@ test('multiple policies and renewals roll up independently and renewal does not 
  db.renewals.push({id:'r',paymentId:'pay',policy:p.id,staff:'sr',amount:5000,date:'2026-11-01'},{id:'dup',paymentId:'pay',policy:p.id,staff:'sr',amount:5000,date:'2026-11-01'});
  const e=create(db);for(const id of ['sr','sm','ssm','am']){const x=e.calculate(id);assert.equal(x.fresh,20000);assert.equal(x.nop,2);assert.equal(x.renewal,5000);}
 });
-test('previous dated personal performance and opening baseline roll up, without overlapping live credits',()=>{
+test('previous dated and opening balances stay on the selected profile, while live business credits each level',()=>{
  const db=data();db.performanceEntries.push(entry('sr'),entry('sr',{kind:'baseline',periodStart:'2025-01-01',cutoff:'2026-08-31',fresh:2000,nop:3,renewal:100}));
  policy(db,'old','sr',{risk:'2026-08-01'});policy(db,'new');
- for(const id of ['sr','sm','ssm','am']){const a=create(db).calculate(id);assert.equal(a.fresh,13000);assert.equal(a.nop,6);assert.equal(a.renewal,600);}
+ const engine=create(db),sr=engine.calculate('sr');
+ assert.equal(sr.fresh,13000);assert.equal(sr.nop,6);assert.equal(sr.renewal,600);
+ for(const id of ['sm','ssm','am']){const a=engine.calculate(id);assert.equal(a.fresh,20000);assert.equal(a.nop,2);assert.equal(a.renewal,0);assert.deepEqual(a.historical,{fresh:0,renewal:0,nop:0});}
 });
-test('inclusive historical manager total replaces covered junior totals, but personal manager business adds',()=>{
- const db=data();db.performanceEntries.push(entry('sr'),entry('sm',{performanceScope:'team',fresh:3000,nop:5,renewal:900}),entry('ssm',{fresh:500,nop:1,renewal:100}));
- let e=create(db);assert.equal(e.calculate('sr').fresh,1000);assert.equal(e.calculate('sm').fresh,3000);assert.equal(e.calculate('am').fresh,3500);assert.equal(e.calculate('am').nop,6);
- db.performanceEntries[1].performanceScope='personal';e=create(db);assert.equal(e.calculate('am').fresh,4500);assert.equal(e.calculate('am').nop,8);
- delete db.performanceEntries[1].performanceScope;assert.equal(create(db).calculate('am').fresh,3500);assert.match(create(db).calculate('am').warnings.join(' '),/Legacy manager/);
+test('historical totals at every designation are independent, even with old saved hierarchy snapshots',()=>{
+ const db=data(),old=create(db);
+ db.performanceEntries.push(entry('sr',{fresh:10000,nop:1,performanceChannel:old.snapshot('sr')}),entry('sm',{performanceScope:'team',fresh:30000,nop:3,performanceChannel:old.snapshot('sm')}),entry('ssm',{fresh:50000,nop:5,performanceChannel:old.snapshot('ssm')}),entry('am',{fresh:70000,nop:7}));
+ const before=JSON.stringify(db),e=create(db);
+ for(const [id,fresh,nop] of [['sr',10000,1],['sm',30000,3],['ssm',50000,5],['am',70000,7]]){const a=e.calculate(id);assert.equal(a.fresh,fresh);assert.equal(a.nop,nop);assert.equal(a.inherited.fresh,0);assert.deepEqual(a.contributions.map(c=>c.staff),[id]);}
+ assert.equal(JSON.stringify(db),before);
+ delete db.performanceEntries[1].performanceScope;assert.equal(create(db).calculate('sm').fresh,30000);assert.equal(create(db).calculate('am').fresh,70000);
+ assert.match(create(db).calculate('sm').warnings.join(' '),/Legacy manager/);
 });
-test('personal historical totals and live events remain on saved channel after transfer, new events use new channel',()=>{
+test('own inclusive history can prevent local overlapping live double credit but must not affect others',()=>{
+ const db=data();
+ db.performanceEntries.push(entry('sm',{performanceScope:'team',periodStart:'2026-01-01',cutoff:'2026-08-31',fresh:30000,nop:3}),entry('sr',{kind:'adjustment',performanceChannel:create(db).snapshot('sr'),fresh:5000,nop:1}));
+ policy(db,'covered','sr',{risk:'2026-08-01'});policy(db,'new');
+ const e=create(db);
+ assert.equal(e.calculate('sm').fresh,40000);assert.equal(e.calculate('sm').nop,4);
+ assert.equal(e.calculate('ssm').fresh,20000);assert.equal(e.calculate('am').fresh,20000);
+ assert.equal(e.calculate('sr').fresh,25000);
+ assert.equal(e.calculate('sm').historical.fresh,30000);
+ assert.equal(e.calculate('am').historical.fresh,0);
+});
+test('live events retain saved issuance channels after transfer, historical totals remain personal',()=>{
  const db=data();const before=policy(db,'before');db.performanceEntries.push(entry('sr',{performanceChannel:create(db).snapshot('sr')}));
  db.staff.find(x=>x.id==='sr').manager='other';policy(db,'after');
- const e=create(db);assert.equal(e.calculate('am').fresh,11000);assert.equal(e.calculate('other').fresh,10000);assert.equal(e.calculate('sr').fresh,21000);
+ const e=create(db);assert.equal(e.calculate('am').fresh,10000);assert.equal(e.calculate('other').fresh,10000);assert.equal(e.calculate('sr').fresh,21000);
  assert.equal(e.members('am').some(s=>s.id==='sr'),false);assert.equal(before.channel.at(-1).id,'am');
 });
 test('legacy string snapshots resolve old chain, imports and deleted policies do not inflate business',()=>{
@@ -55,7 +71,7 @@ test('legacy string snapshots resolve old chain, imports and deleted policies do
 test('period filter and evidence: no summing persistency or junior qualification counts',()=>{
  const db=data();db.performanceEntries.push(entry('sr',{persistency:80,juniorsPromotion:1}),entry('am',{performanceScope:'personal',persistency:75,juniorsPromotion:2}));policy(db,'p');
  const e=create(db);const a=e.calculate('am',{start:'2024-01-01',end:'2024-12-31'});
- assert.equal(a.fresh,2000);assert.equal(a.persistency,75);assert.equal(a.juniorsPromotion,2);assert.equal(e.calculate('sm').persistency,null);assert.equal(e.calculate('am',{start:'2026-01-01'}).fresh,10000);
+ assert.equal(a.fresh,1000);assert.equal(a.persistency,75);assert.equal(a.juniorsPromotion,2);assert.equal(e.calculate('sm').persistency,null);assert.equal(e.calculate('am',{start:'2026-01-01'}).fresh,10000);
  assert.equal(e.calculate('am',{start:'2024-06-01',end:'2024-12-31'}).fresh,0);assert.ok(e.calculate('am',{start:'2024-06-01',end:'2024-12-31'}).warnings.length);
 });
 test('all review consumers share engine and new admin action is registered',async()=>{
