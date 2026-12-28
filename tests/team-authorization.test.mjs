@@ -14,12 +14,12 @@ function adapter(sql){
    bind(...a){return make(a);},
    async first(){return sql.prepare(query).get(...args)||null;},
    async all(){return {results:sql.prepare(query).all(...args)};},
-   async run(){return {meta:{changes:Number(sql.prepare(query).run(...args).changes)}};},
+   async run(){return {meta:{changes:Number(sql.prepare(query).run(...args.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v)).changes)}};},
    query,args
   });return make([]);
  };
  return {prepare,async batch(statements){
-  sql.exec('BEGIN');try{const result=statements.map(s=>{if(/^\s*(SELECT|WITH)\b/i.test(s.query))return {results:sql.prepare(s.query).all(...s.args)};return {meta:{changes:Number(sql.prepare(s.query).run(...s.args).changes)}};});sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}
+  sql.exec('BEGIN');try{const result=statements.map(s=>{if(/^\s*(SELECT|WITH)\b/i.test(s.query))return {results:sql.prepare(s.query).all(...s.args)};return {meta:{changes:Number(sql.prepare(s.query).run(...s.args.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v)).changes)}};});sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}
  }};
 }
 async function fixture(){
@@ -52,18 +52,18 @@ async function fixture(){
  put('events',{id:'eventB',policy:'policyB',staff:'srB',amount:30000});
  for(const [id,st] of [['taskAAAA','srA'],['taskBBBB','srB'],['taskFREE','']])sql.prepare("INSERT INTO tasks(id,owner_id,title,status,task_data) VALUES(?,'root',?,'Planned',?)").run(id,id,JSON.stringify({id,staff:st,title:id,status:'Planned'}));
  const env={DB:adapter(sql),SESSION_SECRET:secret,GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test'};
- async function token(user){
-  const body=Buffer.from(JSON.stringify({id:user,sub:user+'-sub',ver:2,jti:crypto.randomUUID(),exp:Math.floor(Date.now()/1000)+600})).toString('base64url');
+ async function token(user,overrides={}){
+  const body=Buffer.from(JSON.stringify({id:user,sub:user+'-sub',ver:2,jti:crypto.randomUUID(),exp:Math.floor(Date.now()/1000)+600,...overrides})).toString('base64url');
   const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   return body+'.'+Buffer.from(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(body))).toString('base64url');
  }
  async function request(user,path,method='GET',data,headers={}){
   const h={'Cookie':'nx_session='+await token(user),'X-Nexura-User':user,'Origin':origin,'Content-Type':'application/json',...headers};
-  return worker.fetch(new Request(origin+path,{method,headers:h,body:data?JSON.stringify(data):undefined}),env);
+  return worker.fetch(new Request(origin+path,{method,headers:h,body:data instanceof Uint8Array?data:data?JSON.stringify(data):undefined}),env);
  }
  const get=async(user,collection)=>{const res=await request(user,'/api/cloud/records?collection='+collection);assert.equal(res.status,200,JSON.stringify(await res.clone().json()));return (await res.json()).records.map(r=>r.id).sort();};
  const write=(user,collection,record,revision=0)=>request(user,'/api/cloud/records?collection='+collection,'POST',{record,revision});
- return {sql,put,request,get,write};
+ return {sql,put,request,get,write,token};
 }
 test('D1 visibility: Area Managers, SSM, SM and SR can only read actual downline; no cross-account or unassigned records',async()=>{
  const {get,request}=await fixture();
@@ -144,4 +144,129 @@ test('repeating task history shares only the actual permitted task; storage stat
  assert.equal((await request('root','/api/admin/storage')).status,200);
  sql.prepare("INSERT INTO nx_account_access(user_id,blocked,archived,updated_at) VALUES('sr-a',1,0,1)").run();
  assert.equal((await request('sr-a','/api/cloud/records?collection=staff')).status,401);
+});
+
+test('all linked ranks can set personal/downline targets; criteria stay read-only and senior assignments are protected',async()=>{
+ const {write,get,put}=await fixture();
+ const target=(id,staff)=>({id,staff,title:id,fresh:'10000',targetOwner:'amB'});
+ const check=async(p,status)=>{const r=await p;assert.equal(r.status,status,JSON.stringify(await r.clone().json()));return r.json();};
+ const own=await check(write('sr-a','targets',target('ownA','srA')),200);assert.equal(own.record.targetOwner,'srA');
+ await check(write('sr-a','targets',target('ownB','srB')),403);
+ await check(write('sr-a','targets',target('up','smA')),403);
+ await check(write('sm-a','targets',target('smAssigned','srA')),200);
+ await check(write('ssm-a','targets',target('ssmAssigned','smA')),200);
+ await check(write('am-a','targets',target('areaAssigned','srDirect')),200);
+ await check(write('sr-b','targets',target('ownB','srB')),200);
+ assert.deepEqual(await get('sr-a','targets'),['ownA','smAssigned']);
+ assert.deepEqual(await get('sm-a','targets'),['ownA','smAssigned','ssmAssigned']);
+ assert.deepEqual(await get('am-b','targets'),['ownB']);
+ await check(write('sr-a','targets',target('smAssigned','srA'),1),403);
+ await check(write('sm-a','targets',target('ownA','srA'),1),200);
+ await check(write('sr-a','criteria',{id:'badcrit',title:'x'}),403);
+ await check(write('sr-a','targets',{id:'generic',designation:'Sales Representative'}),403);
+ put('targets',{id:'legacyPeer',areaId:'amA',staff:'srDirect',title:'private'});
+ assert.deepEqual(await get('sr-a','targets'),['ownA','smAssigned']);
+ assert.deepEqual(await get('sr-a','criteria'),['criterionA','default']);
+});
+test('scoped attachment uploads bind only authorized existing records; user, hierarchy and immutable ID protections',async()=>{
+ const {request,sql,write}=await fixture();
+ const bytes=new TextEncoder().encode('%PDF-1.7 example synthetic attachment');
+ const digest=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+ const path=id=>'/api/cloud/file?id='+id;
+ const metadata=(collection,recordId)=>({collection,recordId,name:'sample.pdf',mime:'application/pdf',size:bytes.length,digest});
+ const start=(user,id,col,record)=>request(user,path(id),'POST',metadata(col,record));
+ const part=(user,id)=>request(user,path(id)+'&part=0','PUT',bytes,{'Content-Type':'application/octet-stream'});
+ const finish=(user,id)=>request(user,path(id),'POST',{finish:true});
+ const status=async(p,n)=>{const r=await p;assert.equal(r.status,n,await r.clone().text());return r;};
+ await status(start('sr-b','fileforeign','customers','customerA'),404);
+ await status(start('sr-a','fileforeign','staff','smA'),404);
+ await status(start('sr-a','fileAAAA','customers','customerA'),200);
+ await status(start('sr-b','fileAAAA','customers','customerB'),409);
+ await status(part('sm-a','fileAAAA'),404);
+ await status(finish('sr-a','fileAAAA'),409);
+ await status(part('sr-a','fileAAAA'),200);
+ await status(finish('sr-a','fileAAAA'),200);
+ await status(finish('sr-a','fileAAAA'),200);
+ const read=await status(request('sm-a',path('fileAAAA')+'&part=0'),200);
+ assert.deepEqual(new Uint8Array(await read.arrayBuffer()),bytes);
+ await status(request('sr-b',path('fileAAAA')),404);
+ await status(request('sr-b',path('fileAAAA')+'&part=0'),404);
+ await status(write('sr-a','customers',{id:'customerA',staff:'srA',attachmentId:'fileforeign'},2),403);
+ await status(start('sr-a','filestaff','staff','srA'),200);
+ await status(part('sr-a','filestaff'),200);
+ await status(finish('sr-a','filestaff'),200);
+ assert.equal(JSON.parse(sql.prepare("SELECT data_json FROM nx_account_records WHERE record_id='srA'").get().data_json).attachmentId,'filestaff');
+ await status(start('sm-a','filetaskA','tasks','taskAAAA'),200);
+ await status(part('sm-a','filetaskA'),200);
+ await status(finish('sm-a','filetaskA'),200);
+ await status(request('sr-a',path('filetaskA')),200);
+ await status(request('sr-b',path('filetaskA')),404);
+ await status(start('sm-a','fileTransfer','customers','customerA'),200);
+ sql.prepare("UPDATE nx_account_records SET data_json=json_set(data_json,'$.manager','amB') WHERE record_id='srA'").run();
+ await status(request('sm-a',path('fileAAAA')),404);
+ await status(part('sm-a','fileTransfer'),409);
+ await status(request('am-b',path('fileAAAA')),200);
+});
+
+test('staff expiry consolidates duplicate reminders, retains completed renewals and creates one next-cycle reminder',async()=>{
+ const {request,sql,write}=await fixture();
+ const staff=JSON.parse(sql.prepare("SELECT data_json FROM nx_account_records WHERE record_id='srA'").get().data_json);
+ const updateExpiry=async (date,revision)=>{const res=await write('root','staff',{...staff,expiryDate:date},revision);assert.equal(res.status,200,await res.clone().text());};
+ const list=async user=>{const response=await request(user,'/api/tasks/v2');assert.equal(response.status,200,await response.clone().text());return (await response.json()).tasks.map(t=>({...JSON.parse(t.task_data),revision:t.revision})).filter(t=>t.staff==='srA'&&t.autoKey?.startsWith('staff-expiry'));};
+ const legacy=(id,suffix,status,reminder)=>{const task={id,staff:'srA',autoKey:'staff-expiry-srA-'+suffix,title:'Old reminder',due:'2027-01-10',reminder,status};sql.prepare("INSERT INTO tasks(id,owner_id,title,status,due_date,task_data) VALUES(?,'root',?,?,?,?)").run(id,task.title,task.status,task.due,JSON.stringify(task));};
+ await updateExpiry('2027-01-10',1);
+ legacy('oldWarning','warning','Planned','2027-01-03T09:00');legacy('oldDue01','due','Planned','2027-01-10T09:00');
+ let rows=await list('sr-a');
+ assert.equal(rows.filter(t=>t.status!=='Completed').length,1);
+ let current=rows.find(t=>t.status!=='Completed');
+ assert.equal(current.id,'oldWarning');assert.equal(current.due,'2027-01-10');assert.equal(current.reminder,'2027-01-03T09:00');
+ assert.equal(rows.find(t=>t.id==='oldDue01').expirySuperseded,1);
+ const firstRevision=current.revision;
+ rows=await list('sm-a');assert.equal(rows.find(t=>t.id==='oldWarning').revision,firstRevision);
+ assert.equal((await list('sr-b')).length,0);
+ // Same generated task can be completed before expiry. Later reads do not recreate it.
+ let {revision,...task}=current;let res=await request('sr-a','/api/tasks/v2','PUT',{id:task.id,revision,task_data:{...task,status:'Completed',completedAt:'2027-01-03T10:00:00Z'}});assert.equal(res.status,200,await res.clone().text());
+ rows=await list('sr-a');assert.equal(rows.filter(t=>t.status!=='Completed').length,0);
+ await updateExpiry('2028-01-10',2);
+ rows=await list('sr-a');assert.equal(rows.filter(t=>t.status!=='Completed').length,1);
+ current=rows.find(t=>t.status!=='Completed');assert.equal(current.due,'2028-01-10');assert.equal(current.reminder,'2028-01-03T09:00');
+ const newId=current.id;rows=await list('sm-a');assert.equal(rows.find(t=>t.status!=='Completed').id,newId);
+ ({revision,...task}=current);res=await request('sr-a','/api/tasks/v2','PUT',{id:task.id,revision,task_data:{...task,due:'2028-02-01'}});assert.equal(res.status,403);
+ await updateExpiry('',3);rows=await list('sr-a');assert.equal(rows.filter(t=>t.status!=='Completed').length,0);
+});
+
+
+test('Super Admin verified Google login transfer preserves owner ID, denies mismatched Google account and revokes former login',async()=>{
+ const {sql,request,token}=await fixture();
+ sql.exec('ALTER TABLE users ADD COLUMN last_login_at TEXT');
+ const now=Math.floor(Date.now()/1000),fresh=await token('root',{absoluteExp:now+86400});
+ const begin=(email,cookie=fresh,user='root')=>request(user,'/api/admin/login-transfer','POST',{email},{Cookie:'nx_session='+cookie});
+ assert.equal((await begin('next@example.test',await token('sr-a',{absoluteExp:now+86400}),'sr-a')).status,403);
+ assert.equal((await begin('next@example.test',await token('root',{absoluteExp:now+86400-1200}))).status,403);
+ assert.equal((await begin('sr-a@test.example')).status,409);
+ const previousFetch=globalThis.fetch;
+ let google={iss:'accounts.google.com',aud:'test',email_verified:'true',sub:'wrong-new-sub',email:'wrong@example.test'};
+ globalThis.fetch=async url=>{
+  const address=String(url);
+  if(address.startsWith('https://oauth2.googleapis.com/tokeninfo?'))return Response.json(google);
+  if(address==='https://oauth2.googleapis.com/token')return Response.json({id_token:'synthetic'});
+  throw Error('Unexpected fetch: '+address);
+ };
+ try{
+  const start=await begin('next@example.test');assert.equal(start.status,200,await start.clone().text());
+  const state=new URL((await start.json()).url).searchParams.get('state');
+  assert.ok(state);assert.match(start.headers.get('Set-Cookie'),/nx_admin_transfer=/);
+  const callback=(st,cookie=fresh)=>request('root','/api/auth/google/callback?state='+encodeURIComponent(st)+'&code=synthetic','GET',null,{Cookie:'nx_session='+cookie+'; nx_oauth_state='+st+'; nx_admin_transfer='+st});
+  const wrong=await callback(state);assert.equal(wrong.status,302);assert.match(wrong.headers.get('Location'),/login_transfer_failed/);
+  assert.equal(sql.prepare("SELECT email FROM users WHERE id='root'").get().email,'root@test.example');
+  google={iss:'accounts.google.com',aud:'test',email_verified:'true',sub:'verified-new-sub',email:'next@example.test'};
+  const valid=await callback(state);assert.equal(valid.status,302);assert.match(valid.headers.get('Location'),/login_transfer=complete/);
+  const owner=sql.prepare("SELECT id,google_sub,email FROM users WHERE id='root'").get();assert.equal(owner.id,'root');assert.equal(owner.google_sub,'verified-new-sub');assert.equal(owner.email,'next@example.test');
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM nx_team_access WHERE owner_id='root'").get().n,6);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM nx_account_records WHERE owner_id='root' AND collection='customers'").get().n,3);
+  const expired=await request('root','/api/cloud/records?collection=customers','GET',null,{Cookie:'nx_session='+fresh});assert.equal(expired.status,401);
+  const newCookie=valid.headers.getSetCookie().find(c=>c.startsWith('nx_session=')).split(';')[0];
+  const active=await request('root','/api/cloud/records?collection=customers','GET',null,{Cookie:newCookie});assert.equal(active.status,200,await active.clone().text());
+  assert.equal((await callback(state)).headers.get('Location'),'/?auth_error=login_transfer_failed');
+ }finally{globalThis.fetch=previousFetch;}
 });

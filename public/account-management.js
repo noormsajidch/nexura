@@ -20,6 +20,7 @@ async function load(){
  const archived=host.dataset.archived==='true';
  host.replaceChildren();
  host.append(button(archived?'Show active accounts':'Show archived accounts',()=>{host.dataset.archived=String(!archived);load();}));
+ host.append(button('Transfer Super Admin Google Login',adminTransferForm));
  const form=document.createElement('form'),email=document.createElement('input'),role=document.createElement('select'),submit=document.createElement('button');
  form.setAttribute('data-nx-guard','');email.name='email';role.name='role';submit.type='submit';email.type='email';email.required=true;email.placeholder='Google account email';email.setAttribute('aria-label','Google account email');
  for(const v of roleChoices)role.add(new Option(choiceNames[v],v,v==='staff',v==='staff'));role.value='staff';role.setAttribute('aria-label','Account role');
@@ -50,6 +51,18 @@ function button(label,onclick){
  const b=document.createElement('button');
  b.type='button';b.className='secondary';b.textContent=label;b.onclick=onclick;
  return b;
+}
+function adminTransferForm(){
+ modal('Transfer Super Admin Google Login',
+  '<p>Keep your current Super Admin logged in. Enter the new Google email and choose that exact account on the Google sign-in page. Your existing workspace ID, records, office profile, staff permissions and attachments will remain unchanged. Old Google login access will end only after successful verification.</p>'+
+  field('email','New Google email','email','required maxlength="254"')+
+  '<p class="muted">For security, start within 10 minutes of a fresh sign-in. This changes only NEXURA+ login, not GitHub or Cloudflare ownership.</p>',async data=>{
+   if(!confirm('Transfer full Super Admin access to this new verified Google account? Continue only if you control both accounts.'))return false;
+   const result=await request({email:data.email},'/api/admin/login-transfer');
+   const target=new URL(result.url);
+   if(target.origin!=='https://accounts.google.com'||target.pathname!=='/o/oauth2/v2/auth')throw Error('Unexpected sign-in destination');
+   window.NexuraWorkspaceGuard?.clean($('#editForm'));location.assign(target.href);return false;
+  });
 }
 function linkStaff(user){
  modal('Link Staff Profile / Role',select('role','Role',roleChoices.filter(v=>v!=='viewer').map(v=>option(v,choiceNames[v])).join(''))+

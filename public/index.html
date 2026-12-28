@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=fusion-performance-1">
+<link rel="stylesheet" href="professional.css?v=quote-flow-2">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -162,7 +162,7 @@ body.nx-session-locked #modal {
 <script src="hierarchy-check.js?v=1"></script>
 <script src="workspace-performance.js?v=fusion-performance-1"></script>
 <script src="workspace-guard.js?v=fusion-performance-1"></script>
-<script src="app.js?v=team-scope-1"></script>
+<script src="app.js?v=team-scope-3"></script>
 <script src="workspace-ui.js?v=fusion-performance-1"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=nexura-plus-1"></script>
@@ -178,20 +178,20 @@ body.nx-session-locked #modal {
 <!-- NEXURA_STAGE16_REVIEW -->
 <script src="task-sync-v2.js?v=16"></script>
 <script src="task-upload-engine.js?v=nx-17"></script>
-<script src="cloud-files.js?v=team-scope-1"></script>
+<script src="cloud-files.js?v=team-scope-2"></script>
 <script src="record-cloud-sync.js?v=team-scope-1"></script>
 <script src="task-sync-review.js?v=team-scope-1"></script>
 <script src="sync-panel.js?v=team-scope-1"></script>
 <script src="dashboard-ui.js?v=fusion-performance-1"></script>
 <script src="business-reset.js?v=nexura-plus-1"></script>
 <script src="mobile-record-cards.js?v=fusion-performance-1"></script>
-<script src="account-management.js?v=team-scope-1"></script>
+<script src="account-management.js?v=login-transfer-2"></script>
 <script src="report-identity.js?v=fusion-performance-1"></script>
 <script src="office-tools.js?v=nexura-plus-1"></script>
 <script src="global-search.js?v=fusion-performance-1"></script>
-<script src="staff-profile.js?v=team-scope-1"></script>
+<script src="staff-profile.js?v=team-scope-2"></script>
 <script src="ratebook-engine.js?v=workspace-refinements-1"></script>
-<script src="client-profile.js?v=team-scope-1"></script>
+<script src="client-profile.js?v=quote-flow-2"></script>
 <script src="navigation-history.js?v=fusion-performance-1"></script>
 <script src="reference-library.js?v=1"></script>
 <script src="guest-inbox.js?v=fusion-performance-1"></script>
@@ -371,6 +371,8 @@ body.nx-session-locked #modal {
         }
         if(firstVerified||roleChanged)window.NexuraGuests?.refresh();
         window.NexuraManual?.signedIn();window.NexuraReportIdentity?.maybeSetup();
+        if(firstVerified){const params=new URLSearchParams(location.search);if(params.get('login_transfer')==='complete'){nxShowSuccess('Super Admin Google login transferred. Existing workspace retained.');history.replaceState(null,'',location.pathname);}else if(params.get('auth_error')==='login_transfer_failed'){alert('Google login transfer was not completed. Your existing Super Admin account is unchanged. Recheck the new Google email and try again.');history.replaceState(null,'',location.pathname);}}
+
         const syncButton=document.getElementById("nx-sync-all");if(syncButton)syncButton.disabled=false;
       }
       return true;

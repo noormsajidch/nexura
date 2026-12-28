@@ -6,7 +6,7 @@
  async function call(id,method='GET',body,part){
   if(!active())throw Error('Session paused');
   const response=await fetch('/api/cloud/file?id='+encodeURIComponent(id)+(part===undefined?'':'&part='+part),{method,credentials:'same-origin',cache:'no-store',headers:{'X-Nexura-User':nxAccount.userId,'Content-Type':method==='PUT'?'application/octet-stream':'application/json'},body:method==='POST'?JSON.stringify(body):body,signal:AbortSignal.timeout(30000)});
-  if(!response.ok){const e=Error('Cloud file request failed');e.status=response.status;throw e;}
+  if(!response.ok){const e=Error((method==='GET'&&part!==undefined?null:await response.json().catch(()=>null))?.error||'Cloud file request failed');e.status=response.status;throw e;}
   return method==='GET'&&part!==undefined?response.arrayBuffer():response.json();
  }
  const pending=new Map();
@@ -29,6 +29,16 @@
   })();
   pending.set(id,operation);try{return await operation;}finally{pending.delete(id);}
  }
+ async function uploadToRecord(file,collection,recordId){
+  if(!nxAccount.teamVersion||!active())throw Error('Online staff session required');
+  const mime=await attachmentType(file);if(!mime)throw Error('Unsupported file type');
+  const fid=crypto.randomUUID(),hash=await digest(file);
+  const start=await call(fid,'POST',{name:file.name,mime,size:file.size,digest:hash,collection,recordId});
+  if(!start.ok)throw Error('Upload could not start');
+  if(!start.complete)for(let i=0;i<Math.ceil(file.size/chunk);i++)await call(fid,'PUT',file.slice(i*chunk,(i+1)*chunk),i);
+  if(!(await call(fid,'POST',{finish:true})).ok)throw Error('Attachment could not be saved');
+  return fid;
+ }
  async function download(id){
   try{
    const meta=await call(id);if(!meta.ok||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>50*1024*1024)return null;
@@ -40,5 +50,5 @@
    if(!nxAccount.teamVersion)await fileOperation('readwrite',id,record);return record;
   }catch{return null;}
  }
- window.NexuraCloudFiles=Object.freeze({ensure,download});
+ window.NexuraCloudFiles=Object.freeze({ensure,download,uploadToRecord});
 })();

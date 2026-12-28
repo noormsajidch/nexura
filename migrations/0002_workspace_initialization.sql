@@ -6,8 +6,8 @@ INSERT INTO nx_workspaces (
   'NEXURA',
   (
     SELECT id FROM users
-    WHERE email = 'noormsajid.ch@gmail.com' COLLATE NOCASE
-    AND role = 'super_admin'
+    WHERE role = 'super_admin'
+    AND (SELECT COUNT(*) FROM users WHERE role='super_admin' AND status='active' AND google_sub IS NOT NULL AND length(trim(google_sub))>0)=1
     AND status = 'active'
     AND google_sub IS NOT NULL
     AND length(trim(google_sub)) > 0

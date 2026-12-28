@@ -1,8 +1,8 @@
 const encoder = new TextEncoder();
 
-const ADMIN_EMAIL = "noormsajid.ch@gmail.com";
 const SESSION_COOKIE = "nx_session";
 const STATE_COOKIE = "nx_oauth_state";
+const TRANSFER_COOKIE = "nx_admin_transfer";
 const SESSION_SECONDS = 8 * 60 * 60;
 const IDLE_SECONDS = 2 * 60 * 60;
 
@@ -150,12 +150,76 @@ async function readSession(request, secret, db) {
   const revoked = await db.prepare(
     `SELECT token_id FROM nx_session_revocations
      WHERE token_id = ? AND expires_at > ?
+     UNION ALL SELECT 'identity_changed' AS token_id
+     WHERE NOT EXISTS (SELECT 1 FROM users WHERE id=? AND google_sub=? AND status='active')
      LIMIT 1`
-  ).bind(payload.jti, now).first();
+  ).bind(payload.jti, now,payload.id,payload.sub).first();
 
   if (revoked || await nxAccountBlocked(db,payload.id,now)) return null;
 
   return payload;
+}
+
+// Two-account handover: the existing owner authorizes an exact new Google
+// email, then Google verifies that account in the same fresh owner session.
+// Only the login identity changes; all workspace foreign keys retain owner ID.
+const nxAdminTransferSchema="CREATE TABLE IF NOT EXISTS nx_admin_login_transfer(owner_id TEXT PRIMARY KEY REFERENCES users(id),old_sub TEXT NOT NULL,session_id TEXT NOT NULL,new_email TEXT NOT NULL,state_hash TEXT NOT NULL,expires_at INTEGER NOT NULL)";
+async function nxTransferStateHash(state){return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(state))));}
+function nxGoogleAuthorize(env,url,state){
+ const google=new URL("https://accounts.google.com/o/oauth2/v2/auth");
+ google.searchParams.set("client_id",env.GOOGLE_CLIENT_ID);
+ google.searchParams.set("redirect_uri",`${url.origin}/api/auth/google/callback`);
+ google.searchParams.set("response_type","code");
+ google.searchParams.set("scope","openid email profile");
+ google.searchParams.set("state",state);
+ google.searchParams.set("prompt","select_account");
+ return google.toString();
+}
+async function nxBeginAdminTransfer(request,env,url){
+ if(request.method!=="POST"||request.headers.get("Origin")!==url.origin)return reply({error:"Access denied"},403);
+ if(!authConfigured(env))return reply({error:"Authentication not configured"},503);
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session)return reply({error:"Sign in as Super Admin first"},401);
+ const owner=await env.DB.prepare("SELECT id,email,google_sub,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
+ if(owner?.role!=='super_admin'||owner.status!=='active')return reply({error:'Super Admin required'},403);
+ // A fresh Google sign-in is required, not an hours-old or refreshed cookie.
+ const now=Math.floor(Date.now()/1000),signedInAt=Number(session.absoluteExp)-86400;
+ if(!Number.isSafeInteger(signedInAt)||signedInAt>now+30||signedInAt<now-600)return reply({error:"Sign out and sign in again with your current Super Admin Google account, then start the transfer within 10 minutes."},403);
+ const raw=await request.text();if(encoder.encode(raw).length>1024)return reply({error:'Request too large'},413);
+ let p;try{p=JSON.parse(raw)}catch{return reply({error:'Invalid request'},400);}
+ const email=String(p?.email||'').trim().toLowerCase();
+ if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email===owner.email.toLowerCase())return reply({error:'Enter a different valid Google email'},400);
+ if(await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE").bind(email).first())return reply({error:'This email already belongs to a NEXURA+ account. Contact the administrator before transferring.'},409);
+ const state=base64url(crypto.getRandomValues(new Uint8Array(32))),hash=await nxTransferStateHash(state);
+ await env.DB.prepare(nxAdminTransferSchema).run();
+ const saved=await env.DB.prepare("INSERT INTO nx_admin_login_transfer(owner_id,old_sub,session_id,new_email,state_hash,expires_at) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND google_sub=? AND role='super_admin' AND status='active') ON CONFLICT(owner_id) DO UPDATE SET old_sub=excluded.old_sub,session_id=excluded.session_id,new_email=excluded.new_email,state_hash=excluded.state_hash,expires_at=excluded.expires_at")
+  .bind(owner.id,session.sub,session.jti,email,hash,now+300,owner.id,session.sub).run();
+ if(saved.meta?.changes!==1)return reply({error:'Account access changed'},409);
+ const headers=new Headers({'Cache-Control':'no-store'});
+ headers.append('Set-Cookie',makeCookie(STATE_COOKIE,state,300));headers.append('Set-Cookie',makeCookie(TRANSFER_COOKIE,state,300));
+ return Response.json({ok:true,url:nxGoogleAuthorize(env,url,state)},{headers});
+}
+async function nxFinishAdminTransfer(request,env,identity,email,state){
+ const clear=[makeCookie(STATE_COOKIE,'',0),makeCookie(TRANSFER_COOKIE,'',0)];
+ const fail=()=>redirect('/?auth_error=login_transfer_failed',clear);
+ const session=await readSession(request,env.SESSION_SECRET,env.DB);
+ if(!session?.sub||!identity.sub||identity.sub===session.sub)return fail();
+ const now=Math.floor(Date.now()/1000),hash=await nxTransferStateHash(state);
+ const challenge=await env.DB.prepare("SELECT owner_id,new_email FROM nx_admin_login_transfer WHERE owner_id=? AND old_sub=? AND session_id=? AND state_hash=? AND expires_at>?").bind(session.id,session.sub,session.jti,hash,now).first();
+ if(!challenge||challenge.new_email!==email)return fail();
+ // The update is guarded by the exact single-use challenge, the same current
+ // identity and absence of a different account with this email/Google subject.
+ const result=await env.DB.batch([
+  env.DB.prepare(`UPDATE users SET email=?,google_sub=?,last_login_at=datetime('now') WHERE id=? AND google_sub=? AND role='super_admin' AND status='active'
+   AND EXISTS(SELECT 1 FROM nx_admin_login_transfer WHERE owner_id=? AND old_sub=? AND session_id=? AND new_email=? AND state_hash=? AND expires_at>?)
+   AND NOT EXISTS(SELECT 1 FROM users other WHERE other.id<>? AND (other.email=? COLLATE NOCASE OR other.google_sub=?))`)
+   .bind(email,identity.sub,session.id,session.sub,session.id,session.sub,session.jti,email,hash,now,session.id,email,identity.sub),
+  env.DB.prepare("DELETE FROM nx_admin_login_transfer WHERE owner_id=? AND state_hash=?").bind(session.id,hash)
+ ]);
+ if(result[0].meta?.changes!==1)return fail();
+ // Former Google-sub sessions fail readSession immediately, across devices.
+ const token=await createSession({id:session.id,google_sub:identity.sub},env.SESSION_SECRET);
+ return redirect('/?login_transfer=complete',[...clear,makeCookie(SESSION_COOKIE,token,SESSION_SECONDS)]);
 }
 
 function authConfigured(env) {
@@ -526,6 +590,7 @@ async function nxTaskSyncAPI(request, env, url) {
     const visibleArgs=scope?[JSON.stringify([...scope.ids]),...guard.args]:[];
     if (method === "GET") {
       const after = url.searchParams.get("after") || "";
+      if(!after)await nxReconcileStaffExpiry(env.DB,owner);
 
       if (after && !validId(after))
         return reply({error:"Invalid cursor"},400);
@@ -631,10 +696,18 @@ async function nxTaskSyncAPI(request, env, url) {
         const row=await env.DB.prepare("SELECT r.data_json FROM nx_account_records r WHERE r.owner_id=? AND r.collection=? AND r.record_id=? AND "+v.sql+" AND "+guard.sql).bind(owner,col,task[field],...v.args,...guard.args).first();
         if(!row||JSON.parse(row.data_json).staff!==task.staff)return reply({error:"Task linkage outside your staff scope"},403);
       }
-      if(task.attachmentId){
+      {
        const existing=await env.DB.prepare("SELECT task_data FROM tasks WHERE owner_id=? AND id=?"+visible).bind(owner,task.id,...visibleArgs).first();
-       if(!existing||JSON.parse(existing.task_data).attachmentId!==task.attachmentId)return reply({error:"Shared task attachment uploads require Super Admin"},403);
+       if((existing?JSON.parse(existing.task_data).attachmentId||"": "")!==(task.attachmentId||""))return reply({error:"Use the authorized attachment upload endpoint"},403);
       }
+    }
+    const priorRow=method==="PUT"?await env.DB.prepare("SELECT task_data FROM tasks WHERE owner_id=? AND id=?"+visible).bind(owner,task.id,...visibleArgs).first():null;
+    const prior=priorRow&&JSON.parse(priorRow.task_data);
+    if(prior?.expiryManaged||prior?.expirySuperseded){
+      if(['staff','due','reminder','autoKey','expiryManaged','expirySuperseded'].some(k=>String(prior[k]??'')!==String(task[k]??''))||
+        prior.expirySuperseded&&task.status!=='Completed'||prior.expiryManaged&&(task.repeatUnit&&task.repeatUnit!=='none'||task.dueTime))return reply({error:"Expiry dates are managed by the staff profile"},403);
+    }else if(task.expiryManaged||task.expirySuperseded||String(task.autoKey||'').startsWith('staff-expiry:')){
+      return reply({error:"Expiry reminders are managed by the server"},403);
     }
     const rawTask = JSON.stringify(task);
 
@@ -700,11 +773,84 @@ async function nxTaskSyncAPI(request, env, url) {
 }
 
 
+/* Staff registration expiry is a D1-managed task, not two device-local
+   tasks. Consolidation preserves old task IDs and historical records. */
+const nxExpiryAuto=(a)=>`(json_extract(${a}.task_data,'$.autoKey') IN (
+ 'staff-expiry-'||json_extract(${a}.task_data,'$.staff')||'-warning',
+ 'staff-expiry-'||json_extract(${a}.task_data,'$.staff')||'-due',
+ 'staff-expiry:'||json_extract(${a}.task_data,'$.staff')||':'||json_extract(${a}.task_data,'$.due')
+ ))`;
+const nxExpirySchema=[
+ "CREATE TABLE IF NOT EXISTS nx_staff_expiry_state(owner_id TEXT PRIMARY KEY,dirty INTEGER NOT NULL DEFAULT 1)",
+ "CREATE INDEX IF NOT EXISTS nx_expiry_task_staff ON tasks(owner_id,json_extract(task_data,'$.staff'))",
+ `CREATE VIEW IF NOT EXISTS nx_staff_expiry_current AS
+  SELECT owner_id,record_id AS staff_id,json_extract(data_json,'$.expiryDate') AS due,
+   date(json_extract(data_json,'$.expiryDate'),'-7 days')||'T09:00' AS reminder,
+   'staff-expiry:'||record_id||':'||json_extract(data_json,'$.expiryDate') AS auto_key,
+   substr('Renew staff registration / code · '||COALESCE(json_extract(data_json,'$.name'),record_id)||
+    CASE WHEN COALESCE(json_extract(data_json,'$.code'),'')<>'' THEN ' ('||json_extract(data_json,'$.code')||')' ELSE '' END,1,200) AS title
+  FROM nx_account_records WHERE collection='staff' AND COALESCE(json_extract(data_json,'$.deletedAt'),'')=''
+   AND COALESCE(json_extract(data_json,'$.archivedAt'),'')=''
+   AND json_extract(data_json,'$.expiryDate') GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+   AND date(json_extract(data_json,'$.expiryDate'),'+0 days')=json_extract(data_json,'$.expiryDate')`,
+ `CREATE VIEW IF NOT EXISTS nx_staff_expiry_winners AS SELECT s.*,(
+  SELECT t.id FROM tasks t WHERE t.owner_id=s.owner_id AND json_extract(t.task_data,'$.staff')=s.staff_id
+   AND json_extract(t.task_data,'$.due')=s.due AND ${nxExpiryAuto('t')}
+   AND COALESCE(json_extract(t.task_data,'$.expirySuperseded'),0)=0
+   ORDER BY CASE WHEN t.status IN ('Completed','completed') THEN 0 ELSE 1 END,
+    CASE WHEN json_extract(t.task_data,'$.autoKey')=s.auto_key THEN 0 ELSE 1 END,
+    CASE WHEN json_extract(t.task_data,'$.autoKey')='staff-expiry-'||s.staff_id||'-warning' THEN 0 ELSE 1 END,t.id LIMIT 1
+  ) AS winner_id FROM nx_staff_expiry_current s`,
+ ...['INSERT','UPDATE','DELETE'].map(event=>`CREATE TRIGGER IF NOT EXISTS nx_expiry_staff_${event.toLowerCase()} AFTER ${event} ON nx_account_records
+  WHEN ${event==='DELETE'?'OLD':'NEW'}.collection='staff' ${event==='UPDATE'?"AND (json_extract(OLD.data_json,'$.expiryDate') IS NOT json_extract(NEW.data_json,'$.expiryDate') OR json_extract(OLD.data_json,'$.archivedAt') IS NOT json_extract(NEW.data_json,'$.archivedAt') OR json_extract(OLD.data_json,'$.deletedAt') IS NOT json_extract(NEW.data_json,'$.deletedAt') OR json_extract(OLD.data_json,'$.name') IS NOT json_extract(NEW.data_json,'$.name') OR json_extract(OLD.data_json,'$.code') IS NOT json_extract(NEW.data_json,'$.code'))":''}
+  BEGIN INSERT INTO nx_staff_expiry_state(owner_id,dirty) VALUES(${event==='DELETE'?'OLD':'NEW'}.owner_id,1) ON CONFLICT(owner_id) DO UPDATE SET dirty=1; END`),
+ ...['INSERT','UPDATE','DELETE'].map(event=>`CREATE TRIGGER IF NOT EXISTS nx_expiry_task_${event.toLowerCase()} AFTER ${event==='UPDATE'?'UPDATE OF task_data,status,due_date':event} ON tasks
+  WHEN ${event==='INSERT'?nxExpiryAuto('NEW'):event==='DELETE'?nxExpiryAuto('OLD'):nxExpiryAuto('OLD')+' OR '+nxExpiryAuto('NEW')}
+  BEGIN INSERT INTO nx_staff_expiry_state(owner_id,dirty) VALUES(${event==='DELETE'?'OLD':'NEW'}.owner_id,1) ON CONFLICT(owner_id) DO UPDATE SET dirty=1; END`)
+];
+const nxExpiryReady=new WeakMap();
+async function nxReconcileStaffExpiry(db,owner){
+ let ready=nxExpiryReady.get(db);
+ if(!ready){ready=db.batch(nxExpirySchema.map(q=>db.prepare(q))).catch(e=>{nxExpiryReady.delete(db);throw e;});nxExpiryReady.set(db,ready);}
+ await ready;
+ const state=await db.prepare("SELECT dirty FROM nx_staff_expiry_state WHERE owner_id=?").bind(owner).first();
+ if(state?.dirty===0)return;
+ await db.batch([
+ // Existing completion wins over an outstanding duplicate; otherwise the
+ // original warning is preferred. Never delete an existing task or its file.
+ db.prepare(`UPDATE tasks AS t SET title=w.title,due_date=w.due,status=CASE WHEN t.status IN ('Completed','completed') THEN 'Completed' ELSE t.status END,
+  task_data=json_set(t.task_data,'$.title',w.title,'$.due',w.due,'$.reminder',w.reminder,'$.autoKey',w.auto_key,'$.expiryManaged',1,
+   '$.status',CASE WHEN t.status IN ('Completed','completed') THEN 'Completed' ELSE t.status END),
+  updated_at=datetime('now')
+  FROM nx_staff_expiry_winners w WHERE t.owner_id=? AND t.owner_id=w.owner_id AND t.id=w.winner_id
+  AND (json_extract(t.task_data,'$.autoKey') IS NOT w.auto_key OR json_extract(t.task_data,'$.expiryManaged') IS NOT 1 OR t.title IS NOT w.title
+   OR t.due_date IS NOT w.due OR json_extract(t.task_data,'$.reminder') IS NOT w.reminder OR t.status='completed')`).bind(owner),
+ // Retain superseded records in the completed archive. When the expiry
+ // date changes, only the new date will have an open reminder.
+ db.prepare(`UPDATE tasks AS t SET status='Completed',task_data=json_set(t.task_data,'$.status','Completed','$.expirySuperseded',1,
+  '$.expiryCloseReason','Expiry renewed, removed or duplicate reminder consolidated',
+  '$.completedAt',COALESCE(json_extract(t.task_data,'$.completedAt'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))),
+  updated_at=datetime('now') WHERE t.owner_id=? AND ${nxExpiryAuto('t')}
+  AND COALESCE(json_extract(t.task_data,'$.expirySuperseded'),0)=0
+  AND NOT EXISTS(SELECT 1 FROM nx_staff_expiry_winners w WHERE w.owner_id=t.owner_id AND w.winner_id=t.id)`).bind(owner),
+ // New schedule only when no existing task (including a completed one)
+ // represents that staff member and expiry date.
+ db.prepare(`WITH pending AS MATERIALIZED (
+  SELECT lower(hex(randomblob(16))) AS id,* FROM nx_staff_expiry_winners WHERE owner_id=? AND winner_id IS NULL)
+  INSERT INTO tasks(id,owner_id,title,description,status,due_date,task_data)
+  SELECT id,owner_id,title,'Renew staff registration by the expiry date.','Planned',due,
+   json_object('id',id,'staff',staff_id,'title',title,'due',due,'reminder',reminder,'status','Planned','autoKey',auto_key,
+    'expiryManaged',1,'note','Renew staff registration by the expiry date.') FROM pending`).bind(owner),
+ db.prepare("INSERT INTO nx_staff_expiry_state(owner_id,dirty) VALUES(?,0) ON CONFLICT(owner_id) DO UPDATE SET dirty=0").bind(owner)
+ ]);
+}
+
 /* Shared staff records: the signed-in user is never trusted as the owner supplied
    by a client. All scope decisions are derived from the owner's D1 staff hierarchy. */
 const nxTeamRanks=['Sales Representative','Sales Manager','Senior Sales Manager','Area Manager'];
 const nxTeamRoles={ 'Sales Representative':'staff','Sales Manager':'manager','Senior Sales Manager':'manager','Area Manager':'admin' };
 const nxTeamSchema=[
+ 'CREATE TABLE IF NOT EXISTS nx_team_file_uploads(owner_id TEXT NOT NULL,file_id TEXT NOT NULL,actor_id TEXT NOT NULL,link_version TEXT NOT NULL,collection TEXT NOT NULL,record_id TEXT NOT NULL,revision INTEGER NOT NULL,created_at INTEGER NOT NULL DEFAULT (unixepoch()),PRIMARY KEY(owner_id,file_id))',
  "CREATE TABLE IF NOT EXISTS nx_team_access(user_id TEXT PRIMARY KEY REFERENCES users(id),owner_id TEXT NOT NULL REFERENCES users(id),staff_id TEXT NOT NULL,identifier_kind TEXT NOT NULL CHECK(identifier_kind IN ('code','nationalId')),version TEXT NOT NULL,UNIQUE(owner_id,staff_id))",
  "CREATE TABLE IF NOT EXISTS nx_team_epochs(owner_id TEXT PRIMARY KEY,epoch INTEGER NOT NULL DEFAULT 0)",
  "CREATE TABLE IF NOT EXISTS nx_sync_versions(owner_id TEXT PRIMARY KEY,version INTEGER NOT NULL DEFAULT 0)",
@@ -815,8 +961,8 @@ function nxTeamVisibility(collection,scope,alias='r'){
  else if(collection==='customers'||collection==='performanceEntries')sql=member(alias,'staff');
  else if(collection==='policies')sql=member(alias,'staff')+" AND "+optional(alias,'customer',()=>customer(alias,'customer'));
  else if(collection==='events'||collection==='renewals')sql=policy(alias,'policy')+" AND "+optional(alias,'staff',()=>member(alias,'staff'));
- else if(collection==='criteria'){args.push(scope.areaId);sql="("+field(alias,'areaId')+"=? AND "+field(alias,'areaId')+"<>'' OR "+field(alias,'areaId')+" IS NULL)";}
- else if(collection==='targets'){args.push(scope.areaId);sql="("+field(alias,'areaId')+"=? AND "+field(alias,'areaId')+"<>'' OR "+member(alias,'staff')+")";}
+ else if(collection==='criteria'){args.push(scope.areaId);sql="("+field(alias,'areaId')+"=? AND "+field(alias,'areaId')+"<>'' OR "+"COALESCE("+field(alias,'areaId')+",'')='')";}
+ else if(collection==='targets'){args.push(scope.areaId);sql="(COALESCE("+field(alias,'staff')+",'')='' AND ("+field(alias,'areaId')+"=? OR "+"COALESCE("+field(alias,'areaId')+",'')='') OR "+member(alias,'staff')+")";}
  else if(collection==='cashbooks')sql=member(alias,'staffId')+" OR ("+field(alias,'staffId')+" IS NULL AND "+member(alias,'nxScopeStaff')+")";
  else if(collection==='transactions')sql=book(alias,'book')+" AND ("+field(alias,'personType')+"='Staff' AND "+member(alias,'personId')+" OR "+field(alias,'personType')+"='Customer' AND "+customer(alias,'personId')+" OR COALESCE("+field(alias,'personType')+",'Other')='Other')";
  else if(collection==='files'||collection==='customLists')sql=direct(alias)+" AND "+optional(alias,'customer',()=>customer(alias,'customer'))+" AND "+optional(alias,'policy',()=>policy(alias,'policy'));
@@ -870,10 +1016,15 @@ async function nxTeamRecordAPI(request,env,url,scope,collection){
   const rank=nxTeamRanks.indexOf(record.designation),parent=scope.all.get(record.manager);
   if(rank<0||rank>=scope.rank||!member(record.manager)||nxTeamRanks.indexOf(parent?.designation)<=rank)return denied();
   if(before&&(!scope.ids.has(before.id)||nxTeamRanks.indexOf(before.designation)>=scope.rank))return denied();
- }else if(collection==='criteria'||collection==='targets'){
+ }else if(collection==='criteria'){
   if(scope.rank!==3||!scope.areaId||before&&before.areaId!==scope.areaId)return denied();
   if(record.staff&&!member(record.staff))return denied();
   record.areaId=scope.areaId;
+ }else if(collection==='targets'){
+  if(!member(record.staff)||before&&before.staff!==record.staff)return denied();
+  if(before&&!(before.targetOwner?scope.ids.has(before.targetOwner):scope.rank===3&&before.areaId===scope.areaId))return denied();
+  record.targetOwner=before?before.targetOwner||scope.root.id:scope.root.id;
+  record.areaId=scope.areaId;record.designation=scope.all.get(record.staff).designation;
  }else if(collection==='performanceEntries'){
   if(scope.rank<1||!member(record.staff)||record.staff===scope.root.id&&scope.rank!==3||before&&before.staff!==record.staff)return denied();
   record.performanceChannel=nxTeamChannel(scope,record.staff).slice(0,1);
@@ -916,9 +1067,8 @@ async function nxTeamRecordAPI(request,env,url,scope,collection){
  }else if(collection==='customRows'){
   if(!await find('customLists',record.listId)||before&&before.listId!==record.listId)return denied();
  }else return denied();
- // Existing attachments can remain referenced, but scoped uploads/deletions
- // are disabled until attachment ownership is linked to the same record.
- if(record.attachmentId!==(before?.attachmentId)&&record.attachmentId)return denied();
+ // Only the scoped file endpoint may bind or replace an attachment.
+ if((record.attachmentId||'')!==(before?.attachmentId||''))return denied();
  if(before?.deletedAt&&!record.deletedAt)return reply({error:'Record was deleted'},409);
  if(collection==='files'&&!record.deletedAt&&!record.number){
   const numbered=`json_set(?, '$.number', CAST((SELECT COALESCE(MAX(CAST(json_extract(data_json,'$.number') AS INTEGER)),0)+1 FROM nx_account_records WHERE owner_id=? AND collection='files' AND CAST(json_extract(data_json,'$.number') AS TEXT) GLOB '[0-9]*' AND CAST(json_extract(data_json,'$.number') AS TEXT) NOT GLOB '*[^0-9]*') AS TEXT))`;
@@ -1042,6 +1192,107 @@ async function nxRecordCloud(request,env,url){
 }
 
 
+// A scoped attachment is reserved for an existing, visible record. Only this
+// endpoint can bind a new file ID; all parts are private to the workspace.
+const nxAttachmentCollections=['staff','customers','policies','transactions','files','tasks'];
+function nxAttachmentRecord(collection,scope){
+ if(collection==='tasks')return {table:'tasks',key:'id',data:'task_data',prefix:'',args:[],visibility:{sql:"json_extract(r.task_data,'$.staff') IN (SELECT value FROM json_each(?))",args:[JSON.stringify([...scope.ids])]}};
+ return {table:'nx_account_records',key:'record_id',data:'data_json',prefix:'r.collection=? AND ',args:[collection],visibility:nxTeamVisibility(collection,scope)};
+}
+async function nxTeamCloudFile(request,env,url,scope,id,max,chunkSize){
+ const db=env.DB,owner=scope.link.owner_id,guard=nxTeamScopeGuard(scope),denied=()=>reply({error:'Attachment unavailable or access changed'},404);
+ await nxPrepareTeam(db);
+ const recordWhere=(collection,recordId,revision,includeGuard=true)=>{
+  const x=nxAttachmentRecord(collection,scope);
+  return {...x,sql:"r.owner_id=? AND "+x.prefix+(recordId===null?"json_extract(r."+x.data+",'$.attachmentId')=?":"r."+x.key+"=?")+
+   " AND json_extract(r."+x.data+",'$.deletedAt') IS NULL AND "+x.visibility.sql+(includeGuard?" AND "+guard.sql:"")+(revision===undefined?'':' AND r.revision=?'),
+   binds:[owner,...x.args,recordId===null?id:recordId,...x.visibility.args,...(includeGuard?guard.args:[]),...(revision===undefined?[]:[revision])]};
+ };
+ const readChecks=nxAttachmentCollections.map(c=>recordWhere(c,null,undefined,false));
+ const readWhere=guard.sql+" AND ("+readChecks.map(x=>"EXISTS (SELECT 1 FROM "+x.table+" r WHERE "+x.sql+")").join(' OR ')+")";
+ const readArgs=[...guard.args,...readChecks.flatMap(x=>x.binds)];
+ if(request.method==='GET'){
+  const meta=await db.prepare("SELECT name,mime,size,digest FROM nx_cloud_files WHERE owner_id=? AND file_id=? AND complete=1 AND ("+readWhere+")").bind(owner,id,...readArgs).first();
+  if(!meta)return denied();
+  const part=url.searchParams.get('part');
+  if(part===null)return reply({ok:true,...meta});
+  if(!/^\d{1,3}$/.test(part)||Number(part)>=Math.ceil(meta.size/chunkSize))return reply({error:'Invalid part'},400);
+  const row=await db.prepare("SELECT bytes FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=? AND part=? AND ("+readWhere+")").bind(owner,id,Number(part),...readArgs).first();
+  return row?new Response(new Uint8Array(row.bytes),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store','Content-Disposition':'attachment'}}):denied();
+ }
+ if(request.headers.get('Origin')!==url.origin)return reply({error:'Access denied'},403);
+ const receipt=await db.prepare("SELECT * FROM nx_team_file_uploads WHERE owner_id=? AND file_id=? AND actor_id=? AND link_version=?").bind(owner,id,scope.user.id,scope.link.version).first();
+ let data;
+ if(request.method==='POST'){
+  if(Number(request.headers.get('Content-Length')||0)>4096)return reply({error:'Too large'},413);
+  const raw=await request.text();if(encoder.encode(raw).length>4096)return reply({error:'Too large'},413);
+  try{data=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400);}
+  if(!data||typeof data!=='object')return reply({error:'Invalid JSON'},400);
+  if(data.finish!==true){
+   const {name,mime,size,digest,collection,recordId}=data;
+   if(!nxAttachmentCollections.includes(collection)||typeof recordId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(recordId)||typeof name!=='string'||!name||name.length>255||/[\x00-\x1f]/.test(name)||!['application/pdf','image/jpeg','image/png','image/gif','image/webp'].includes(mime)||collection==='staff'&&mime!=='application/pdf'||!Number.isSafeInteger(size)||size<1||size>max||typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest))return reply({error:'Invalid file metadata'},400);
+   const x=recordWhere(collection,recordId),record=await db.prepare("SELECT r.revision FROM "+x.table+" r WHERE "+x.sql).bind(...x.binds).first();
+   if(!record)return denied();
+   if(receipt){
+    const meta=await db.prepare("SELECT * FROM nx_cloud_files WHERE owner_id=? AND file_id=?").bind(owner,id).first();
+    if(receipt.collection!==collection||receipt.record_id!==recordId||!meta||meta.digest!==digest||meta.name!==name||meta.mime!==mime||meta.size!==size)return reply({error:'File ID conflict'},409);
+    return reply({ok:true,complete:!!meta.complete});
+   }
+   // Expire abandoned reservations. Completed files are never removed here.
+   const stale="SELECT u.file_id FROM nx_team_file_uploads u JOIN nx_cloud_files f ON f.owner_id=u.owner_id AND f.file_id=u.file_id WHERE u.owner_id=? AND u.actor_id=? AND u.created_at<unixepoch()-86400 AND f.complete=0";
+   await db.batch([
+    db.prepare("DELETE FROM nx_cloud_file_parts WHERE owner_id=? AND file_id IN ("+stale+") AND "+guard.sql).bind(owner,owner,scope.user.id,...guard.args),
+    db.prepare("DELETE FROM nx_cloud_files WHERE owner_id=? AND file_id IN ("+stale+") AND "+guard.sql).bind(owner,owner,scope.user.id,...guard.args),
+    db.prepare("DELETE FROM nx_team_file_uploads WHERE owner_id=? AND actor_id=? AND created_at<unixepoch()-86400 AND NOT EXISTS(SELECT 1 FROM nx_cloud_files f WHERE f.owner_id=nx_team_file_uploads.owner_id AND f.file_id=nx_team_file_uploads.file_id) AND "+guard.sql).bind(owner,scope.user.id,...guard.args)
+   ]);
+   // A reservation may not collide with another person's existing file.
+   const insert=await db.batch([
+    db.prepare("INSERT INTO nx_team_file_uploads(owner_id,file_id,actor_id,link_version,collection,record_id,revision) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM nx_cloud_files WHERE owner_id=? AND file_id=?) AND EXISTS(SELECT 1 FROM "+x.table+" r WHERE "+x.sql+" AND r.revision=?) AND (SELECT COUNT(*) FROM nx_team_file_uploads u JOIN nx_cloud_files f ON f.owner_id=u.owner_id AND f.file_id=u.file_id WHERE u.owner_id=? AND u.actor_id=? AND f.complete=0 AND u.created_at>=unixepoch()-86400)<8 ON CONFLICT DO NOTHING").bind(owner,id,scope.user.id,scope.link.version,collection,recordId,record.revision,owner,id,...x.binds,record.revision,owner,scope.user.id),
+    db.prepare("INSERT INTO nx_cloud_files(owner_id,file_id,name,mime,size,digest) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM nx_team_file_uploads WHERE owner_id=? AND file_id=? AND actor_id=? AND link_version=? AND collection=? AND record_id=? AND revision=?) AND "+guard.sql+" ON CONFLICT DO NOTHING").bind(owner,id,name,mime,size,digest,owner,id,scope.user.id,scope.link.version,collection,recordId,record.revision,...guard.args)
+   ]);
+   if(insert[0].meta?.changes!==1||insert[1].meta?.changes!==1)return reply({error:'Upload unavailable; retry with a new file or wait for pending uploads to expire'},409);
+   return reply({ok:true,complete:false});
+  }
+ }
+ if(!receipt)return denied();
+ const x=recordWhere(receipt.collection,receipt.record_id,receipt.revision);
+ const meta=await db.prepare("SELECT * FROM nx_cloud_files WHERE owner_id=? AND file_id=?").bind(owner,id).first();
+ if(!meta)return denied();
+ if(meta.complete){
+  const check=recordWhere(receipt.collection,receipt.record_id);
+  const attached=await db.prepare("SELECT 1 AS ok FROM "+check.table+" r WHERE "+check.sql+" AND json_extract(r."+check.data+",'$.attachmentId')=?").bind(...check.binds,id).first();
+  return attached&&data?.finish===true?reply({ok:true}):reply({error:'File immutable'},409);
+ }
+ const check=await db.prepare("SELECT 1 AS ok FROM "+x.table+" r WHERE "+x.sql).bind(...x.binds).first();
+ if(!check)return reply({error:'Record changed or access denied; reopen record and retry'},409);
+ const condition="EXISTS (SELECT 1 FROM "+x.table+" r WHERE "+x.sql+") AND EXISTS(SELECT 1 FROM nx_team_file_uploads WHERE owner_id=? AND file_id=? AND actor_id=? AND link_version=?)";
+ const bindings=[...x.binds,owner,id,scope.user.id,scope.link.version];
+ if(request.method==='PUT'){
+  const part=url.searchParams.get('part')||'';
+  if(!/^\d{1,3}$/.test(part)||Number(part)>=Math.ceil(meta.size/chunkSize))return reply({error:'Invalid part'},400);
+  const expected=Math.min(chunkSize,meta.size-Number(part)*chunkSize);
+  if(Number(request.headers.get('Content-Length')||0)>expected)return reply({error:'Too large'},413);
+  const bytes=await request.arrayBuffer();if(bytes.byteLength!==expected)return reply({error:'Invalid part size'},400);
+  const old=await db.prepare("SELECT bytes FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=? AND part=? AND "+condition).bind(owner,id,Number(part),...bindings).first();
+  if(old){const a=new Uint8Array(old.bytes),b=new Uint8Array(bytes);return a.length===b.length&&!a.some((v,i)=>v!==b[i])?reply({ok:true}):reply({error:'Part conflict'},409);}
+  const saved=await db.prepare("INSERT INTO nx_cloud_file_parts(owner_id,file_id,part,bytes) SELECT ?,?,?,? WHERE "+condition+" AND EXISTS(SELECT 1 FROM nx_cloud_files WHERE owner_id=? AND file_id=? AND complete=0) ON CONFLICT DO NOTHING").bind(owner,id,Number(part),bytes,...bindings,owner,id).run();
+  return saved.meta?.changes===1?reply({ok:true}):reply({error:'Upload changed'},409);
+ }
+ if(request.method==='POST'&&data.finish===true){
+  const counts=await db.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(length(bytes)),0) AS size FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=?").bind(owner,id).first();
+  if(counts.n!==Math.ceil(meta.size/chunkSize)||counts.size!==meta.size)return reply({error:'Incomplete file'},409);
+  // Complete and attach in a single D1 batch. The two statements use the
+  // same record revision and permission predicate; staff epoch changes only
+  // after the last statement, preventing stale-hierarchy writes.
+  const results=await db.batch([
+   db.prepare("UPDATE nx_cloud_files SET complete=1 WHERE owner_id=? AND file_id=? AND complete=0 AND "+condition).bind(owner,id,...bindings),
+   db.prepare("UPDATE "+x.table+" AS r SET "+x.data+"=json_set("+x.data+",'$.attachmentId',?,'$.attachmentName',?,'$.attachment',?)"+(receipt.collection==='tasks'?'':',revision=revision+1')+" WHERE "+x.sql+" AND EXISTS(SELECT 1 FROM nx_cloud_files WHERE owner_id=? AND file_id=? AND complete=1) AND EXISTS(SELECT 1 FROM nx_team_file_uploads WHERE owner_id=? AND file_id=? AND actor_id=? AND link_version=?)").bind(id,meta.name,meta.name,...x.binds,owner,id,owner,id,scope.user.id,scope.link.version)
+  ]);
+  return results.every(r=>r.meta?.changes===1)?reply({ok:true}):reply({error:'Record changed or access denied'},409);
+ }
+ return reply({error:'Method not allowed'},405);
+}
+
 /* Immutable private attachment chunks in D1; no public bucket or new binding needed. */
 async function nxCloudFile(request,env,url){
  const session=await readSession(request,env.SESSION_SECRET,env.DB);
@@ -1050,20 +1301,13 @@ async function nxCloudFile(request,env,url){
  if(!user||user.status!=="active"||!["super_admin","admin","manager","staff"].includes(user.role)||request.headers.get("X-Nexura-User")!==String(user.id))return reply({error:"Access denied"},403);
  const scope=await nxTeamContext(env.DB,user);
  if(scope?.denied)return reply({error:"Unauthorized"},403);
- if(scope&&request.method!=='GET')return reply({error:"Shared attachment uploads require Super Admin"},403);
+ if(!scope&&user.role!=="super_admin")return reply({error:"Access denied"},403);
  if(request.method!=="GET"&&nxGenerationHeader(request)!==await nxGeneration(env.DB,user.id))return reply({error:"Workspace changed; reload"},409);
  const id=url.searchParams.get("id")||"";
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(id))return reply({error:"Invalid ID"},400);
  const max=50*1024*1024, chunkSize=256*1024;
+ if(scope)return nxTeamCloudFile(request,env,url,scope,id,20*1024*1024,chunkSize);
  let fileOwner=user.id;
- if(scope){
-  fileOwner=scope.link.owner_id;const guard=nxTeamScopeGuard(scope);
-  const accessible=await env.DB.batch(['staff','customers','policies','transactions','files'].map(collection=>{
-   const v=nxTeamVisibility(collection,scope);
-   return env.DB.prepare("SELECT 1 AS permitted FROM nx_account_records r WHERE r.owner_id=? AND r.collection=? AND json_extract(r.data_json,'$.attachmentId')=? AND json_extract(r.data_json,'$.deletedAt') IS NULL AND "+v.sql+" AND "+guard.sql+" LIMIT 1").bind(fileOwner,collection,id,...v.args,...guard.args);
-  }));
-  if(!accessible.some(result=>result.results.length))return reply({error:"File unavailable"},404);
- }
  const meta=await env.DB.prepare("SELECT name,mime,size,digest,complete FROM nx_cloud_files WHERE owner_id=? AND file_id=?").bind(fileOwner,id).first();
  if(request.method==="GET"){
   if(!meta?.complete)return reply({error:"File unavailable"},404);
@@ -1145,7 +1389,7 @@ async function nxResetBusiness(request,env,url){
  const execution=crypto.randomUUID();
  const guard="EXISTS (SELECT 1 FROM nx_business_reset WHERE owner_id=? AND execution_id=?)";
  const statements=[env.DB.prepare(`UPDATE nx_business_reset SET generation=generation+1,challenge=NULL,session_id=NULL,ready_at=NULL,expires_at=NULL,execution_id=? WHERE owner_id=? AND generation=? AND challenge=? AND session_id=? AND ready_at<=? AND expires_at>=? AND NOT EXISTS(SELECT 1 FROM nx_workspaces w JOIN nx_workspace_members m ON m.workspace_id=w.id WHERE w.created_by=? AND m.user_id<>?) AND NOT EXISTS(SELECT 1 FROM nx_team_access WHERE owner_id=nx_business_reset.owner_id) AND EXISTS(SELECT 1 FROM users WHERE id=? AND role='super_admin' AND status='active')`).bind(execution,user.id,generation,input.challenge,session.jti,now,now,user.id,user.id,user.id)];
- for(const table of ["nx_cloud_file_parts","nx_cloud_files","nx_account_records","nx_workflow_records","tasks"])statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE owner_id=? AND ${guard}`).bind(user.id,user.id,execution));
+ for(const table of ["nx_team_file_uploads","nx_cloud_file_parts","nx_cloud_files","nx_account_records","nx_workflow_records","tasks"])statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE owner_id=? AND ${guard}`).bind(user.id,user.id,execution));
  const extra=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('nx_office_items','nx_finance_audit')").all();
  for(const {name} of extra.results){
   if(!['nx_office_items','nx_finance_audit'].includes(name))continue;
@@ -1624,6 +1868,7 @@ const nexuraWorker = {
      const bytes=result.meta?.size_after;
      return reply({ok:true,usedBytes:Number.isSafeInteger(bytes)&&bytes>=0?bytes:null,freePlanDatabaseLimitBytes:500000000});
     }
+    if(path==="/api/admin/login-transfer"){try{return await nxBeginAdminTransfer(request,env,url);}catch{return reply({error:"Login transfer unavailable"},503);}}
     if(path==="/api/admin/accounts"){try{return await nxManageAccounts(request,env,url);}catch{return reply({error:"Account management unavailable"},503);}}
     if(path==="/api/admin/reset-business"){try{return await nxResetBusiness(request,env,url);}catch{return reply({error:"Reset unavailable; no success confirmed"},503);}}
     if (path === "/api/workspace/staff") {
@@ -1718,7 +1963,7 @@ const nexuraWorker = {
       google.searchParams.set("prompt", "select_account");
 
       return redirect(google.toString(), [
-        makeCookie(STATE_COOKIE, state, 600)
+        makeCookie(STATE_COOKIE, state, 600),makeCookie(TRANSFER_COOKIE,"",0)
       ]);
     }
 
@@ -1814,6 +2059,7 @@ const nexuraWorker = {
         }
 
         const email = identity.email.toLowerCase();
+        if(getCookie(request,TRANSFER_COOKIE)===savedState)return await nxFinishAdminTransfer(request,env,identity,email,savedState);
 
         let user = await env.DB.prepare(
           `SELECT id, google_sub, email, name, role, status
@@ -1841,7 +2087,8 @@ const nexuraWorker = {
         if (
           user.status === "pending" &&
           user.role === "super_admin" &&
-          email === ADMIN_EMAIL
+          typeof env.SUPER_ADMIN_EMAIL === "string" &&
+          email === env.SUPER_ADMIN_EMAIL.trim().toLowerCase()
         ) {
           await env.DB.prepare(
             `UPDATE users

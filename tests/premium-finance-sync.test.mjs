@@ -49,3 +49,12 @@ test('linked staff account uses volatile business record storage instead of pers
  const reloaded=ctx.window.NexuraAccountStorage.fromPage();
  assert.equal(reloaded.read('records'),null);
 });
+
+test('proposal verification and calculation are in top-to-bottom order, shared by both workflows',()=>{
+ const body=client.slice(client.indexOf('function proposalForm'),client.indexOf('function quoteTotals'));
+ const rate=body.indexOf("field('rate'"),check=body.indexOf('name="confirmRate"'),sum=body.indexOf("field('sumAssured'"),calc=body.indexOf('id="nx-calc-premium"'),premium=body.indexOf("field('premium'"),name=body.indexOf("field('calculatorClientName'");
+ assert.ok(rate>=0&&rate<check&&check<sum&&sum<calc&&calc<premium&&premium<name);
+ for(const key of ['rebate','flatFee','installments'])assert.ok(body.indexOf("field('"+key+"'")<calc);
+ assert.match(body,/if\(!f.elements.confirmRate.checked\)throw Error/);
+ assert.match(body,/invalidatePremium/);
+});

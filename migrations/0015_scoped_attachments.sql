@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS nx_team_file_uploads(owner_id TEXT NOT NULL,file_id TEXT NOT NULL,actor_id TEXT NOT NULL,link_version TEXT NOT NULL,collection TEXT NOT NULL,record_id TEXT NOT NULL,revision INTEGER NOT NULL,created_at INTEGER NOT NULL DEFAULT (unixepoch()),PRIMARY KEY(owner_id,file_id));
