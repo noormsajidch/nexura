@@ -1,5 +1,5 @@
 {
-  "name": "nexura",
+  "name": "sl",
   "main": "worker.js",
   "compatibility_date": "2026-11-08",
   "triggers": {"crons": ["*/5 * * * *"]},
