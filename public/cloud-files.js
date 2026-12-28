@@ -37,7 +37,7 @@
    if(blob.size!==meta.size||await digest(blob)!==meta.digest||await attachmentType(blob)!==meta.mime)return null;
    if(!active())return null;
    const record={id,name:meta.name,type:meta.mime,blob,createdAt:new Date().toISOString()};
-   await fileOperation('readwrite',id,record);return record;
+   if(!nxAccount.teamVersion)await fileOperation('readwrite',id,record);return record;
   }catch{return null;}
  }
  window.NexuraCloudFiles=Object.freeze({ensure,download});

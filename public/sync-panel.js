@@ -27,7 +27,7 @@
   running=true;button.disabled=true;button.textContent='Syncing…';feedback.textContent='Checking cloud records…';
   try{
    await Promise.all([window.NexuraTaskReview.refresh(true),window.NexuraRecordSync.refresh(true)]);
-   while(active()&&(window.NexuraTaskReview.isBusy()||window.NexuraRecordSync.isBusy()))await new Promise(resolve=>setTimeout(resolve,300));
+   const deadline=Date.now()+60000;while(active()&&Date.now()<deadline&&(window.NexuraTaskReview.isBusy()||window.NexuraRecordSync.isBusy()))await new Promise(resolve=>setTimeout(resolve,300));if(window.NexuraTaskReview.isBusy()||window.NexuraRecordSync.isBusy()){feedback.textContent='Sync is still running in the background. Review the status shortly.';return;}
    feedback.textContent=active()?'Sync check finished. Review conflicts, held records or errors above.':'Sync paused. Reconnect and try again.';
   }catch{feedback.textContent='Sync could not finish. Local records retained.';}
   finally{running=false;button.textContent='Sync Now';button.disabled=!active();}

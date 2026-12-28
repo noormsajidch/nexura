@@ -35,14 +35,14 @@ let returnStaff='',returnSection='';
 function child(i,section,fn){returnStaff=i;returnSection=section;fn();if(!document.querySelector('#editForm')&&!document.querySelector('#modalBody #closeModal')){returnStaff='';returnSection='';}}
 function returnToStaff(){if(!returnStaff)return false;const i=returnStaff,section=returnSection;returnStaff='';returnSection='';if(document.body.classList.contains('nx-session-locked')||!get('staff',i))return false;open(i,section);return true;}
 function open(i,activeSection=''){
- const s=get('staff',i);if(!s)return;const body=$('#modalBody');
+ const s=get('staff',i);if(!s)return;if(document.body.dataset.nxRole==='staff'){alert('Unauthorized: use My Performance on Dashboard.');return;}const body=$('#modalBody');
  const q=staffQualification(s),safe=x=>esc(x||'—'),line=(label,value)=>'<div><small>'+esc(label)+'</small><strong>'+safe(value)+'</strong></div>';
  const btn=(label,action,key='')=>'<button type="button" class="secondary small" data-sp-action="'+action+'" data-sp-key="'+esc(key)+'">'+label+'</button>';
  body.innerHTML='' + nxCloseMarkup + '<h2>Staff Profile</h2><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(initials(s.name))+'</div><h2>'+safe(s.name)+'</h2><p>'+safe(s.phone)+'</p><p>'+safe(s.address)+'</p><strong>'+safe(s.designation)+'</strong></div><div class="nx-staff-identifiers">'+line('Code No.',s.code)+line('Registration / National ID',s.nationalId)+'</div><div class="row start">'+btn('Edit Staff','edit')+(nxCanRecordPreviousPerformance()&&!s.archivedAt&&!s.deletedAt?btn('Add Previous Performance','performance'):'')+'<div id="nx-staff-add"></div></div><section class="nx-staff-section"><h3>Performance</h3><div class="nx-staff-identifiers">'+line('Appointment / association',s.appointment||s.cadreSince)+line('Code expiry',s.expiryDate)+line('Fresh / FYP',money(q.ach.fresh))+line('Renewal',money(q.ach.renewal))+line('Policies',String(q.ach.nop))+'</div><div class="nx-staff-identifiers">'+line('Direct recorded FYP',money(q.ach.direct.fresh))+line('Additional team FYP',money(q.ach.inherited.fresh))+line('Direct recorded NOP',String(q.ach.direct.nop))+line('Additional team NOP',String(q.ach.inherited.nop))+line('Direct recorded renewal',money(q.ach.direct.renewal))+line('Additional team renewal',money(q.ach.inherited.renewal))+'</div><p class="muted">Previous performance is credited to this profile only. Team credit comes from live policy and renewal records; overlapping historical totals are not duplicated.</p>'+(q.ach.warnings.length?'<p class="muted">'+esc(q.ach.warnings.join(' · '))+'</p>':'')+'<p>Promotion: '+(q.promotion.map(c=>tickHTML(c,false)+' '+esc(c.title)).join(', ')||'Not yet verified')+'</p><p>Targets: '+(q.targets.map(t=>tickHTML(t,true)+' '+esc(t.title)).join(', ')||'Not yet verified')+'</p></section><div id="nx-linked-staff-records"></div>';
  const actionsBar=body.querySelector('#nx-staff-add');
  const editStaff=body.querySelector('[data-sp-action=edit]');
- if(editStaff)editStaff.hidden=!nxCanManageTeam();
- if(nxCanManageTeam()){
+ if(editStaff)editStaff.hidden=!nxCanManageTeam()||window.NexuraTeamAccess?.staffId===i;
+ if(nxCanManageTeam()&&window.NexuraTeamAccess?.staffId!==i){
   const remove=document.createElement('button');remove.type='button';remove.className='danger';
   remove.textContent=s.archivedAt?'Restore staff':'Remove staff';
   remove.onclick=()=>{
@@ -59,6 +59,11 @@ function open(i,activeSection=''){
   body.querySelector('.nx-staff-identifiers').after(warning);
  }
  const host=$('#nx-linked-staff-records');
+ if(s.designation!=='Sales Representative'){
+  const team=window.NexuraTeamPerformance.create(db).members(i).filter(person=>person.id!==i&&!person.archivedAt);
+  if(team.length){const detail=document.createElement('details');detail.className='nx-staff-section';detail.innerHTML='<summary>Performance By Team ('+team.length+')</summary>'+table(['Staff / code','Fresh / FYP','Renewal','Policies'],team,person=>{const a=staffQualification(person).ach;return '<tr><td>'+esc(person.name+' ('+person.code+')')+'</td><td>'+money(a.fresh)+'</td><td>'+money(a.renewal)+'</td><td>'+esc(a.nop)+'</td></tr>';});host.before(detail);}
+ }
+
  const groups=[];
  function group(title,rows,describe,action){groups.push({title,rows:nxRecentRecords(rows),describe,action});}
  group('Previous Codes',codes(s),c=>[c.designation,c.code,c.appointment,c.expiryDate].filter(Boolean).join(' · '),c=>codeForm(i,c.id));
@@ -74,7 +79,7 @@ function open(i,activeSection=''){
  linked('transactions','Finance Transactions',r=>r.personId===i&&r.personType==='Staff',r=>[r.date,r.type,money(r.amount)].join(' · '));
  linked('files','File Records',r=>r.staff===i||db.movements.some(m=>m.file===r.id&&m.staff===i),r=>[r.number,r.title,r.status].filter(Boolean).join(' · '));
  linked('customLists','Custom Lists',r=>r.staff===i&&!r.archivedAt,r=>r.title);
- const criteria=(db.criteria||[]).filter(c=>c.designation===s.designation);
+ const criteria=(db.criteria||[]).filter(c=>nxCriterionApplies(c,s)&&c.designation===s.designation);
  group('Promotion Criteria / Qualification Status',criteria,c=>c.title,c=>window.NexuraGlobalSearch.go('criteria',c.id));
  const actions={'To-Do’s / Diary / Tasks':[['+ Add Task',()=>{taskForm();const f=$('#editForm');if(f?.elements.staff)f.elements.staff.value=i;}]],'Customers / Clients':[['+ Add Customer',()=>customerForm('',null,i)]],'Finance Transactions':[['+ Credit',()=>transactionForm('Credit',i)],['− Debit',()=>transactionForm('Debit',i)]],'File Records':[['+ Add File',()=>{fileForm();const f=$('#editForm');if(f?.elements.staff)f.elements.staff.value=i;}]],'Custom Lists':[['+ Add List',()=>{window.NexuraOfficeTools.newListForStaff(i);}]]};
  actions['Staff / Team']=[['Edit Performance Details',()=>staffForm(i,true)],...(nxCanRecordPreviousPerformance()&&!s.archivedAt&&!s.deletedAt?[['Add Previous Performance',()=>performanceForm(i)]]:[]),['Add Previous Code',()=>codeForm(i)]];
@@ -86,7 +91,7 @@ function open(i,activeSection=''){
   const summary=document.createElement('summary');summary.textContent=g.title+' ('+g.rows.length+')';d.append(summary);
   const records=nxProfileRecords(d,g.rows.length);
   for(const r of g.rows){
-   const row=document.createElement('div');row.className='nx-staff-linked-row';const text=document.createElement('span');text.textContent=g.describe(r)||'—';const b=document.createElement('button');b.type='button';b.className='secondary small';b.textContent='View / Edit';b.onclick=()=>child(i,g.title,()=>{if(g.title==='To-Do’s / Diary / Tasks')taskView(r.id);else if(g.title==='Customers / Clients'||g.title==='Linked Submissions'||g.title==='Pinned Customers')clientProfile(r.id);else if(g.title==='File Records')fileForm(r.id);else if(g.title==='Finance Transactions')window.NexuraGlobalSearch.viewRecord('transactions',r.id);else if(g.title==='Custom Lists')window.NexuraOfficeTools.openListInProfile(r.id);else if(g.title==='Policies'){if(get('customers',r.customer))clientProfile(r.customer);else window.NexuraGlobalSearch.viewRecord('policies',r.id);}else if(g.title==='Targets')criterionForm(true,r.id);else if(g.title==='Promotion Criteria / Qualification Status')criterionForm(false,r.id);else if(g.title==='Reporting Team / Hierarchy')staffForm(r.id);else g.action(r);});row.append(text,b);records.append(row);
+   const row=document.createElement('div');row.className='nx-staff-linked-row';const text=document.createElement('span');text.textContent=g.describe(r)||'—';const b=document.createElement('button');b.type='button';b.className='secondary small';b.textContent='View / Edit';b.onclick=()=>child(i,g.title,()=>{if(g.title==='To-Do’s / Diary / Tasks')taskView(r.id);else if(g.title==='Customers / Clients'||g.title==='Linked Submissions'||g.title==='Pinned Customers')clientProfile(r.id);else if(g.title==='File Records')fileForm(r.id);else if(g.title==='Finance Transactions')window.NexuraGlobalSearch.viewRecord('transactions',r.id);else if(g.title==='Custom Lists')window.NexuraOfficeTools.openListInProfile(r.id);else if(g.title==='Policies'){if(get('customers',r.customer))clientProfile(r.customer);else window.NexuraGlobalSearch.viewRecord('policies',r.id);}else if(g.title==='Targets')criterionForm(true,r.id);else if(g.title==='Promotion Criteria / Qualification Status')criterionForm(false,r.id);else if(g.title==='Reporting Team / Hierarchy')staffProfile(r.id);else g.action(r);});row.append(text,b);records.append(row);
    if(g.title==='Promotion Criteria / Qualification Status'){
     const result=(r.regularPromotion||r.fieldPromotion?.route)?window.NexuraPromotionEngine?.evaluate(s,r,db.performanceEntries||[]):null;
     if(result){const detail=document.createElement('details');const h=document.createElement('summary');h.textContent=result.complete?'Recorded criteria met':'Review required';detail.append(h);const list=document.createElement('ul');for(const c of result.checks){const li=document.createElement('li');li.textContent=c.label+': '+c.actual+' / '+c.required+' — '+c.status;list.append(li);}detail.append(list);records.append(detail);}

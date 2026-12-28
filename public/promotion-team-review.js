@@ -42,8 +42,8 @@ function checkRows(rule,staff,engine){
  return rows.length?rows:[['No numeric requirement','—','—','—','Manual review required']];
 }
 function detail(staff,engine){
- const rules=(db.criteria||[]).filter(r=>!r.deletedAt&&r.designation===staff.designation);
- const targets=(db.targets||[]).filter(r=>!r.deletedAt&&(r.staff===staff.id||(!r.staff&&r.designation===staff.designation)));
+ const rules=(db.criteria||[]).filter(r=>(!r.deletedAt&&(!r.areaId||r.areaId===(typeof nxAreaForStaff==='function'?nxAreaForStaff(staff):'')))&&r.designation===staff.designation);
+ const targets=(db.targets||[]).filter(r=>(!r.deletedAt&&(!r.areaId||r.areaId===(typeof nxAreaForStaff==='function'?nxAreaForStaff(staff):'')))&&(r.staff===staff.id||(!r.staff&&r.designation===staff.designation)));
  const title=esc(staff.name)+' ('+esc(staff.code)+')';
  const year=Number(now().slice(0,4));
  const annual=Array.from({length:4},(_,i)=>year-3+i).map(y=>{const a=engine.calculate(staff.id,{start:y+'-01-01',end:y+'-12-31'});return [String(y),fmt(a.fresh,'fresh'),fmt(a.renewal,'renewal'),fmt(a.nop,'nop'),a.warnings.length?'Review historical coverage':'Recorded'];});

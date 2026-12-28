@@ -115,21 +115,28 @@ function renderProposalWorkspace(view){
  }
  input.oninput=draw;staff.onchange=draw;stage.onchange=draw;draw();
 }
-function proposalForm(c,key=''){if(!can())return;const old=proposals(c).find(x=>x.id===key)||{};const engine=window.NexuraRateBook;
- modal(key?'Edit Proposal':'Add Proposal','<div class="nx-proposal-form">'+field('dob','Date of Birth','date','required')+'<fieldset><legend>Gender</legend><label><input type="radio" name="gender" value="male" required> Male</label><label><input type="radio" name="gender" value="female" required> Female</label></fieldset>'+field('quoteDate','Quotation Date','date','required')+select('plan','Plan',Object.entries(plans).map(([k,v])=>option(k,k+' — '+v)).join(''))+field('term','Policy Term (years)','number','required min="1" max="85"')+select('mode','Premium Mode',Object.keys(engine.modes).map(v=>option(v,v)).join(''))+field('rate','Annual basic rate per Rs. 1,000','number','required min="0.01" step="0.01"')+'<p id="nx-rate-source" class="muted"></p><p class="nx-rate-warning">Note: Please verify with the latest official State Life rate book before final calculation, Rates remain editable for correction where required.</p><button type="button" class="secondary small" id="nx-rate-library">Reference Library</button>'+field('sumAssured','Sum Assured (Rs.)','number','min="1" step="1"')+field('budget','Target Premium (Rs.)','number','min="1" step="1"')+'<div id="nx-riders"></div><button type="button" class="secondary" id="nx-rider-add">+ Add Extra Benefit</button><div class="row start"><button type="button" class="secondary" id="nx-calc-premium">Calculate Premium</button><button type="button" class="secondary" id="nx-calc-sum">Calculate Sum Assured</button></div>'+field('premium','Final Premium (Rs.)','number','required min="1" step="any"')+note('note','Internal Notes')+'<fieldset><legend>Client Discussion Details</legend><label>List style <select name="discussionStyle"><option value="numbered">Numbered</option><option value="bullets">Bullets</option></select></label><div id="nx-proposal-points"></div><button type="button" class="secondary small" id="nx-proposal-point-add">+ Add detail</button></fieldset>'+field('rebate','Rebate per Rs. 1,000','number','min="0" step="any"')+field('flatFee','Policy Fee (Rs.)','number','min="0" step="any"')+
+function proposalForm(c,key='',calculator=false){if(!can())return;const old=proposals(c).find(x=>x.id===key)||{};const engine=window.NexuraRateBook;
+ modal(calculator?'Premium Calculator':key?'Edit Proposal':'Add Proposal','<div class="nx-proposal-form">'+field('dob','Date of Birth','date','required')+'<fieldset><legend>Gender</legend><label><input type="radio" name="gender" value="male" required> Male</label><label><input type="radio" name="gender" value="female" required> Female</label></fieldset>'+field('quoteDate','Quotation Date','date','required')+select('plan','Plan',Object.entries(plans).map(([k,v])=>option(k,k+' — '+v)).join(''))+field('term','Policy Term (years)','number','required min="1" max="85"')+select('mode','Premium Mode',Object.keys(engine.modes).map(v=>option(v,v)).join(''))+field('rate','Annual basic rate per Rs. 1,000','number','required min="0.01" step="0.01"')+'<p id="nx-rate-source" class="muted"></p><p class="nx-rate-warning">Note: Please verify with the latest official State Life rate book before final calculation, Rates remain editable for correction where required.</p><button type="button" class="secondary small" id="nx-rate-library">Reference Library</button>'+field('sumAssured','Sum Assured (Rs.)','number','min="1" step="1"')+field('budget','Target Premium (Rs.)','number','min="1" step="1"')+'<div id="nx-riders"></div><button type="button" class="secondary" id="nx-rider-add">+ Add Extra Benefit</button><div class="row start"><button type="button" class="secondary" id="nx-calc-premium">Calculate Premium</button><button type="button" class="secondary" id="nx-calc-sum">Calculate Sum Assured</button></div>'+field('premium','Final Premium (Rs.)','number','required min="1" step="any"')+note('note','Internal Notes')+'<fieldset><legend>Client Discussion Details</legend><label>List style <select name="discussionStyle"><option value="numbered">Numbered</option><option value="bullets">Bullets</option></select></label><div id="nx-proposal-points"></div><button type="button" class="secondary small" id="nx-proposal-point-add">+ Add detail</button></fieldset>'+field('rebate','Rebate per Rs. 1,000','number','min="0" step="any"')+field('flatFee','Policy Fee (Rs.)','number','min="0" step="any"')+
  field('installments','Number of Installments','number','min="1" step="1"')+field('maturityMultiplier','Approximate Maturity Multiplier','number','min="0" step="any"')+field('casualtyAmount','Casualty Benefit (Rs.)','number','min="0" step="any"')+field('bonusAmount','Estimated Bonus (Rs.)','number','min="0" step="any"')+
- '<label><input type="checkbox" name="confirmRate" required> Confirm this rate from the rate book</label><div id="nx-quote-summary" aria-live="polite"></div><p class="muted">Quotation only. Verify terms, fees, rates and benefits with the insurer.</p></div>' ,d=>{
+ '<label><input type="checkbox" name="confirmRate" required> Confirm this rate from the rate book</label><div id="nx-quote-summary" aria-live="polite"></div><p class="muted">Quotation only. Verify terms, fees, rates and benefits with the insurer.</p>'+(calculator?field('calculatorClientName','Client Full Name','text','required maxlength="150"'):'')+'</div>' ,d=>{
  if(d.dob>now()||!d.sumAssured||!(+d.premium>0))return false;
  const riders=readRiders();const v=input();if(v.manualRules&&Object.values(v.manualRules).some(x=>x==='')){alert('Enter all verified plan rules');return false;}try{engine.premium(v);}catch(e){alert(e.message);return false;}const ratingAge=engine.rateAge(d.dob,d.quoteDate,d.gender);
  const auto=engine.lookup(d.plan,ratingAge,rateTerm());
  const discussionPoints=[...$('#nx-proposal-points').querySelectorAll('textarea')].map(input=>input.value.trim()).filter(Boolean);
  delete d.confirmRate;
  const record={...old,...d,ratingAge,riders,discussionPoints,id:old.id||id(),rateSource:auto&&+d.rate===auto.rate?(auto.source||'Nov 2025 p'+auto.page):'Manually confirmed by user',rateVersion:engine.version,manualRules:v.manualRules,ageNearestBirthday:engine.age(d.dob,d.quoteDate),createdAt:old.createdAt||new Date().toISOString()};const saved=rows(c,'proposals');
+ if(calculator){
+  const name=String(d.calculatorClientName||'').trim();if(!name){alert('Enter the client name');return false;}
+  delete record.calculatorClientName;
+  try{nxAccount.write('confirmedPremiumRates',{...nxAccount.read('confirmedPremiumRates',{}),[rateKey()]:+d.rate});}catch{}
+  window.NexuraWorkspaceGuard?.clean($('#editForm'));
+  proposalReview({name,dob:d.dob,proposals:[record]},record.id,true);return false;
+ }
  if(!saveClientProgress(c,{proposals:key?saved.map(p=>p.id===key?record:p):[...saved,record],dob:d.dob}))return false;
  try{nxAccount.write('confirmedPremiumRates',{...nxAccount.read('confirmedPremiumRates',{}),[rateKey()]:+d.rate});}catch{}
  return true;
  });
- const f=$('#editForm');for(const [k,v] of Object.entries({...old,...(old.manualRules||{}),dob:old.dob||c.dob||'',quoteDate:old.quoteDate||now(),plan:old.plan||'03',mode:old.mode||'Yearly',term:old.term||20,gender:old.gender||'male',rebate:old.rebate??old.manualRules?.rebate??'',flatFee:old.flatFee??old.manualRules?.flatFee??''}))if(f.elements[k]&&typeof v!=='object')f.elements[k].value=v;
+ const f=$('#editForm');if(calculator)f.querySelector('[type=submit]').textContent='View Quotation';for(const [k,v] of Object.entries({...old,...(old.manualRules||{}),dob:old.dob||c.dob||'',quoteDate:old.quoteDate||now(),plan:old.plan||'03',mode:old.mode||'Yearly',term:old.term||20,gender:old.gender||'male',rebate:old.rebate??old.manualRules?.rebate??'',flatFee:old.flatFee??old.manualRules?.flatFee??''}))if(f.elements[k]&&typeof v!=='object')f.elements[k].value=v;
  const pointHost=$('#nx-proposal-points');
  function addPoint(value=''){
   const line=document.createElement('div');line.className='nx-proposal-point';
@@ -198,14 +205,14 @@ function quoteTotals(quote){
  if(Number(quote.casualtyAmount)>0)rows.push(['Casualty Benefit',money(quote.casualtyAmount)+(Number(quote.bonusAmount)>0?' + '+money(quote.bonusAmount)+' estimated bonus':'')]);
  return rows;
 }
-function proposalReview(c,proposalId=''){
+function proposalReview(c,proposalId='',calculator=false){
  const saved=proposals(c);
  const individual=saved.find(p=>p.id===proposalId);
  if(!individual&&saved.length<2){alert('Save at least two proposals to compare.');return;}
- const title=individual?'Proposal':'Proposal Comparison';
+ const title=calculator?'Premium Quotation':individual?'Proposal':'Proposal Comparison';
  const body=$('#modalBody');
  body.innerHTML='<div class="row"><h2>'+title+'</h2><button type="button" class="secondary" id="closeModal">Back to Customer</button></div><p>'+esc(c.name)+'</p>';
- $('#closeModal').onclick=closeModal;
+ $('#closeModal').textContent=calculator?'Close':'Back to Customer';$('#closeModal').onclick=closeModal;
  let first,second;
  const label=p=>[plans[p.plan]||p.plan,p.term+' years',p.mode,money(p.premium),p.quoteDate].filter(Boolean).join(' · ');
  if(!individual){
@@ -237,11 +244,30 @@ function proposalReview(c,proposalId=''){
  const officeHeading=()=>window.NexuraReportIdentity?.get()?.office||'NEXURA+';
  const contactLine=()=>['For details contact',nameField.value.trim(),phoneField.value.trim()].filter(Boolean).join(' · ');
  const generatedLine=()=>['Generated by',nameField.value.trim(),phoneField.value.trim()].filter(Boolean).join(' · ');
- if(can())btn('Save Report Contact',()=>{
+ if(!calculator&&can())btn('Save Report Contact',()=>{
   const record=individual||saved.find(p=>p.id===first.value);
   if(!record)return;
   const fields={reportContactName:nameField.value.trim(),reportContactPhone:phoneField.value.trim()};
   if(replace(c,'proposals',{...record,...fields})){Object.assign(record,fields);alert('Report contact saved.');}
+ },contacts);
+ if(calculator&&can())btn('Add to selected staff’s clients',()=>{
+  const person=get('staff',staffField.value);
+  if(!person||person.deletedAt||person.archivedAt){alert('Select an active Staff / Team member as Generated by first.');return;}
+  const name=c.name.trim(),matches=db.customers.filter(x=>!x.deletedAt&&x.staff===person.id&&String(x.name).trim().toLowerCase()===name.toLowerCase());
+  if(matches.length>1){alert('Multiple matching clients. Open the correct client profile and add the proposal there.');return;}
+  try{
+   const record={...individual,reportContactName:nameField.value.trim(),reportContactPhone:phoneField.value.trim()};
+   let customer=matches[0];
+   if(customer){
+    if(!confirm('A client with this name already exists for '+person.name+'. Add the quotation to that client?'))return;
+    if(proposals(customer).some(p=>p.id===record.id)){alert('This quotation has already been added.');return;}
+    if(!saveClientProgress(customer,{proposals:[...rows(customer,'proposals'),record],dob:customer.dob||c.dob}))return;
+   }else{
+    if(!confirm('Add '+name+' and this quotation to '+person.name+'’s client list?'))return;
+    customer=add('customers',{name,staff:person.id,dob:c.dob,stage:stages[1],proposalChecked:true,proposals:[record],history:[{event:'Premium Calculator quotation saved',date:now()}]});
+   }
+   nxShowSuccess('Client quotation saved on this device.');
+  }catch(error){alert(error.message);}
  },contacts);
  function reportRows(){
   const selected=individual?[individual]:[saved.find(p=>p.id===first.value),saved.find(p=>p.id===second.value)];
@@ -374,5 +400,5 @@ function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return
   for(const p of nxRecentRecords(records)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('Status',()=>child(c,title,()=>proposalStatusHistory(c,p)),line);btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&can()&&!payments(c).some(x=>x.proposalId===p.id))btn('Delete',()=>removeClientProgress(c,'proposals',p),line);if(title==='Submissions / Payments'){btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!p.policyId&&can()){btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);btn('Remove Payment',()=>removeClientProgress(c,'payments',p),line);}}list.append(line);}host.append(d);
  }
  const attachment=document.createElement('details');attachment.className='nx-staff-section';attachment.innerHTML='<summary>Attachments & Activity History</summary><p>'+esc(c.attachmentName||'No attachment')+'</p>'+(c.attachmentId?'<div class="row start">'+['preview','download','share','delete'].map(a=>'<button class="secondary small" data-file-action="'+a+'">'+a+'</button>').join('')+'</div>':'')+table(['Date','Activity'],c.history||[],x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.event)+'</td></tr>');if(c.attachmentId||c.attachmentName||c.history?.length)body.append(attachment);attachFileButtons('customers',i);$('#modal').classList.remove('hidden');}
-window.NexuraClientProfile=Object.freeze({proposalName:proposal=>plans[proposal.plan]||proposal.plan,open,renderProposalWorkspace,chooseRepresentative,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,anniversary});
+window.NexuraClientProfile=Object.freeze({premiumCalculator:()=>proposalForm({proposals:[]},'',true),proposalName:proposal=>plans[proposal.plan]||proposal.plan,open,renderProposalWorkspace,chooseRepresentative,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,anniversary});
 })();

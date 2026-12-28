@@ -151,6 +151,11 @@
         nxAccount.write('taskQueue',queue);
       }
       const bases=nxAccount.read('taskRevisions',{});
+      if(nxAccount.teamVersion){
+       const remoteIds=new Set(rows.map(row=>row.id));
+       const stale=new Set(Object.keys(bases).filter(id=>!remoteIds.has(id)));
+       if(stale.size){db.tasks=db.tasks.filter(task=>!stale.has(task.id));for(const id of stale){delete bases[id];delete queue[id];nxTaskBefore.delete(id);}nxAccount.write('records',db);window.NexuraWorkPerf?.requestRefresh();}
+      }
       const localIndexes=new Map(db.tasks.map((task,i)=>[task.id,i]));
       let changed=false;
       for(const row of rows){

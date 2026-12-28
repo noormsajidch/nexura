@@ -2,7 +2,10 @@
 'use strict';
 const app=document.getElementById('app');
 const roles=['admin','manager','staff','viewer'];
-const roleNames={admin:'Admin · Sales Manager / Senior Sales Manager',manager:'Manager',staff:'Staff · Sales Representative',viewer:'Viewer · Office Assistant / Clerk'};
+const roleNames={admin:'Admin · Area Manager',manager:'Manager · Sales Manager / Senior Sales Manager',staff:'Staff · Sales Representative',viewer:'Viewer · Office Assistant / Clerk'};
+const roleChoices=['admin','manager-sm','manager-ssm','staff','viewer'];
+const choiceNames={...roleNames,'manager-sm':'Manager · Sales Manager','manager-ssm':'Manager · Senior Sales Manager'};
+const roleSelection=value=>({role:value.startsWith('manager-')?'manager':value,designation:({'manager-sm':'Sales Manager','manager-ssm':'Senior Sales Manager',admin:'Area Manager',staff:'Sales Representative'})[value]||''});
 const delegation='/api/office-delegation';
 
 async function request(body,path='/api/admin/accounts'){
@@ -19,18 +22,21 @@ async function load(){
  host.append(button(archived?'Show active accounts':'Show archived accounts',()=>{host.dataset.archived=String(!archived);load();}));
  const form=document.createElement('form'),email=document.createElement('input'),role=document.createElement('select'),submit=document.createElement('button');
  form.setAttribute('data-nx-guard','');email.name='email';role.name='role';submit.type='submit';email.type='email';email.required=true;email.placeholder='Google account email';email.setAttribute('aria-label','Google account email');
- for(const v of roles)role.add(new Option(roleNames[v],v,v==='staff',v==='staff'));role.value='staff';role.setAttribute('aria-label','Account role');
- submit.textContent='Approve account';submit.className='primary';form.append(email,role,submit);host.append(form);
- form.onsubmit=async e=>{e.preventDefault();if(!confirm('Approve this Google account for its own isolated NEXURA+ workspace?'))return;submit.disabled=true;window.NexuraWorkspaceGuard?.saving(form,true);try{await request({action:'invite',email:email.value,role:role.value});window.NexuraWorkspaceGuard?.clean(form);nxShowSuccess('Account approved successfully.');await load();}catch(e){alert(e.message);submit.disabled=false;}finally{window.NexuraWorkspaceGuard?.saving(form,false);}};
+ for(const v of roleChoices)role.add(new Option(choiceNames[v],v,v==='staff',v==='staff'));role.value='staff';role.setAttribute('aria-label','Account role');
+ submit.textContent='Approve account';submit.className='primary';const identifierKind=document.createElement('select'),identifierValue=document.createElement('input');
+ identifierKind.add(new Option('Registration Number / National ID','nationalId'));identifierKind.add(new Option('Code Number','code'));
+ identifierValue.placeholder='Staff identification';identifierValue.maxLength=100;identifierValue.required=true;
+ identifierValue.setAttribute('aria-label','Staff registration, National ID or code number');identifierKind.setAttribute('aria-label','Staff identifier type');
+ role.onchange=()=>{identifierKind.hidden=identifierValue.hidden=role.value==='viewer';identifierValue.required=role.value!=='viewer';};
+ form.append(email,role,identifierKind,identifierValue,submit);host.append(form);
+ form.onsubmit=async e=>{e.preventDefault();if(!confirm('Approve this Google account with the selected staff profile and its permitted team access?'))return;submit.disabled=true;window.NexuraWorkspaceGuard?.saving(form,true);try{await request({action:'invite',email:email.value,...roleSelection(role.value),identifierKind:identifierKind.value,identifierValue:identifierValue.value});window.NexuraWorkspaceGuard?.clean(form);nxShowSuccess('Account approved successfully.');await load();}catch(e){alert(e.message);submit.disabled=false;}finally{window.NexuraWorkspaceGuard?.saving(form,false);}};
  for(const u of result.users.filter(user=>Boolean(user.archived)===archived)){
  const row=document.createElement('div');row.className='panel';const name=document.createElement('p');const status=u.archived?'Archived':u.blocked||(u.block_at&&u.block_at<=Date.now()/1000)?'Blocked':u.status;
  const assistant=linked.assistants.find(item=>item.id===u.id);
- name.textContent=[u.email,status,roleNames[u.role]||u.role,assistant?.code,officeRoles[u.office_role],u.block_at&&'Block at '+new Date(u.block_at*1000).toLocaleString()].filter(Boolean).join(' · ');row.append(name);
+ name.textContent=[u.email,status,roleNames[u.role]||u.role,assistant?.code,officeRoles[u.office_role],u.staff_id?'Linked: '+(get('staff',u.staff_id)?.name||u.staff_id):u.role==='viewer'?'':'Staff link required',u.block_at&&'Block at '+new Date(u.block_at*1000).toLocaleString()].filter(Boolean).join(' · ');row.append(name);
  if(u.role!=='super_admin'){
- const pick=document.createElement('select');for(const v of roles)pick.add(new Option(roleNames[v],v));pick.value=u.role;
- const save=document.createElement('button');save.type='button';save.textContent='Update role';save.className='secondary';
- save.onclick=async()=>{if(!confirm('Change account role?'))return;save.disabled=true;try{await request({action:'role',id:u.id,role:pick.value});await load();}catch(e){alert(e.message);save.disabled=false;}};
- row.append(pick,save,button('Access Settings',()=>accessForm(u)));
+ if(u.role!=='viewer')row.append(button(u.staff_id?'Change Staff Profile / Role':'Link Staff Profile',()=>linkStaff(u)));
+ row.append(button('Access Settings',()=>accessForm(u)));
  if(status==='active'&&u.role==='viewer')row.append(button('Link Assistant / Clerk',()=>linkAssistant(u,result.users,assistant)));
  if(status==='active'&&u.office_role&&u.role!=='viewer')row.append(button('Assign Office Work',()=>assign(u)));
  }host.append(row);
@@ -44,6 +50,17 @@ function button(label,onclick){
  const b=document.createElement('button');
  b.type='button';b.className='secondary';b.textContent=label;b.onclick=onclick;
  return b;
+}
+function linkStaff(user){
+ modal('Link Staff Profile / Role',select('role','Role',roleChoices.filter(v=>v!=='viewer').map(v=>option(v,choiceNames[v])).join(''))+
+  select('identifierKind','Staff identifier',option('nationalId','Registration / National ID')+option('code','Code Number'))+
+  field('identifierValue','Exact staff identifier','text','required maxlength="100"')+
+  '<p class="muted">The server will resolve the exact active staff record. Existing personal account records are not merged.</p>',async data=>{
+   if(!confirm('Apply this staff profile and role? The previous team access will end.'))return false;
+   await request({action:'linkStaff',id:user.id,...data,...roleSelection(data.role)});setTimeout(load,0);
+  });
+ const form=$('#editForm');const staff=get('staff',user.staff_id);form.elements.role.value=user.role==='manager'?(staff?.designation==='Senior Sales Manager'?'manager-ssm':'manager-sm'):user.role;
+ if(staff){form.elements.identifierKind.value=user.identifier_kind||'code';form.elements.identifierValue.value=staff[form.elements.identifierKind.value]||'';}
 }
 function accessForm(user){
  modal('Access Settings',select('officeRole','Office position',Object.entries(officeRoles).map(pair=>option(...pair)).join(''))+

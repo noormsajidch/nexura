@@ -40,7 +40,7 @@
       data.user.role,storage,data.generation||0);
   }
 
-  function scope(userId,role,storage,generation=0) {
+  function scope(userId,role,storage,generation=0,teamVersion="") {
     if (typeof userId !== "string" ||
         !userId || userId.length > 256)
       throw Error("Invalid account context");
@@ -58,6 +58,11 @@
       }
     }
 
+    // Team-shared D1 records are never persisted in browser local storage.
+    // Private preferences can still use the account namespace.
+    const memory=new Map();
+    const cache=teamVersion?{getItem:k=>memory.has(k)?memory.get(k):null,setItem:(k,v)=>memory.set(k,String(v)),removeItem:k=>memory.delete(k)}:storage;
+    const business=new Set(['records','taskQueue','taskSnapshot','taskRevisions']);
     function key(slot) {
       if (!Object.hasOwn(slots,slot))
         throw Error("Invalid storage slot");
@@ -66,7 +71,7 @@
     }
 
     function read(slot,fallback=null) {
-      const raw = storage.getItem(key(slot));
+      const raw = (business.has(slot)?cache:storage).getItem(key(slot));
 
       if (raw === null) return fallback;
 
@@ -79,13 +84,15 @@
       if (typeof raw !== "string")
         throw Error("Invalid storage value");
 
-      storage.setItem(key(slot),raw);
+      (business.has(slot)?cache:storage).setItem(key(slot),raw);
     }
 
     return Object.freeze({
       userId,
       role,
       generation,
+      teamVersion,
+      cache,
       key,
       read,
       write,
@@ -106,7 +113,7 @@
 
     return scope(
       decodeURIComponent(meta.content),
-      null,storage,Number(doc.querySelector('meta[name="nx-generation"]')?.content||0)
+      null,storage,Number(doc.querySelector('meta[name="nx-generation"]')?.content||0),decodeURIComponent(doc.querySelector('meta[name="nx-team-scope"]')?.content||'')
     );
   }
 

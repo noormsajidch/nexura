@@ -188,7 +188,7 @@ async function nxWorkspaceAPI(request, env, url) {
     ).bind(session.id,session.sub).first();
 
     if (!user || user.status !== "active" ||
-        !["super_admin","admin"].includes(user.role))
+        user.role!=="super_admin")
       return reply({error:"Access denied"},403);
 
     if (url.pathname === "/api/workspaces") {
@@ -374,7 +374,7 @@ async function nxStaffWriteAPI(request, env, url) {
       JOIN nx_workspace_members m ON m.user_id=u.id
       WHERE u.id=? AND u.google_sub=?
       AND u.status='active'
-      AND u.role IN ('super_admin','admin')
+      AND u.role='super_admin'
       AND m.workspace_id=?
       AND m.role IN ('owner','admin')
     ) AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?`;
@@ -518,6 +518,12 @@ async function nxTaskSyncAPI(request, env, url) {
           "staff"].includes(user.role))
       return reply({error:"Access denied"},403);
 
+    const scope=await nxTeamContext(env.DB,user);
+    if(scope?.denied||(!scope&&user.role!=='super_admin'))return reply({error:"Staff account must be linked by Super Admin"},403);
+    const owner=scope?scope.link.owner_id:user.id;
+    const guard=scope?nxTeamScopeGuard(scope):null;
+    const visible=scope?" AND json_extract(task_data,'$.staff') IN (SELECT value FROM json_each(?)) AND "+guard.sql:"";
+    const visibleArgs=scope?[JSON.stringify([...scope.ids]),...guard.args]:[];
     if (method === "GET") {
       const after = url.searchParams.get("after") || "";
 
@@ -529,9 +535,9 @@ async function nxTaskSyncAPI(request, env, url) {
           due_date,created_at,updated_at,
           task_data,revision
         FROM tasks
-        WHERE owner_id=? AND id>?
+        WHERE owner_id=? AND id>?${visible}
         ORDER BY id LIMIT 101
-      `).bind(user.id,after).all();
+      `).bind(owner,after,...visibleArgs).all();
 
       const rows = result.results.slice(0,100);
 
@@ -618,12 +624,24 @@ async function nxTaskSyncAPI(request, env, url) {
          revision >= Number.MAX_SAFE_INTEGER))
       return reply({error:"Invalid revision"},400);
 
+    if(scope){
+      if(!scope.ids.has(task.staff)||!nxTeamActive(scope.all.get(task.staff)))return reply({error:"Task must belong to your permitted staff"},403);
+      for(const [field,col] of [['customer','customers'],['policy','policies']])if(task[field]){
+        const v=nxTeamVisibility(col,scope);
+        const row=await env.DB.prepare("SELECT r.data_json FROM nx_account_records r WHERE r.owner_id=? AND r.collection=? AND r.record_id=? AND "+v.sql+" AND "+guard.sql).bind(owner,col,task[field],...v.args,...guard.args).first();
+        if(!row||JSON.parse(row.data_json).staff!==task.staff)return reply({error:"Task linkage outside your staff scope"},403);
+      }
+      if(task.attachmentId){
+       const existing=await env.DB.prepare("SELECT task_data FROM tasks WHERE owner_id=? AND id=?"+visible).bind(owner,task.id,...visibleArgs).first();
+       if(!existing||JSON.parse(existing.task_data).attachmentId!==task.attachmentId)return reply({error:"Shared task attachment uploads require Super Admin"},403);
+      }
+    }
     const rawTask = JSON.stringify(task);
 
     if (new TextEncoder().encode(rawTask).length > 12000)
       return reply({error:"Task data too large"},413);
 
-    const permission = `
+    const permission = scope?guard.sql:`
       EXISTS (
         SELECT 1 FROM users
         WHERE id=? AND google_sub=?
@@ -645,9 +663,9 @@ async function nxTaskSyncAPI(request, env, url) {
         WHERE ${permission}
         ON CONFLICT(id) DO NOTHING
       `).bind(
-        input.id,user.id,task.title.trim(),
+        input.id,owner,task.title.trim(),
         task.note || "",task.status,due,rawTask,
-        user.id,session.sub,user.id,nxGenerationHeader(request)
+        ...(scope?guard.args:[user.id,session.sub,user.id,nxGenerationHeader(request)])
       ).run();
 
     } else {
@@ -656,13 +674,12 @@ async function nxTaskSyncAPI(request, env, url) {
           title=?,description=?,status=?,
           due_date=?,task_data=?,
           updated_at=CURRENT_TIMESTAMP
-        WHERE id=? AND owner_id=? AND revision=?
-        AND ${permission}
+        WHERE id=? AND owner_id=? AND revision=?${scope?visible:" AND "+permission}
       `).bind(
         task.title.trim(),task.note || "",
         task.status,due,rawTask,
-        input.id,user.id,revision,
-        user.id,session.sub,user.id,nxGenerationHeader(request)
+        input.id,owner,revision,
+        ...(scope?visibleArgs:[user.id,session.sub,user.id,nxGenerationHeader(request)])
       ).run();
     }
 
@@ -683,6 +700,244 @@ async function nxTaskSyncAPI(request, env, url) {
 }
 
 
+/* Shared staff records: the signed-in user is never trusted as the owner supplied
+   by a client. All scope decisions are derived from the owner's D1 staff hierarchy. */
+const nxTeamRanks=['Sales Representative','Sales Manager','Senior Sales Manager','Area Manager'];
+const nxTeamRoles={ 'Sales Representative':'staff','Sales Manager':'manager','Senior Sales Manager':'manager','Area Manager':'admin' };
+const nxTeamSchema=[
+ "CREATE TABLE IF NOT EXISTS nx_team_access(user_id TEXT PRIMARY KEY REFERENCES users(id),owner_id TEXT NOT NULL REFERENCES users(id),staff_id TEXT NOT NULL,identifier_kind TEXT NOT NULL CHECK(identifier_kind IN ('code','nationalId')),version TEXT NOT NULL,UNIQUE(owner_id,staff_id))",
+ "CREATE TABLE IF NOT EXISTS nx_team_epochs(owner_id TEXT PRIMARY KEY,epoch INTEGER NOT NULL DEFAULT 0)",
+ "CREATE TABLE IF NOT EXISTS nx_sync_versions(owner_id TEXT PRIMARY KEY,version INTEGER NOT NULL DEFAULT 0)",
+ ...['nx_account_records','nx_workflow_records','tasks'].flatMap(table=>['INSERT','UPDATE','DELETE'].map(event=>`CREATE TRIGGER IF NOT EXISTS nx_version_${table}_${event.toLowerCase()} AFTER ${event==='UPDATE'&&table==='tasks'?'UPDATE OF task_data':event} ON ${table} BEGIN INSERT INTO nx_sync_versions(owner_id,version) VALUES(${event==='DELETE'?'OLD':'NEW'}.owner_id,1) ON CONFLICT(owner_id) DO UPDATE SET version=version+1; END`)),
+
+ "CREATE INDEX IF NOT EXISTS nx_team_manager_idx ON nx_account_records(owner_id,collection,json_extract(data_json,'$.manager')) WHERE collection='staff'",
+ "CREATE TRIGGER IF NOT EXISTS nx_team_epoch_insert AFTER INSERT ON nx_account_records WHEN NEW.collection='staff' BEGIN INSERT INTO nx_team_epochs(owner_id,epoch) VALUES(NEW.owner_id,1) ON CONFLICT(owner_id) DO UPDATE SET epoch=epoch+1; END",
+ "CREATE TRIGGER IF NOT EXISTS nx_team_epoch_update AFTER UPDATE ON nx_account_records WHEN NEW.collection='staff' BEGIN INSERT INTO nx_team_epochs(owner_id,epoch) VALUES(NEW.owner_id,1) ON CONFLICT(owner_id) DO UPDATE SET epoch=epoch+1; END",
+ "CREATE TRIGGER IF NOT EXISTS nx_team_epoch_delete AFTER DELETE ON nx_account_records WHEN OLD.collection='staff' BEGIN INSERT INTO nx_team_epochs(owner_id,epoch) VALUES(OLD.owner_id,1) ON CONFLICT(owner_id) DO UPDATE SET epoch=epoch+1; END"
+];
+const nxTeamReady=new WeakMap();
+function nxPrepareTeam(db){
+ let ready=nxTeamReady.get(db);
+ if(!ready){ready=db.batch(nxTeamSchema.map(sql=>db.prepare(sql))).catch(error=>{nxTeamReady.delete(db);throw error;});nxTeamReady.set(db,ready);}
+ return ready;
+}
+const nxTeamActive=s=>s&&!s.deletedAt&&!s.archivedAt;
+const nxTeamNormalize=(value,kind)=>String(value??'').trim().toLowerCase().replace(kind==='nationalId'?/[\s-]/g:/\s/g,'');
+function nxTeamTree(staff,rootId){
+ const all=new Map(staff.filter(s=>s&&typeof s.id==='string').map(s=>[s.id,s]));
+ const root=all.get(rootId),rank=nxTeamRanks.indexOf(root?.designation);
+ if(!nxTeamActive(root)||rank<0)return null;
+ const children=new Map();
+ for(const s of all.values()){
+  if(!s.manager||nxTeamRanks.indexOf(s.designation)<0)continue;
+  const parent=all.get(s.manager);
+  if(!nxTeamActive(parent)||nxTeamRanks.indexOf(parent.designation)<=nxTeamRanks.indexOf(s.designation))continue;
+  if(!children.has(parent.id))children.set(parent.id,[]);
+  children.get(parent.id).push(s);
+ }
+ const ids=new Set([rootId]),queue=[rootId];
+ for(let i=0;i<queue.length;i++)for(const child of children.get(queue[i])||[]){
+  if(child.deletedAt||ids.has(child.id))continue;
+  ids.add(child.id);if(!child.archivedAt)queue.push(child.id);
+ }
+ let areaId='',current=root;const visited=new Set();
+ while(nxTeamActive(current)&&!visited.has(current.id)){
+  visited.add(current.id);
+  if(current.designation==='Area Manager'){areaId=current.id;break;}
+  const next=all.get(current.manager);
+  if(!next||nxTeamRanks.indexOf(next.designation)<=nxTeamRanks.indexOf(current.designation))break;
+  current=next;
+ }
+ return {all,root,rank,ids,areaId};
+}
+async function nxReadSyncVersion(db,userId,ownerId){
+ const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='nx_sync_versions'").first();
+ if(!exists)return null;
+ const rows=await db.prepare("SELECT owner_id,version FROM nx_sync_versions WHERE owner_id IN (?,?)").bind(userId,ownerId).all();
+ const versions=new Map(rows.results.map(r=>[r.owner_id,r.version]));
+ // Only an opaque change marker, no other staff IDs, record counts or content.
+ const raw=[versions.get(ownerId)||0,versions.get(userId)||0].join(':');
+ const digest=await crypto.subtle.digest('SHA-256',encoder.encode(raw));
+ return base64url(new Uint8Array(digest));
+}
+async function nxTeamStaff(db,ownerId){
+ const rows=await db.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection='staff' LIMIT 5001").bind(ownerId).all();
+ if(rows.results.length>5000)throw Error('Staff scope requires pagination');
+ return rows.results.map(r=>JSON.parse(r.data_json));
+}
+async function nxTeamStaffForRoot(db,ownerId,rootId,summary=false){
+ const sql=`WITH RECURSIVE
+  up(id) AS (SELECT ? UNION SELECT json_extract(r.data_json,'$.manager') FROM nx_account_records r JOIN up ON r.record_id=up.id WHERE r.owner_id=? AND r.collection='staff' AND json_extract(r.data_json,'$.manager') IS NOT NULL),
+  down(id) AS (SELECT ? UNION SELECT r.record_id FROM nx_account_records r JOIN down ON json_extract(r.data_json,'$.manager')=down.id WHERE r.owner_id=? AND r.collection='staff')
+  SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection='staff' AND record_id IN (SELECT id FROM up ${summary?'':'UNION SELECT id FROM down'}) LIMIT 5001`;
+ const rows=await db.prepare(sql).bind(rootId,ownerId,rootId,ownerId,ownerId).all();
+ if(rows.results.length>5000)throw Error('Staff scope requires pagination');
+ return rows.results.map(r=>JSON.parse(r.data_json));
+}
+async function nxTeamLink(db,userId){
+ // The schema is initialized by Super Admin account management. An older
+ // deployment without this table has no shared links, never implicit access.
+ const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='nx_team_access'").first();
+ if(!exists)return null;
+ return db.prepare("SELECT a.*,u.status AS owner_status,u.role AS owner_role,COALESCE(e.epoch,0) AS epoch FROM nx_team_access a JOIN users u ON u.id=a.owner_id LEFT JOIN nx_team_epochs e ON e.owner_id=a.owner_id WHERE a.user_id=?").bind(userId).first();
+}
+async function nxTeamContext(db,user,summary=false){
+ if(!['admin','manager','staff'].includes(user.role))return null;
+ const link=await nxTeamLink(db,user.id);
+ if(!link)return null;
+ if(link.owner_role!=='super_admin'||link.owner_status!=='active'||await nxAccountBlocked(db,link.owner_id))return {denied:true};
+ const tree=nxTeamTree(await nxTeamStaffForRoot(db,link.owner_id,link.staff_id,summary),link.staff_id);
+ if(!tree||nxTeamRoles[tree.root.designation]!==user.role)return {denied:true};
+ return {...tree,link,user};
+}
+function nxTeamScopeGuard(scope){
+ return {sql:"EXISTS (SELECT 1 FROM nx_team_access a JOIN users u ON u.id=a.user_id JOIN users o ON o.id=a.owner_id LEFT JOIN nx_team_epochs e ON e.owner_id=a.owner_id WHERE a.user_id=? AND a.owner_id=? AND a.staff_id=? AND a.version=? AND COALESCE(e.epoch,0)=? AND u.status='active' AND u.role=? AND o.status='active' AND o.role='super_admin' AND NOT EXISTS(SELECT 1 FROM nx_account_access x WHERE x.user_id IN (u.id,o.id) AND (x.blocked=1 OR x.archived=1 OR x.block_at<=unixepoch())))",args:[scope.user.id,scope.link.owner_id,scope.root.id,scope.link.version,scope.link.epoch,scope.user.role]};
+}
+// Each expression is parameterized and uses only IDs proven by the server.
+// No client-provided owner, code, role, scope list or historical channel is trusted.
+function nxTeamVisibility(collection,scope,alias='r'){
+ const owner=scope.link.owner_id,ids=JSON.stringify([...scope.ids]),args=[];
+ const field=(a,k)=>"json_extract("+a+".data_json,'$."+k+"')";
+ const member=(a,k)=>{args.push(ids);return field(a,k)+" IN (SELECT value FROM json_each(?))";};
+ const exists=(a,k,col,expression)=>{
+  args.push(owner,col);
+  return "EXISTS (SELECT 1 FROM nx_account_records "+a+" WHERE "+a+".owner_id=? AND "+a+".collection=? AND "+a+".record_id="+k+" AND ("+expression()+"))";
+ };
+ const optional=(a,k,condition)=>"("+field(a,k)+" IS NULL OR "+field(a,k)+"='' OR "+condition()+")";
+ const customer=(a,k)=>exists('c',field(a,k),'customers',()=>member('c','staff'));
+ const policy=(a,k)=>exists('p',field(a,k),'policies',()=>member('p','staff')+" AND "+optional('p','customer',()=>customer('p','customer')));
+ const book=(a,k)=>exists('b',field(a,k),'cashbooks',()=>member('b','staffId')+" OR ("+field('b','staffId')+" IS NULL AND "+member('b','nxScopeStaff')+")");
+ const file=(a,k)=>exists('f',field(a,k),'files',()=>direct('f')+" AND "+optional('f','customer',()=>customer('f','customer'))+" AND "+optional('f','policy',()=>policy('f','policy')));
+ const direct=a=>"("+member(a,'staff')+" OR ("+"COALESCE("+field(a,'staff')+",'')='' AND "+member(a,'nxScopeStaff')+"))";
+ let sql='0';
+ if(collection==='taskOccurrences'){args.push(owner,ids);sql="EXISTS (SELECT 1 FROM tasks t WHERE t.owner_id=? AND t.id="+field(alias,'taskId')+" AND json_extract(t.task_data,'$.staff') IN (SELECT value FROM json_each(?)))";}
+ else if(collection==='staff'){args.push(ids);sql=alias+".record_id IN (SELECT value FROM json_each(?))";}
+ else if(collection==='customers'||collection==='performanceEntries')sql=member(alias,'staff');
+ else if(collection==='policies')sql=member(alias,'staff')+" AND "+optional(alias,'customer',()=>customer(alias,'customer'));
+ else if(collection==='events'||collection==='renewals')sql=policy(alias,'policy')+" AND "+optional(alias,'staff',()=>member(alias,'staff'));
+ else if(collection==='criteria'){args.push(scope.areaId);sql="("+field(alias,'areaId')+"=? AND "+field(alias,'areaId')+"<>'' OR "+field(alias,'areaId')+" IS NULL)";}
+ else if(collection==='targets'){args.push(scope.areaId);sql="("+field(alias,'areaId')+"=? AND "+field(alias,'areaId')+"<>'' OR "+member(alias,'staff')+")";}
+ else if(collection==='cashbooks')sql=member(alias,'staffId')+" OR ("+field(alias,'staffId')+" IS NULL AND "+member(alias,'nxScopeStaff')+")";
+ else if(collection==='transactions')sql=book(alias,'book')+" AND ("+field(alias,'personType')+"='Staff' AND "+member(alias,'personId')+" OR "+field(alias,'personType')+"='Customer' AND "+customer(alias,'personId')+" OR COALESCE("+field(alias,'personType')+",'Other')='Other')";
+ else if(collection==='files'||collection==='customLists')sql=direct(alias)+" AND "+optional(alias,'customer',()=>customer(alias,'customer'))+" AND "+optional(alias,'policy',()=>policy(alias,'policy'));
+ else if(collection==='movements')sql=file(alias,'file')+" AND "+optional(alias,'staff',()=>member(alias,'staff'));
+ else if(collection==='dispatches')sql=direct(alias);
+ else if(collection==='customRows')sql=exists('l',field(alias,'listId'),'customLists',()=>direct('l')+" AND "+optional('l','customer',()=>customer('l','customer')));
+ return {sql:'('+sql+')',args};
+}
+function nxTeamChannel(scope,id){
+ const chain=[],seen=new Set();let current=scope.all.get(id);
+ while(nxTeamActive(current)&&!seen.has(current.id)){
+  seen.add(current.id);chain.push({id:current.id,name:current.name,code:current.code,designation:current.designation});
+  const parent=scope.all.get(current.manager);
+  if(!parent||nxTeamRanks.indexOf(parent.designation)<=nxTeamRanks.indexOf(current.designation))break;
+  current=parent;
+ }
+ return chain;
+}
+async function nxTeamRecordAPI(request,env,url,scope,collection){
+ const db=env.DB,owner=scope.link.owner_id,guard=nxTeamScopeGuard(scope),valid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v)&&!['constructor','prototype','__proto__'].includes(v);
+ const visibility=nxTeamVisibility(collection,scope),table=collection==='taskOccurrences'?'nx_workflow_records':'nx_account_records';
+ if(['attachments','workflowLinks'].includes(collection))return reply({ok:true,records:[],next_cursor:null},request.method==='GET'?200:403);
+ if(request.method==='GET'){
+  const after=url.searchParams.get('after')||'';
+  if(after&&!valid(after))return reply({error:'Invalid cursor'},400);
+  const result=await db.prepare("SELECT r.record_id AS id,r.data_json,r.revision FROM "+table+" r WHERE r.owner_id=? AND r.collection=? AND r.record_id>? AND "+visibility.sql+" AND "+guard.sql+" ORDER BY r.record_id LIMIT 101").bind(owner,collection,after,...visibility.args,...guard.args).all();
+  return reply({ok:true,records:result.results.slice(0,100),next_cursor:result.results.length>100?result.results[99].id:null});
+ }
+ if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return reply({error:'Unauthorized'},403);
+ const raw=await request.text();if(encoder.encode(raw).length>65536)return reply({error:'Record too large'},413);
+ let input;try{input=JSON.parse(raw)}catch{return reply({error:'Invalid JSON'},400);}
+ const record=input?.record,revision=input?.revision;
+ const safe=(v,d=0)=>d<=20&&(!v||typeof v!=='object'||Object.keys(v).every(k=>!['__proto__','constructor','prototype'].includes(k)&&safe(v[k],d+1)));
+ if(!record||Array.isArray(record)||!valid(record.id)||!safe(record)||!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)return reply({error:'Invalid record'},400);
+ const existing=await db.prepare("SELECT r.data_json,r.revision FROM "+table+" r WHERE r.owner_id=? AND r.collection=? AND r.record_id=? AND "+visibility.sql+" AND "+guard.sql).bind(owner,collection,record.id,...visibility.args,...guard.args).first();
+ if(revision>0&&(!existing||existing.revision!==revision))return reply({error:'Record changed or access denied'},409);
+ if(revision===0&&existing)return reply({error:'Record already exists'},409);
+ const before=existing&&JSON.parse(existing.data_json);
+ const denied=()=>reply({error:'Unauthorized: record is outside your permitted team or role'},403);
+ const member=id=>scope.ids.has(id)&&nxTeamActive(scope.all.get(id));
+ const find=async(col,id)=>{
+  if(!valid(id))return null;
+  const v=nxTeamVisibility(col,scope);
+  const r=await db.prepare("SELECT r.data_json FROM nx_account_records r WHERE r.owner_id=? AND r.collection=? AND r.record_id=? AND "+v.sql+" AND "+guard.sql).bind(owner,col,id,...v.args,...guard.args).first();
+  const data=r&&JSON.parse(r.data_json);return data&&!data.deletedAt?data:null;
+ };
+ // Never allow access to another account by attaching its identifiers or
+ // changing the existing record's staff, area, policy or book ownership.
+ if(collection==='staff'){
+  if(scope.rank<1||record.id===scope.root.id)return denied();
+  const rank=nxTeamRanks.indexOf(record.designation),parent=scope.all.get(record.manager);
+  if(rank<0||rank>=scope.rank||!member(record.manager)||nxTeamRanks.indexOf(parent?.designation)<=rank)return denied();
+  if(before&&(!scope.ids.has(before.id)||nxTeamRanks.indexOf(before.designation)>=scope.rank))return denied();
+ }else if(collection==='criteria'||collection==='targets'){
+  if(scope.rank!==3||!scope.areaId||before&&before.areaId!==scope.areaId)return denied();
+  if(record.staff&&!member(record.staff))return denied();
+  record.areaId=scope.areaId;
+ }else if(collection==='performanceEntries'){
+  if(scope.rank<1||!member(record.staff)||record.staff===scope.root.id&&scope.rank!==3||before&&before.staff!==record.staff)return denied();
+  record.performanceChannel=nxTeamChannel(scope,record.staff).slice(0,1);
+ }else if(collection==='customers'){
+  if(!member(record.staff)||before&&before.staff!==record.staff)return denied();
+  if(Array.isArray(record.pinnedStaffIds)&&record.pinnedStaffIds.some(id=>!member(id)))return denied();
+ }else if(collection==='policies'){
+  const customer=await find('customers',record.customer);
+  if(!customer||!member(record.staff)||customer.staff!==record.staff||scope.all.get(record.staff)?.designation!=='Sales Representative'||before&&(before.staff!==record.staff||before.customer!==record.customer))return denied();
+  record.channel=before?.channel||nxTeamChannel(scope,record.staff);
+  record.hierarchySnapshot=before?.hierarchySnapshot||record.channel.map(s=>s.name+' ('+s.code+')').join(' / ');
+ }else if(collection==='events'||collection==='renewals'){
+  const policy=await find('policies',record.policy);
+  if(!policy||before&&before.policy!==record.policy||!member(policy.staff)||!Number.isFinite(Number(record.amount))||Number(record.amount)<0)return denied();
+  record.staff=policy.staff;record.channel=policy.channel||nxTeamChannel(scope,policy.staff);
+ }else if(collection==='taskOccurrences'){
+  if(!valid(record.taskId)||!/^\d{4}-\d{2}-\d{2}$/.test(record.due||'')||before&&before.taskId!==record.taskId)return denied();
+  const task=await db.prepare("SELECT 1 AS visible FROM tasks WHERE owner_id=? AND id=? AND json_extract(task_data,'$.staff') IN (SELECT value FROM json_each(?)) AND "+guard.sql).bind(owner,record.taskId,JSON.stringify([...scope.ids]),...guard.args).first();
+  if(!task)return denied();
+ }else if(collection==='cashbooks'){
+  if(record.staffId&&!member(record.staffId)||before?.staffId&&before.staffId!==record.staffId||!record.staffId&&before?.nxScopeStaff&&!member(before.nxScopeStaff))return denied();
+  if(record.staffId){const person=scope.all.get(record.staffId);record.name=person.name+' ('+person.code+')';delete record.nxScopeStaff;}
+  else record.nxScopeStaff=before?.nxScopeStaff||scope.root.id;
+ }else if(collection==='transactions'){
+  const book=await find('cashbooks',record.book);
+  if(!book||record.officeSettlement||!['Credit','Debit'].includes(record.type)||!Number.isFinite(Number(record.amount))||Number(record.amount)<=0||before&&before.book!==record.book)return denied();
+  if(record.personType==='Staff'&&!member(record.personId)||record.personType==='Customer'&&!await find('customers',record.personId)||!['Staff','Customer','Other',undefined].includes(record.personType))return denied();
+  if(book.staffId&&(record.personType!=='Staff'||record.personId!==book.staffId))return denied();
+ }else if(['files','customLists','dispatches'].includes(collection)){
+  if(record.staff&&!member(record.staff)||before?.staff&&before.staff!==record.staff||record.customer&&!await find('customers',record.customer)||record.policy&&!await find('policies',record.policy))return denied();
+  if(record.customer){const customer=await find('customers',record.customer);if(record.staff&&record.staff!==customer.staff)return denied();record.staff=customer.staff;}
+  if(record.policy){const policy=await find('policies',record.policy);if(record.staff&&record.staff!==policy.staff)return denied();record.staff=policy.staff;}
+  if(!record.staff)record.nxScopeStaff=before?.nxScopeStaff||scope.root.id;
+  if(collection==='files'){
+   if(before?.number){record.number=before.number;if(before.previousNumber)record.previousNumber=before.previousNumber;}
+   else{record.number='';delete record.numberPending;delete record.previousNumber;}
+  }
+ }else if(collection==='movements'){
+  if(!await find('files',record.file)||record.staff&&!member(record.staff)||before&&before.file!==record.file)return denied();
+ }else if(collection==='customRows'){
+  if(!await find('customLists',record.listId)||before&&before.listId!==record.listId)return denied();
+ }else return denied();
+ // Existing attachments can remain referenced, but scoped uploads/deletions
+ // are disabled until attachment ownership is linked to the same record.
+ if(record.attachmentId!==(before?.attachmentId)&&record.attachmentId)return denied();
+ if(before?.deletedAt&&!record.deletedAt)return reply({error:'Record was deleted'},409);
+ if(collection==='files'&&!record.deletedAt&&!record.number){
+  const numbered=`json_set(?, '$.number', CAST((SELECT COALESCE(MAX(CAST(json_extract(data_json,'$.number') AS INTEGER)),0)+1 FROM nx_account_records WHERE owner_id=? AND collection='files' AND CAST(json_extract(data_json,'$.number') AS TEXT) GLOB '[0-9]*' AND CAST(json_extract(data_json,'$.number') AS TEXT) NOT GLOB '*[^0-9]*') AS TEXT))`;
+  const row=revision===0?await db.prepare("INSERT INTO nx_account_records(owner_id,collection,record_id,data_json,revision) SELECT ?,'files',?,"+numbered+",1 WHERE "+guard.sql+" ON CONFLICT DO NOTHING RETURNING data_json").bind(owner,record.id,JSON.stringify(record),owner,...guard.args).first():await db.prepare("UPDATE nx_account_records AS r SET data_json="+numbered+",revision=revision+1 WHERE r.owner_id=? AND r.collection='files' AND r.record_id=? AND r.revision=? AND "+visibility.sql+" AND "+guard.sql+" RETURNING data_json").bind(JSON.stringify(record),owner,owner,record.id,revision,...visibility.args,...guard.args).first();
+  if(!row)return reply({error:'File changed or access denied'},409);
+  const assigned=JSON.parse(row.data_json);return reply({ok:true,id:record.id,revision:revision+1,record:assigned,number:assigned.number,previousNumber:assigned.previousNumber});
+ }
+ const data=JSON.stringify(record);
+ const duplicateField={staff:'nationalId',customers:'nationalId',policies:'number',cashbooks:'staffId'}[collection];
+ const duplicateValue=duplicateField&&!record.deletedAt?String(record[duplicateField]??'').trim().toLowerCase().replace(/[ -]/g,''):'';
+ const duplicate=duplicateValue?" AND NOT EXISTS(SELECT 1 FROM nx_account_records d WHERE d.owner_id=? AND d.collection=? AND d.record_id<>? AND json_extract(d.data_json,'$.deletedAt') IS NULL AND lower(replace(replace(trim(CAST(json_extract(d.data_json,'$."+duplicateField+"') AS TEXT)),'-',''),' ',''))=?)":"";
+ const duplicateArgs=duplicate?[owner,collection,record.id,duplicateValue]:[];
+ let result;
+ if(revision===0)result=await db.prepare("INSERT INTO "+table+"(owner_id,collection,record_id,data_json,revision) SELECT ?,?,?,?,1 WHERE "+guard.sql+duplicate+" ON CONFLICT DO NOTHING").bind(owner,collection,record.id,data,...guard.args,...duplicateArgs).run();
+ else result=await db.prepare("UPDATE "+table+" AS r SET data_json=?,revision=revision+1 WHERE r.owner_id=? AND r.collection=? AND r.record_id=? AND r.revision=? AND "+visibility.sql+" AND "+guard.sql+duplicate).bind(data,owner,collection,record.id,revision,...visibility.args,...guard.args,...duplicateArgs).run();
+ if(result.meta?.changes!==1)return reply({error:'Record changed, duplicate identifier, or access changed'},409);
+ return reply({ok:true,id:record.id,revision:revision+1,record});
+}
+
 /* Account-scoped record synchronization. Existing workspace tables remain untouched. */
 async function nxRecordCloud(request,env,url){
  const session=await readSession(request,env.SESSION_SECRET,env.DB);
@@ -694,6 +949,10 @@ async function nxRecordCloud(request,env,url){
  const allowed=["staff","customers","policies","criteria","targets","cashbooks","transactions","files","movements","renewals","events","attachments","performanceEntries","dispatches","customLists","customRows","taskOccurrences","workflowLinks"];
  const valid=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(v)&&!["constructor","prototype","__proto__"].includes(v);
  if(!allowed.includes(collection))return reply({error:"Invalid collection"},400);
+ const scope=await nxTeamContext(env.DB,user);
+ if(scope?.denied)return reply({error:"Staff access not authorized; contact Super Admin"},403);
+ if(scope&&collection!=='workflowLinks')return nxTeamRecordAPI(request,env,url,scope,collection);
+ if(!scope&&user.role!=='super_admin')return reply({error:"Staff identification must be linked by Super Admin"},403);
  const table=["taskOccurrences","workflowLinks"].includes(collection)?"nx_workflow_records":"nx_account_records";
  if(request.method==="GET"){
   const after=url.searchParams.get("after")||"";
@@ -752,7 +1011,7 @@ async function nxRecordCloud(request,env,url){
  if(collection==='dispatches'&&record.deletedAt&&!record.archivedAt)return reply({error:'Archive the dispatch before deleting it'},400);
  const data=JSON.stringify(record);
  if(['customLists','customRows'].includes(collection)&&!record.deletedAt){const existing=await env.DB.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection=? AND record_id=?").bind(user.id,collection,record.id).first();if(existing&&JSON.parse(existing.data_json).deletedAt)return reply({error:'File was deleted'},409);}
- const identifier=({staff:'nationalId',customers:'nationalId',policies:'number',files:'number'})[collection];
+ const identifier=({staff:'nationalId',customers:'nationalId',policies:'number',files:'number',cashbooks:'staffId'})[collection];
  const normalize=value=>String(value??'').trim().toLowerCase().replace(/[ -]/g,'');
  const normalized=record.deletedAt||!identifier?'':normalize(record[identifier]);
  const identifierExpr=identifier?"lower(replace(replace(trim(CAST(json_extract(data_json,'$."+identifier+"') AS TEXT)),'-',''),' ',''))":'';
@@ -789,17 +1048,29 @@ async function nxCloudFile(request,env,url){
  if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
  const user=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
  if(!user||user.status!=="active"||!["super_admin","admin","manager","staff"].includes(user.role)||request.headers.get("X-Nexura-User")!==String(user.id))return reply({error:"Access denied"},403);
+ const scope=await nxTeamContext(env.DB,user);
+ if(scope?.denied)return reply({error:"Unauthorized"},403);
+ if(scope&&request.method!=='GET')return reply({error:"Shared attachment uploads require Super Admin"},403);
  if(request.method!=="GET"&&nxGenerationHeader(request)!==await nxGeneration(env.DB,user.id))return reply({error:"Workspace changed; reload"},409);
  const id=url.searchParams.get("id")||"";
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(id))return reply({error:"Invalid ID"},400);
  const max=50*1024*1024, chunkSize=256*1024;
- const meta=await env.DB.prepare("SELECT name,mime,size,digest,complete FROM nx_cloud_files WHERE owner_id=? AND file_id=?").bind(user.id,id).first();
+ let fileOwner=user.id;
+ if(scope){
+  fileOwner=scope.link.owner_id;const guard=nxTeamScopeGuard(scope);
+  const accessible=await env.DB.batch(['staff','customers','policies','transactions','files'].map(collection=>{
+   const v=nxTeamVisibility(collection,scope);
+   return env.DB.prepare("SELECT 1 AS permitted FROM nx_account_records r WHERE r.owner_id=? AND r.collection=? AND json_extract(r.data_json,'$.attachmentId')=? AND json_extract(r.data_json,'$.deletedAt') IS NULL AND "+v.sql+" AND "+guard.sql+" LIMIT 1").bind(fileOwner,collection,id,...v.args,...guard.args);
+  }));
+  if(!accessible.some(result=>result.results.length))return reply({error:"File unavailable"},404);
+ }
+ const meta=await env.DB.prepare("SELECT name,mime,size,digest,complete FROM nx_cloud_files WHERE owner_id=? AND file_id=?").bind(fileOwner,id).first();
  if(request.method==="GET"){
   if(!meta?.complete)return reply({error:"File unavailable"},404);
   const part=url.searchParams.get("part");
   if(part===null)return reply({ok:true,name:meta.name,mime:meta.mime,size:meta.size,digest:meta.digest});
   if(!/^\d{1,3}$/.test(part)||Number(part)>=Math.ceil(meta.size/chunkSize))return reply({error:"Invalid part"},400);
-  const row=await env.DB.prepare("SELECT bytes FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=? AND part=?").bind(user.id,id,Number(part)).first();
+  const row=await env.DB.prepare("SELECT bytes FROM nx_cloud_file_parts WHERE owner_id=? AND file_id=? AND part=?").bind(fileOwner,id,Number(part)).first();
   if(!row)return reply({error:"Missing part"},503);
   return new Response(new Uint8Array(row.bytes),{headers:{"Content-Type":"application/octet-stream","Cache-Control":"no-store","Content-Disposition":"attachment"}});
  }
@@ -855,6 +1126,9 @@ async function nxResetBusiness(request,env,url){
  if(user?.role!=="super_admin"||user.status!=="active")return reply({error:"Super Admin required"},403);
  const generation=await nxGeneration(env.DB,user.id);
  if(nxGenerationHeader(request)!==generation)return reply({error:"Workspace changed; reload"},409);
+ await nxPrepareTeam(env.DB);
+ const linked=await env.DB.prepare("SELECT 1 AS linked FROM nx_team_access WHERE owner_id=? LIMIT 1").bind(user.id).first();
+ if(linked)return reply({error:"Business reset is disabled while staff accounts are linked"},409);
  const shared=await env.DB.prepare("SELECT 1 AS shared FROM nx_workspaces w JOIN nx_workspace_members m ON m.workspace_id=w.id WHERE w.created_by=? AND m.user_id<>? LIMIT 1").bind(user.id,user.id).first();
  if(shared)return reply({error:"Shared workspace reset requires separate review"},409);
  if(Number(request.headers.get("Content-Length")||0)>2048)return reply({error:"Too large"},413);
@@ -870,7 +1144,7 @@ async function nxResetBusiness(request,env,url){
  if(input?.action!=="confirm"||input.confirmation!=="RESET ALL BUSINESS DATA"||typeof input.challenge!=="string")return reply({error:"Confirmation required"},400);
  const execution=crypto.randomUUID();
  const guard="EXISTS (SELECT 1 FROM nx_business_reset WHERE owner_id=? AND execution_id=?)";
- const statements=[env.DB.prepare(`UPDATE nx_business_reset SET generation=generation+1,challenge=NULL,session_id=NULL,ready_at=NULL,expires_at=NULL,execution_id=? WHERE owner_id=? AND generation=? AND challenge=? AND session_id=? AND ready_at<=? AND expires_at>=? AND NOT EXISTS(SELECT 1 FROM nx_workspaces w JOIN nx_workspace_members m ON m.workspace_id=w.id WHERE w.created_by=? AND m.user_id<>?) AND EXISTS(SELECT 1 FROM users WHERE id=? AND role='super_admin' AND status='active')`).bind(execution,user.id,generation,input.challenge,session.jti,now,now,user.id,user.id,user.id)];
+ const statements=[env.DB.prepare(`UPDATE nx_business_reset SET generation=generation+1,challenge=NULL,session_id=NULL,ready_at=NULL,expires_at=NULL,execution_id=? WHERE owner_id=? AND generation=? AND challenge=? AND session_id=? AND ready_at<=? AND expires_at>=? AND NOT EXISTS(SELECT 1 FROM nx_workspaces w JOIN nx_workspace_members m ON m.workspace_id=w.id WHERE w.created_by=? AND m.user_id<>?) AND NOT EXISTS(SELECT 1 FROM nx_team_access WHERE owner_id=nx_business_reset.owner_id) AND EXISTS(SELECT 1 FROM users WHERE id=? AND role='super_admin' AND status='active')`).bind(execution,user.id,generation,input.challenge,session.jti,now,now,user.id,user.id,user.id)];
  for(const table of ["nx_cloud_file_parts","nx_cloud_files","nx_account_records","nx_workflow_records","tasks"])statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE owner_id=? AND ${guard}`).bind(user.id,user.id,execution));
  const extra=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('nx_office_items','nx_finance_audit')").all();
  for(const {name} of extra.results){
@@ -1001,21 +1275,36 @@ async function nxManageAccounts(request,env,url){
  if(!session?.id||!session?.sub)return reply({error:"Unauthorized"},401);
  const admin=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
  if(admin?.role!=="super_admin"||admin.status!=="active")return reply({error:"Super Admin required"},403);
+ await nxPrepareTeam(env.DB);
  if(request.method==="GET"){
-  const rows=await env.DB.prepare("SELECT u.id,u.email,u.name,u.role,u.status,a.office_role,a.archived,a.blocked,a.block_at FROM users u LEFT JOIN nx_account_access a ON a.user_id=u.id ORDER BY u.email LIMIT 501").all();
+  const rows=await env.DB.prepare("SELECT u.id,u.email,u.name,u.role,u.status,a.office_role,a.archived,a.blocked,a.block_at,t.staff_id,t.identifier_kind FROM users u LEFT JOIN nx_account_access a ON a.user_id=u.id LEFT JOIN nx_team_access t ON t.user_id=u.id ORDER BY u.email LIMIT 501").all();
   return reply({ok:true,users:rows.results.slice(0,500),truncated:rows.results.length>500});
  }
  if(request.method!=="POST"||request.headers.get("Origin")!==url.origin)return reply({error:"Access denied"},403);
  const raw=await request.text();if(raw.length>4096)return reply({error:"Request too large"},413);
  let p;try{p=JSON.parse(raw)}catch{return reply({error:"Invalid JSON"},400);}
  const roles=["admin","manager","staff","viewer"];
+ async function matchStaff(){
+  if(!['code','nationalId'].includes(p.identifierKind)||typeof p.identifierValue!=='string'||!p.identifierValue.trim()||p.identifierValue.length>100)return null;
+  const value=nxTeamNormalize(p.identifierValue,p.identifierKind);
+  if(!value)return null;
+  const matches=(await nxTeamStaff(env.DB,admin.id)).filter(person=>nxTeamActive(person)&&nxTeamNormalize(person[p.identifierKind],p.identifierKind)===value&&nxTeamRoles[person.designation]===p.role&&(!p.designation||p.designation===person.designation));
+  return matches.length===1?matches[0]:null;
+ }
+
  if(p?.action==="invite"){
   const email=String(p.email||"").trim().toLowerCase();
   if(email.length>254||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||!roles.includes(p.role))return reply({error:"Invalid email or role"},400);
   const existing=await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE").bind(email).first();
   if(existing)return reply({error:"Account already exists"},409);
-  const result=await env.DB.prepare("INSERT INTO users(id,email,name,role,status) SELECT ?,?,?,?,'active' WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND google_sub=? AND role='super_admin' AND status='active')").bind(crypto.randomUUID(),email,email,p.role,session.id,session.sub).run();
-  return result.meta?.changes===1?reply({ok:true}):reply({error:"Access changed"},403);
+  const member=p.role==='viewer'?null:await matchStaff();
+  if(p.role!=='viewer'&&!member)return reply({error:"Select a unique active staff registration/National ID or code matching the requested designation. Sync the staff record first."},400);
+  if(member&&await env.DB.prepare("SELECT user_id FROM nx_team_access WHERE owner_id=? AND staff_id=?").bind(admin.id,member.id).first())return reply({error:"This staff profile already has a linked account"},409);
+  const userId=crypto.randomUUID();
+  const statements=[env.DB.prepare("INSERT INTO users(id,email,name,role,status) SELECT ?,?,?,?,'active' WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND google_sub=? AND role='super_admin' AND status='active')").bind(userId,email,email,p.role,session.id,session.sub)];
+  if(member)statements.push(env.DB.prepare("INSERT INTO nx_team_access(user_id,owner_id,staff_id,identifier_kind,version) VALUES(?,?,?,?,?)").bind(userId,admin.id,member.id,p.identifierKind,crypto.randomUUID()));
+  const results=await env.DB.batch(statements);
+  return results[0].meta?.changes===1?reply({ok:true}):reply({error:"Access changed"},403);
  }
  if(p?.action==="access"&&typeof p.id==="string"&&p.id!==session.id){
   const officeRole=p.officeRole||null;
@@ -1030,7 +1319,21 @@ async function nxManageAccounts(request,env,url){
    .bind(officeRole,Number(p.blocked),Number(p.archived),blockAt,Math.floor(Date.now()/1000),p.id).run();
   return result.meta?.changes===1?reply({ok:true}):reply({error:"Account not updated"},409);
  }
+ if(p?.action==="linkStaff"&&roles.includes(p.role)&&p.role!=='viewer'&&typeof p.id==="string"&&p.id!==session.id){
+  const member=await matchStaff();
+  if(!member)return reply({error:"Unique active staff identification and matching designation required"},400);
+  const target=await env.DB.prepare("SELECT id,role,status FROM users WHERE id=? AND role<>'super_admin'").bind(p.id).first();
+  if(!target||target.role==='viewer')return reply({error:"Select a staff account, not an assistant"},403);
+  const conflict=await env.DB.prepare("SELECT user_id FROM nx_team_access WHERE owner_id=? AND staff_id=? AND user_id<>?").bind(admin.id,member.id,p.id).first();
+  if(conflict)return reply({error:"This staff profile already has a linked account"},409);
+  const result=await env.DB.batch([
+   env.DB.prepare("UPDATE users SET role=? WHERE id=? AND role<>'super_admin'").bind(p.role,p.id),
+   env.DB.prepare("INSERT INTO nx_team_access(user_id,owner_id,staff_id,identifier_kind,version) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET owner_id=excluded.owner_id,staff_id=excluded.staff_id,identifier_kind=excluded.identifier_kind,version=excluded.version").bind(p.id,admin.id,member.id,p.identifierKind,crypto.randomUUID())
+  ]);
+  return result[0].meta?.changes===1?reply({ok:true}):reply({error:"Account not updated"},409);
+ }
  if(p?.action==="role"&&roles.includes(p.role)&&typeof p.id==="string"&&p.id!==session.id){
+  if(p.role!=='viewer'||await nxTeamLink(env.DB,p.id))return reply({error:"Use Link Staff Profile to change a staff account designation"},403);
   const result=await env.DB.prepare("UPDATE users SET role=? WHERE id=? AND role<>'super_admin' AND EXISTS(SELECT 1 FROM users WHERE id=? AND google_sub=? AND role='super_admin' AND status='active')").bind(p.role,p.id,session.id,session.sub).run();
   return result.meta?.changes===1?reply({ok:true}):reply({error:"Account not updated"},409);
  }
@@ -1312,6 +1615,15 @@ const nexuraWorker = {
     if(path==="/api/profile"||path==="/api/guest"||path==="/api/guest-office"||path==="/api/feedback-link"||path==="/api/admin/guests"){try{return await nxProfileGuest(request,env,url);}catch{return reply({error:"Service unavailable"},503);}}
     if(path==="/api/office-delegation"){try{return await nxOfficeDelegation(request,env,url);}catch{return reply({error:"Assistant access unavailable"},503);}}
     if(path==="/api/office-assignments"){try{return await nxOfficeAssignments(request,env,url);}catch{return reply({error:"Assignments unavailable"},503);}}
+    if(path==="/api/admin/storage"){
+     if(request.method!=='GET')return reply({error:'Method not allowed'},405);
+     const session=await readSession(request,env.SESSION_SECRET,env.DB);if(!session)return reply({error:'Unauthorized'},401);
+     const user=await env.DB.prepare("SELECT role,status FROM users WHERE id=? AND google_sub=?").bind(session.id,session.sub).first();
+     if(user?.role!=='super_admin'||user.status!=='active')return reply({error:'Super Admin required'},403);
+     await nxPrepareTeam(env.DB);const result=await env.DB.prepare("SELECT 1 AS storage_check").run();
+     const bytes=result.meta?.size_after;
+     return reply({ok:true,usedBytes:Number.isSafeInteger(bytes)&&bytes>=0?bytes:null,freePlanDatabaseLimitBytes:500000000});
+    }
     if(path==="/api/admin/accounts"){try{return await nxManageAccounts(request,env,url);}catch{return reply({error:"Account management unavailable"},503);}}
     if(path==="/api/admin/reset-business"){try{return await nxResetBusiness(request,env,url);}catch{return reply({error:"Reset unavailable; no success confirmed"},503);}}
     if (path === "/api/workspace/staff") {
@@ -1641,8 +1953,13 @@ const nexuraWorker = {
         const age=ageRaw!==null&&/^[0-9]{1,4}$/.test(ageRaw)?Number(ageRaw):IDLE_SECONDS;
         const renew=request.headers.get("X-Nexura-Active")==="1" && age<IDLE_SECONDS && (session.absoluteExp??now+SESSION_SECONDS)>now && (!session.idleExp||now+IDLE_SECONDS-age>session.idleExp+5||session.exp-now<SESSION_SECONDS-300);
         const headers=renew?{"Set-Cookie":makeCookie(SESSION_COOKIE,await createSession(user,env.SESSION_SECRET,session,age),Math.min(SESSION_SECONDS,(session.absoluteExp??now+SESSION_SECONDS)-now))}:{};
+        const team=await nxTeamContext(env.DB,user,true);
+        const teamAccess=team&&!team.denied?{staffId:team.root.id,designation:team.root.designation,version:team.link.version,areaId:team.areaId,epoch:team.link.epoch}:null;
         return reply({
           authenticated: true,
+          teamAccess,
+          syncVersion:await nxReadSyncVersion(env.DB,user.id,team&&!team.denied?team.link.owner_id:user.id),
+          teamDenied: Boolean(team?.denied||(!team&&['admin','manager','staff'].includes(user.role))),
           generation: await nxGeneration(env.DB,user.id),
           user: {
             id: user.id,
@@ -1752,6 +2069,7 @@ const nexuraWorker = {
         return reply({ error: "Access denied" }, 403);
       }
 
+      if(user.role!=='super_admin'&&user.role!=='viewer')return reply({error:"Use the scoped task API"},403);
       // Read tasks belonging to the authenticated user.
       if (request.method === "GET") {
         const result = await env.DB.prepare(
@@ -1884,8 +2202,11 @@ if (request.method === "GET" &&
     return reply({error:"Account context missing"},503);
 
   const generation=await nxGeneration(env.DB,accountId);
+  const team=await nxTeamContext(env.DB,verifiedUser,true);
+  const teamMode=['admin','manager','staff'].includes(verifiedUser.role);
+  const teamVersion=team&&!team.denied?team.link.version:'unlinked';
   const meta = '<meta name="nx-account-id" content="' +
-    encodeURIComponent(accountId) + '"><meta name="nx-generation" content="'+generation+'">';
+    encodeURIComponent(accountId) + '"><meta name="nx-generation" content="'+generation+'"><meta name="nx-team-scope" content="'+(teamMode?encodeURIComponent(teamVersion):'')+'">';
 
   const output = new Headers(asset.headers);
 

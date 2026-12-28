@@ -10,7 +10,7 @@ const origin = 'https://example.test';
 const secret = 'synthetic-test-secret-not-for-production';
 const user = {id:'test-user',google_sub:'test-sub',role:'admin',status:'active',email:'test@example.test',name:'Test'};
 const revoked = new Set();
-const env = {GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-google-secret',SESSION_SECRET:secret,DB:{prepare(sql){return {bind(...args){return {
+const env = {GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-google-secret',SESSION_SECRET:secret,DB:{prepare(sql){return {async first(){if(sql.includes('sqlite_master'))return null;throw Error('Unexpected query: '+sql);},bind(...args){return {
 async first(){if(sql.includes('nx_session_revocations')) return revoked.has(args[0])?{token_id:args[0]}:null;
 if(sql.includes('nx_account_access')) return null;
 if(sql.includes('FROM users')) return user;
