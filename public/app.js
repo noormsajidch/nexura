@@ -518,10 +518,24 @@ function pdf(title, headers, rows, {orientation, caption, completedLines, preser
 }
 function actions(name,headers,records){return `<button class="secondary small" data-export="${name}">CSV</button> <button class="secondary small" data-print="${name}">PDF</button>`}
 function bindExports(name,head,rows){$$(`[data-export="${name}"]`).forEach(b=>b.onclick=()=>csv('nexura-'+name,head,rows));$$(`[data-print="${name}"]`).forEach(b=>b.onclick=()=>pdf(name,head,rows))}
-function tabs(names){return `<div class="tabs">${names.map(n=>`<button class="${tab===n?'active':''}" data-tab="${esc(n)}">${tile===6&&n==="To-Do's"?'<span class="nx-todo-warning" aria-hidden="true">⚠️</span> ':''}${esc(nxAppText(n))}</button>`).join('')}</div>`}
+// Keep route keys separate from visible labels (including Staff Listing's empty route).
+function nxFunctionTiles(items,selected,attribute='tab',nested=false){
+ const entries=items.map(item=>Array.isArray(item)?item:[item,item]);
+ const current=entries.find(([value])=>value===selected);
+ const buttons=entries.map(([value,label])=>{
+  const active=value===selected;
+  const warning=attribute==='tab'&&tile===6&&value==="To-Do's"?'<span class="nx-todo-warning" aria-hidden="true">⚠️</span>':'';
+  return `<button type="button" class="nx-function-tile${active?' active':''}" data-${attribute}="${esc(value)}" aria-pressed="${active}">${warning}<span class="nx-function-label">${esc(nxAppText(label))}</span></button>`;
+ }).join('');
+ const headingTag=nested?'h4':'h3';
+ return `<div class="tabs nx-function-tiles${nested?' nx-function-tiles-nested':''}" role="group" aria-label="${esc(nxAppText(nested?'Sub-functions':'Module functions'))}">${buttons}</div>`+
+  (current?`<${headingTag} class="nx-function-heading${nested?' nx-function-heading-nested':''}" data-nx-current-section>${esc(nxAppText(current[1]))}</${headingTag}>`:'');
+}
+function tabs(names){return nxFunctionTiles(names,tab);}
+function nxFocusFunctionTile(attribute){$(`[data-${attribute}][aria-pressed="true"]`)?.focus({preventScroll:true});}
 function bindTabs(){
- $$('[data-tab]').forEach(b=>b.onclick=()=>{tab=(tile===1&&tab===b.dataset.tab)?'':b.dataset.tab;subtab='';if(tile===3)selectedBook='';render()});
- $$('[data-todo-view]').forEach(b=>b.onclick=()=>{subtab=b.dataset.todoView;render();$('[data-todo-view][aria-pressed="true"]')?.focus();});
+ $$('[data-tab]').forEach(b=>b.onclick=()=>{if(tile===1&&tab===b.dataset.tab)return;tab=b.dataset.tab;subtab='';if(tile===3)selectedBook='';render();nxFocusFunctionTile('tab');});
+ $$('[data-todo-view]').forEach(b=>b.onclick=()=>{subtab=b.dataset.todoView;render();nxFocusFunctionTile('todo-view');});
 }
 function main(title,actions='',content=''){
  return `<div class="row"><h2>${esc(nxAppText(title))}</h2><div class="row start">${actions}<details class="nx-module-actions"><summary>Linked Records</summary><div class="panel nx-module-action-list"><div id="nx-workflow-records"></div></div></details></div></div>${content}`;
@@ -546,7 +560,7 @@ function nxRecordAttachmentForm(collection,recordId){
 }
 function dashboardAdminButton(){return '<button class="secondary" type="button" data-dashboard-admin>Admin Tools</button>'}
 function dashboardTabs(){return tabs(['Dashboard',"To-Do's",'Office Assignments','Reports',...(['super_admin','admin','manager','staff'].includes(document.body.dataset.nxRole)?['Guest Visitors']:[])]);}
-function dashboardTile(){if(tab==='Reports')return main('Dashboard','',dashboardTabs()+'<div id="nx-report-inbox"></div>');if(tab==='Office Assignments')return main('Dashboard','',dashboardTabs()+'<div id="nx-office-inbox" class="panel">Loading office assignments…</div>');if(tab==='Guest Visitors'&&['super_admin','admin','manager','staff'].includes(document.body.dataset.nxRole))return main('Dashboard','',dashboardTabs()+'<div id="nx-guest-inbox">Loading guest responses...</div>');if(tab==="To-Do's")return dashboardTodos();if(!tab)tab='Dashboard';return main('Dashboard','<button type="button" class="primary" id="nx-premium-calculator">Premium Calculator</button>'+(window.NexuraTeamAccess?.staffId?' <button type="button" class="secondary" id="nx-my-performance">My Performance / Code Expiry</button> <button type="button" class="secondary" id="nx-criteria-targets">Criteria &amp; Targets</button> <button type="button" class="secondary" id="nx-own-backup">Workspace Backup</button>':''),dashboardTabs()+`<button type="button" class="secondary" id="nx-guest-notice" hidden></button><div id="nx-dashboard-sync"></div><section class="panel" id="nx-global-search"></section><div class="stats">${[['Tasks',db.tasks.length],['Staff',db.staff.length],['Customers',db.customers.filter(client=>!client.deletedAt).length],['Policies',db.policies.length],['Cashbooks',db.cashbooks.filter(book=>!book.deletedAt).length],['Files',db.files.filter(f=>!f.deletedAt).length]].map(([name,count])=>`<div class="stat"><span>${name}</span><strong>${count}</strong></div>`).join('')}</div><section class="panel" id="nx-manual-entry" aria-label="User manual"></section>`)}
+function dashboardTile(){if(tab==='Reports')return main('Dashboard','',dashboardTabs()+'<div id="nx-report-inbox"></div>');if(tab==='Office Assignments')return main('Dashboard','',dashboardTabs()+'<div id="nx-office-inbox" class="panel">Loading office assignments…</div>');if(tab==='Guest Visitors'&&['super_admin','admin','manager','staff'].includes(document.body.dataset.nxRole))return main('Dashboard','',dashboardTabs()+'<div id="nx-guest-inbox">Loading guest responses...</div>');if(tab==="To-Do's")return dashboardTodos();if(!tab)tab='Dashboard';return main('Dashboard','',dashboardTabs()+'<div class="nx-function-tiles nx-function-launches">'+('<button type="button" class="nx-function-tile" id="nx-premium-calculator">Premium Calculator</button>'+(window.NexuraTeamAccess?.staffId?' <button type="button" class="nx-function-tile" id="nx-my-performance">My Performance / Code Expiry</button> <button type="button" class="nx-function-tile" id="nx-criteria-targets">Criteria &amp; Targets</button> <button type="button" class="nx-function-tile" id="nx-own-backup">Workspace Backup</button>':''))+'</div>'+`<button type="button" class="secondary" id="nx-guest-notice" hidden></button><div id="nx-dashboard-sync"></div><section class="panel" id="nx-global-search"></section><div class="stats">${[['Tasks',db.tasks.length],['Staff',db.staff.length],['Customers',db.customers.filter(client=>!client.deletedAt).length],['Policies',db.policies.length],['Cashbooks',db.cashbooks.filter(book=>!book.deletedAt).length],['Files',db.files.filter(f=>!f.deletedAt).length]].map(([name,count])=>`<div class="stat"><span>${name}</span><strong>${count}</strong></div>`).join('')}</div><section class="panel" id="nx-manual-entry" aria-label="User manual"></section>`)}
 function nxMyPerformance(){
  const staff=get('staff',window.NexuraTeamAccess?.staffId);
  if(!staff){alert('Your profile is loading from D1. Please retry after synchronization.');return;}
@@ -560,12 +574,7 @@ function nxMyPerformance(){
 }
 function dashboardTodos(){
  const pending=subtab==='office-pending';
- const viewButtons=[['today',"Today's To-Do's"],['office-pending',"Pending Office To-Do's"]]
-  .map(([view,label])=>{
-   const active=pending===(view==='office-pending');
-   return `<button type="button" data-todo-view="${view}" class="${active?'active':''}" aria-pressed="${active}">${esc(label)}</button>`;
-  }).join('');
- const views=`<div class="tabs nx-todo-views" role="group" aria-label="To-Do's views">${viewButtons}</div>`;
+ const views=nxFunctionTiles([['today',"Today's To-Do's"],['office-pending',"Pending Office To-Do's"]],pending?'office-pending':'today','todo-view',true);
  return main('Dashboard',pending?'':'<button class="primary" data-open-task="">+ Add Diary / Task</button>',
   dashboardTabs()+views+(pending?
    '<section class="panel" aria-labelledby="nx-pending-office-heading"><h3 id="nx-pending-office-heading">Pending Office To-Do’s</h3><div id="nx-pending-office-actions"></div></section>':
@@ -573,8 +582,8 @@ function dashboardTodos(){
 }
 function adminTile(){const names=['Workspace Backup','Promotion Review','Criteria Verification + Diary','User Management','Language Settings',...(document.body.dataset.nxRole==='super_admin'?['D1 Storage']:[])];if(!names.includes(tab))tab=names[0];if(!['super_admin','admin'].includes(document.body.dataset.nxRole)){alert('Unauthorized: Admin Tools require Area Manager or Super Admin.');return main('Admin Tools','','<p>Unauthorized.</p>');}if(tab==='User Management'&&document.body.dataset.nxRole!=='super_admin'){alert('Unauthorized: only Super Admin may manage accounts.');tab=names[0];}const panels={
 'Workspace Backup':`<div class="panel"><h3>Workspace Backup</h3><p class="muted">Import office records, promotion criteria or combined JSON here. Full workspace backup restoration requires separate confirmation.</p><div class="row start"><button class="secondary" onclick="document.querySelector('#backup').click()">Export Backup</button><button class="secondary" onclick="document.querySelector('#import').click()">Import Backup</button></div></div><div class="panel" id="nx-reset-panel" ${document.body.dataset.nxRole==='super_admin'?'':'hidden'}><h3>Reset All Business Data</h3><p class="muted">Permanently removes this account’s business records, tasks and attachments. Login and application settings remain available. Shared workspaces are protected.</p><button type="button" class="danger" id="nx-reset-start">Reset All Business Data</button></div>`,
-'Promotion Review':'<div class="panel"><button class="primary" data-nx-tool="review">Open Promotion Review Dashboard</button> <button class="primary" data-nx-tool="team-review">Promotion Review By Team</button></div>',
-'Criteria Verification + Diary':'<div class="panel"><button class="primary" data-nx-tool="verification">Open Criteria Verification + Diary</button></div>',
+'Promotion Review':'<div class="nx-function-tiles nx-function-launches"><button type="button" class="nx-function-tile" data-nx-tool="review">Open Promotion Review Dashboard</button><button type="button" class="nx-function-tile" data-nx-tool="team-review">Promotion Review By Team</button></div>',
+'Criteria Verification + Diary':'<div class="nx-function-tiles nx-function-launches"><button type="button" class="nx-function-tile" data-nx-tool="verification">Open Criteria Verification + Diary</button></div>',
 'D1 Storage':'<section class="panel"><h3>D1 Database Storage</h3><p>Live database size and estimated remaining capacity on the Cloudflare Free plan.</p><button type="button" class="primary" id="nx-storage-check">Check Storage</button><div id="nx-storage-result" role="status"></div></section>',
 'Language Settings':`<section class="panel"><h3>${esc(nxAppText('Language Settings'))}</h3><form id="nx-language-form">${select('language','Language Settings',option('en','English')+option('ur','اردو'))}</form></section>`,
 'User Management':'<div class="panel"><h3>Account Management</h3><p class="muted">Super Admin links each Google account to a verified staff designation and its permitted team. Use Access Settings to set an office position, block access or archive an account.</p><div id="nx-account-management"><button type="button" class="secondary" id="nx-load-accounts">Manage Accounts</button></div></div>'};return main('Admin Tools','',tabs(names)+panels[tab])}
@@ -798,8 +807,8 @@ function hierarchyOrderedStaff(){
  db.staff.filter(s=>!seen.has(s.id)).sort(codeOrder).forEach(s=>out.push(s));
  return out;
 }
-function staff(){const t=['Hierarchy / Transfers','Targets / Performance / Criteria','Attendance and Leaves'];const actions=(!tab&&nxCanManageTeam()?`<button class="primary" data-open-staff="">+ Add Staff</button>`:'')+(nxCanRecordPreviousPerformance()?' <button type="button" class="primary" id="nx-add-previous-performance">+ Add Previous Performance</button>':'');return main('Staff / Team',actions,tabs(t)+(tab===t[0]?`<div class="panel">${tabs2(['Assign Staff Managers','Transfer / Attachment - De Attachment','Hierarchy Check'])}<div id="staffMove"></div></div>`:tab===t[1]?`<div class="panel">${tabs2(['Criteria','Target','Previous Performance'])}<div id="staffTargets"></div></div>`:tab===t[2]?`<div class="panel"><h3>Attendance and Leaves</h3><p class="muted">Reserved for future implementation, as approved. No forms or buttons.</p></div>`:'')+(tab?'':`<div class="panel"><div class="row"><h3>Staff / Team</h3><span class="muted" id="staffCount"></span></div><div class="row start"><label style="flex:1;min-width:200px">Live Search<input id="staffSearch" type="search" placeholder="Live Search"></label></div><div class="row start" style="margin:12px 0"><button class="secondary small" id="nx-hierarchy-audit">Check Hierarchy</button><button class="secondary small" id="staffCsv">Download CSV</button><button class="secondary small" id="staffPdf">Print / Save PDF</button></div><div id="staffListing"></div></div>`))}
-function tabs2(names){return `<div class="tabs">${names.map(n=>`<button data-subtab="${esc(n)}" class="${subtab===n?'active':''}">${esc(n)}</button>`).join('')}</div>`}
+function staff(){const t=['Hierarchy / Transfers','Targets / Performance / Criteria','Attendance and Leaves'];const actions=(!tab&&nxCanManageTeam()?`<button class="primary" data-open-staff="">+ Add Staff</button>`:'')+(nxCanRecordPreviousPerformance()?' <button type="button" class="primary" id="nx-add-previous-performance">+ Add Previous Performance</button>':'');return main('Staff / Team',actions,tabs([['','Staff Listing'],...t])+(tab===t[0]?`<div class="panel">${tabs2(['Assign Staff Managers','Transfer / Attachment - De Attachment','Hierarchy Check'])}<div id="staffMove"></div></div>`:tab===t[1]?`<div class="panel">${tabs2(['Criteria','Target','Previous Performance'])}<div id="staffTargets"></div></div>`:tab===t[2]?`<div class="panel"><h3>Attendance and Leaves</h3><p class="muted">Reserved for future implementation, as approved. No forms or buttons.</p></div>`:'')+(tab?'':`<div class="panel"><div class="row"><h3>Staff / Team</h3><span class="muted" id="staffCount"></span></div><div class="row start"><label style="flex:1;min-width:200px">Live Search<input id="staffSearch" type="search" placeholder="Live Search"></label></div><div class="row start" style="margin:12px 0"><button class="secondary small" id="nx-hierarchy-audit">Check Hierarchy</button><button class="secondary small" id="staffCsv">Download CSV</button><button class="secondary small" id="staffPdf">Print / Save PDF</button></div><div id="staffListing"></div></div>`))}
+function tabs2(names){return nxFunctionTiles(names,subtab,'subtab',true);}
 function nxCanManageTeam(){
  return !document.body.classList.contains('nx-session-locked')&&['super_admin','admin','manager'].includes(document.body.dataset.nxRole);
 }
@@ -1232,7 +1241,7 @@ $('#staffCount').textContent=arr.length+' / '+db.staff.length+' staff';
 $$('[data-staff-profile]').forEach(b=>b.onclick=()=>staffProfile(b.dataset.staffProfile));$$('[data-open-staff]').forEach(b=>b.onclick=()=>staffForm(b.dataset.openStaff));$$('[data-add-performance]').forEach(b=>b.onclick=()=>performanceForm(b.dataset.addPerformance));
 const report=nxExpandedExport(head,rows,arr,extra);$('#staffCsv').onclick=()=>nxUseSelectedReport('#staffListing','csv',()=>csv('nexura-staff-team',report.headers,report.rows));$('#staffPdf').onclick=()=>nxUseSelectedReport('#staffListing','print',()=>pdf('Staff / Team',report.headers,report.rows));};
 controls.forEach(k=>{const e=$('#'+k);if(e){e.oninput=e.type==="search"?window.NexuraWorkPerf.debounce(draw):null;e.onchange=draw}});if($('#staffListing'))draw();
-$$('[data-subtab]').forEach(b=>b.onclick=()=>{subtab=subtab===b.dataset.subtab?'':b.dataset.subtab;render()});
+$$('[data-subtab]').forEach(b=>b.onclick=()=>{if(subtab===b.dataset.subtab)return;subtab=b.dataset.subtab;render();nxFocusFunctionTile('subtab');});
 const move=$('#staffMove'),targets=$('#staffTargets');
 if(move&&subtab){if(subtab==='Hierarchy Check')renderHierarchyCheck(move);else renderStaffHierarchy(move);}
 const hierarchyCheck=$('#nx-hierarchy-audit');if(hierarchyCheck)hierarchyCheck.onclick=()=>{tab='Hierarchy / Transfers';subtab='Hierarchy Check';render();};
@@ -1250,9 +1259,9 @@ function nxCriteriaTargetsPanel(host,isTarget){
 }
 function nxOpenCriteriaTargets(isTarget=false){
  if(!window.NexuraTeamAccess&&!nxCanEditCriteria())return;
- $('#modalBody').innerHTML=nxCloseMarkup+'<h2>Criteria &amp; Targets</h2><div class="row start"><button type="button" class="secondary" id="nx-view-criteria">Promotion Criteria</button><button type="button" class="secondary" id="nx-view-targets">Targets</button></div><div id="nx-criteria-target-list"></div>';
+ $('#modalBody').innerHTML=nxCloseMarkup+'<h2>Criteria &amp; Targets</h2><div class="nx-function-tiles nx-function-tiles-nested" role="group" aria-label="Criteria and Targets"><button type="button" class="nx-function-tile" id="nx-view-criteria">Promotion Criteria</button><button type="button" class="nx-function-tile" id="nx-view-targets">Targets</button></div><div id="nx-criteria-target-list"></div>';
  $('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;
- const show=target=>{nxCriteriaTargetsPanel($('#nx-criteria-target-list'),target);};
+ const show=target=>{for(const [id,active] of [['nx-view-criteria',!target],['nx-view-targets',target]]){const button=$('#'+id);button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}nxCriteriaTargetsPanel($('#nx-criteria-target-list'),target);};
  $('#nx-view-criteria').onclick=()=>show(false);$('#nx-view-targets').onclick=()=>show(true);show(isTarget);
 }
 

@@ -1,6 +1,7 @@
 'use strict';
 const nxUrdu={
  'Dashboard':'مرکزی صفحہ','Diary / Tasks':'ڈائری / کام','Staff / Team':'عملہ / ٹیم',
+ 'Staff Listing':'عملے کی فہرست','Module functions':'ماڈیول کے امور','Sub-functions':'ذیلی امور',
  'Customers / Clients':'صارفین / گاہک','Finance':'مالیات','File Management':'فائلوں کا انتظام',
  'Admin Tools':'انتظامی امور',"To-Do's":'کاموں کی فہرست',"Today's To-Do's":'آج کے کام',
  "Pending Office To-Do's":'زیر التوا دفتری کام','Office Assignments':'دفتری ذمہ داریاں',
