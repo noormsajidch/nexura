@@ -8,7 +8,7 @@ const nxUrdu={
  'Guest Visitors':'مہمان','Archived Tasks':'محفوظ شدہ کام','Premium Reminders':'پریمیم کی یاد دہانیاں',
  'Workspace Backup':'ورک اسپیس بیک اپ','Promotion Review':'ترقی کا جائزہ',
  'Criteria Verification + Diary':'معیار کی تصدیق اور ڈائری','User Management':'صارفین کا انتظام',
- 'Language Settings':'زبان کی ترتیبات','Cashbooks':'کیش بکس','Payment Reminder':'ادائیگی کی یاد دہانی',
+ 'Custom Fields & Form Designer':'حسب ضرورت فیلڈز اور فارم ڈیزائن','Language Settings':'زبان کی ترتیبات','Cashbooks':'کیش بکس','Payment Reminder':'ادائیگی کی یاد دہانی',
  'Overview':'جائزہ','Transfers':'رقم کی منتقلی','File Records':'فائل ریکارڈز','Archived Files':'محفوظ شدہ فائلیں',
  'Head Office Dispatch':'مرکزی دفتر کو روانگی','Custom Lists':'حسب ضرورت فہرستیں','Reference Library':'حوالہ جاتی لائبریری',
  'Policy Records':'پالیسی ریکارڈز','Proposal Dashboard':'تجاویز کا خلاصہ','Case Tracking':'کیس کی پیش رفت',

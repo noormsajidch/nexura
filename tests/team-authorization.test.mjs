@@ -25,7 +25,7 @@ function adapter(sql){
 async function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,google_sub TEXT,email TEXT UNIQUE,name TEXT,role TEXT,status TEXT);
  CREATE TABLE tasks(id TEXT PRIMARY KEY,owner_id TEXT,title TEXT,description TEXT,status TEXT,due_date TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,task_data TEXT);`);
- for(const name of ['0003_task_revisions','0004_session_revocations','0005_account_records','0006_cloud_files','0007_business_reset','0009_record_collections','0011_workflow_collections','0012_office_access','0014_team_access'])sql.exec(await load('migrations/'+name+'.sql'));
+ for(const name of ['0003_task_revisions','0004_session_revocations','0005_account_records','0006_cloud_files','0007_business_reset','0009_record_collections','0011_workflow_collections','0012_office_access','0014_team_access','0017_custom_fields'])sql.exec(await load('migrations/'+name+'.sql'));
  const addUser=(id,role)=>sql.prepare("INSERT INTO users VALUES(?,?,?,?,?,'active')").run(id,id+'-sub',id+'@test.example',id,role);
  for(const [id,role] of [['root','super_admin'],['am-a','admin'],['am-b','admin'],['ssm-a','manager'],['sm-a','manager'],['sr-a','staff'],['sr-b','staff'],['unlinked','staff'],['legacy','viewer']])addUser(id,role);
  const put=(collection,record,owner='root')=>sql.prepare("INSERT INTO nx_account_records VALUES(?,?,?,?,1)").run(owner,collection,record.id,JSON.stringify(record));
@@ -269,4 +269,57 @@ test('Super Admin verified Google login transfer preserves owner ID, denies mism
   const active=await request('root','/api/cloud/records?collection=customers','GET',null,{Cookie:newCookie});assert.equal(active.status,200,await active.clone().text());
   assert.equal((await callback(state)).headers.get('Location'),'/?auth_error=login_transfer_failed');
  }finally{globalThis.fetch=previousFetch;}
+});
+
+test('Custom Field Designer: global and own-area definitions, cross-area/role write denial, scalar validation and archived data retention',async()=>{
+ const {write,get,request,sql}=await fixture();
+ const def=(key,areaId,kind='customers',type='text',extra={})=>({id:'cf_'+key,kind,type,label:key,areaId,order:100,required:false,showTable:true,archived:false,options:[],defaultValue:'',...extra});
+ const global=def('global',''),a=def('areaA','amA'),b=def('areaB','amB');
+ assert.equal((await write('root','customFieldDefs',global)).status,200);
+ assert.equal((await write('am-a','customFieldDefs',a)).status,200);
+ assert.equal((await write('am-b','customFieldDefs',b)).status,200);
+ assert.deepEqual(await get('sr-a','customFieldDefs'),['cf_areaA','cf_global']);
+ assert.deepEqual(await get('ssm-a','customFieldDefs'),['cf_areaA','cf_global']);
+ assert.deepEqual(await get('sr-b','customFieldDefs'),['cf_areaB','cf_global']);
+ assert.equal((await write('sr-a','customFieldDefs',def('denied','amA'))).status,403);
+ assert.equal((await write('sm-a','customFieldDefs',def('denied2','amA'))).status,403);
+ assert.equal((await write('am-a','customFieldDefs',def('forged','amB'))).status,403);
+ assert.equal((await write('am-a','customFieldDefs',{...global,label:'Hacked global'},1)).status,403);
+ assert.equal((await write('am-a','customFieldDefs',{...a,type:'number'},1)).status,400);
+ const current={id:'customerA',staff:'srA',name:'A private client'};
+ assert.equal((await write('sr-a','customers',{...current,nxCustomValues:{cf_areaB:'not allowed'}},1)).status,403);
+ assert.equal((await write('sr-a','customers',{...current,nxCustomValues:{cf_global:'Shared',cf_areaA:'Private area'}},1)).status,200);
+ assert.equal((await write('sr-a','customers',{...current,nxCustomValues:{cf_global:{nested:'invalid'}}},2)).status,400);
+ const stored=()=>JSON.parse(sql.prepare("SELECT data_json FROM nx_account_records WHERE owner_id='root' AND collection='customers' AND record_id='customerA'").get().data_json);
+ assert.equal(stored().nxCustomValues.cf_areaA,'Private area');
+ assert.equal((await write('am-a','customFieldDefs',{...a,archived:true},1)).status,200);
+ assert.equal((await write('sr-a','customers',{...current,nxCustomValues:{cf_areaA:'rewrite archived'}},2)).status,400);
+ assert.equal((await write('sr-a','customers',{...current,name:'Updated by older device'},2)).status,200);
+ assert.equal(stored().nxCustomValues.cf_areaA,'Private area');
+ assert.equal((await write('root','customers',{...current,name:'Root update'},3)).status,200);
+ assert.equal(stored().nxCustomValues.cf_areaA,'Private area');
+ assert.equal((await write('root','customers',{...current,nxCustomValues:{cf_areaB:'wrong area'}},4)).status,403);
+ const defs=await request('sr-b','/api/cloud/records?collection=customFieldDefs');
+ assert.doesNotMatch(await defs.text(),/Private area|cf_areaA/);
+});
+test('numeric formulas are restricted to existing numeric operands; tasks and nested proposals validate custom fields',async()=>{
+ const {write,request,sql}=await fixture();
+ const def=(id,kind,type,extra={})=>({id:'cf_'+id,kind,type,label:id,areaId:'amA',order:100,required:false,showTable:true,archived:false,options:[],defaultValue:'',...extra});
+ assert.equal((await write('am-a','customFieldDefs',def('num1','tasks','number'))).status,200);
+ assert.equal((await write('am-a','customFieldDefs',def('num2','tasks','number'))).status,200);
+ assert.equal((await write('am-a','customFieldDefs',def('unsafe','tasks','formula',{left:'cf_num1',right:'cf_num2',operator:'eval()'}))).status,400);
+ assert.equal((await write('am-a','customFieldDefs',def('total','tasks','formula',{left:'cf_num1',right:'cf_num2',operator:'+'}))).status,200);
+ const task={id:'taskAAAA',staff:'srA',title:'taskAAAA',status:'Planned',nxCustomValues:{cf_num1:0,cf_num2:3}};
+ // The existing scoped task API stores the same validated scalar map as business records.
+ const endpoint='/api/tasks/v2';
+ const put=async task_data=>request('sr-a',endpoint,'PUT',{id:task_data.id,revision:1,task_data});
+ // Verify actual task API route, not just frontend form handling.
+ assert.equal((await put({...task,nxCustomValues:{cf_total:3}})).status,400);
+ assert.equal((await put(task)).status,200);
+ assert.deepEqual(JSON.parse(sql.prepare("SELECT task_data FROM tasks WHERE id='taskAAAA'").get().task_data).nxCustomValues,{cf_num1:0,cf_num2:3});
+ assert.equal((await write('am-a','customFieldDefs',def('proposal','proposals','dropdown',{options:['A','B']}))).status,200);
+ const client={id:'customerA',staff:'srA',name:'A',proposals:[{id:'proposal1',nxCustomValues:{cf_proposal:'C'}}]};
+ assert.equal((await write('sr-a','customers',client,1)).status,400);
+ client.proposals[0].nxCustomValues.cf_proposal='A';
+ assert.equal((await write('sr-a','customers',client,1)).status,200);
 });

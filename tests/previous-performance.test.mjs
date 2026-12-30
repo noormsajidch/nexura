@@ -32,11 +32,11 @@ function fixture(entries=[],permission=true){
  const fieldFor=name=>{if(!controls.has(name))controls.set(name,{value:''});return controls.get(name);};
  const elements=new Proxy({namedItem:fieldFor},{get:(obj,k)=>k in obj?obj[k]:fieldFor(k)});
  const form={elements};
- const fn=new Function('db','nxCanRecordPreviousPerformance','get','staffOptions','option','select','field','note','periodMetrics','modal','$','now','alert','add','update',functionLine('performanceForm')+';return performanceForm;')(
+ const fn=new Function('db','nxCanRecordPreviousPerformance','get','staffOptions','option','select','field','note','periodMetrics','nxCustomModal','$','now','alert','add','update',functionLine('performanceForm')+';return performanceForm;')(
  db,()=>permission,(collection,id)=>db[collection].find(r=>r.id===id),
  ()=>people.map(p=>p.id).join('|'),(value,label)=>value+' '+label,
  (name,label,options)=>name+' '+label+' '+options,(name,label)=>name+' '+label,(name,label)=>name+' '+label,
- [],(title,markup,submit)=>{opened={title,markup,submit};},()=>form,()=> '2026-12-26',msg=>errors.push(msg),
+ [],(kind,record,title,markup,submit)=>{opened={title,markup,submit};},()=>form,()=> '2026-12-26',msg=>errors.push(msg),
  (collection,fields)=>db[collection].push({id:'new',...fields}),
  (collection,id,fields)=>Object.assign(db[collection].find(r=>r.id===id),fields)
  );

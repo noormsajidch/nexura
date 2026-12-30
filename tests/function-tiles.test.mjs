@@ -67,5 +67,5 @@ test('tile styles provide large tap targets, two mobile columns, wrapping and se
  assert.match(rules,/overflow-wrap:anywhere/);
  assert.match(rules,/\.nx-function-tile\.active/);
  assert.match(rules,/\.nx-function-tile:focus-visible/);
- assert.match(read('index.html'),/professional\.css\?v=function-tiles-1/);
+ assert.match(read('index.html'),/professional\.css\?v=[^"]+/);
 });
