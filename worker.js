@@ -2285,7 +2285,7 @@ const nexuraWorker = {
         const renew=request.headers.get("X-Nexura-Active")==="1" && age<IDLE_SECONDS && (session.absoluteExp??now+SESSION_SECONDS)>now && (!session.idleExp||now+IDLE_SECONDS-age>session.idleExp+5||session.exp-now<SESSION_SECONDS-300);
         const headers=renew?{"Set-Cookie":makeCookie(SESSION_COOKIE,await createSession(user,env.SESSION_SECRET,session,age),Math.min(SESSION_SECONDS,(session.absoluteExp??now+SESSION_SECONDS)-now))}:{};
         const team=await nxTeamContext(env.DB,user,true);
-        const teamAccess=team&&!team.denied?{staffId:team.root.id,designation:team.root.designation,version:team.link.version,areaId:team.areaId,epoch:team.link.epoch}:null;
+        const teamAccess=team&&!team.denied?{staffId:team.root.id,designation:team.root.designation,version:team.link.version,areaId:team.areaId,epoch:team.link.epoch,reportingChannel:nxTeamChannel(team,team.root.id)}:null;
         return reply({
           authenticated: true,
           teamAccess,

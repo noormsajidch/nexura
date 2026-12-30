@@ -45,7 +45,7 @@ window.NexuraNavigation=Object.freeze({checkpoint,backToLists(){
 render=function(){previousRender();checkpoint();};
 function restore(r,state){
  if(!r)return;
- if(r.tile===5&&!['admin','super_admin'].includes(document.body.dataset.nxRole))r={...initial,tile:6,tab:'Dashboard',subtab:''};
+ if(r.tile===5&&!['admin','super_admin'].includes(document.body.dataset.nxRole))r={...initial,tile:6,tab:null,subtab:''};
  restoring=true;try{({tile,tab,subtab,selectedStaff,selectedBook,selectedClientStaff}=r);window.NexuraClientProfile?.clearReturn();window.NexuraStaffProfile?.clearReturn();modalEl.classList.add('hidden');wasOpen=false;window.NexuraOfficeTools?.restoreRoute(r.office);render();last=route();
  for(const [key,value] of Object.entries(state?.inputs||{})){
   const input=document.getElementById(key);
@@ -75,7 +75,7 @@ window.addEventListener('popstate',()=>{
  if(isOpen()&&window.NexuraStaffProfile?.hasReturn()&&equal(state.route,route())){
   window.NexuraStaffProfile.returnToStaff();put('modal',route());return;
  }
- if(state.kind==='boundary'){restore({...initial,tile:6,tab:'Dashboard',subtab:''});put('page',route());return;}
+ if(state.kind==='boundary'){restore({...initial,tile:6,tab:null,subtab:''});put('page',route());return;}
  if(state.kind==='modal'){restore(state.route,state);put('page',route(),true);return;}
  restore(state.route,state);
 });
