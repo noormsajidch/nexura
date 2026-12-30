@@ -357,7 +357,12 @@ function issue(c,paymentId='',onIssued=null){if(!can()||(onIssued&&get('staff',c
  const before={...c},oldPolicies=db.policies,oldEvents=db.events,oldRenewals=db.renewals;
  let policy=existing;const stamp=new Date().toISOString(),channel=p?.channel?.some(x=>x.id===c.staff)?p.channel:chain(c);
  if(!policy){const proposal=proposals(c).find(x=>x.id===p?.proposalId);policy={...d,id:id(),number:d.number.trim(),customer:c.id,staff:c.staff,source:'issued',plan:proposal?.plan||c.plan||'',name:c.name,guardianName:c.guardianName,phone:c.phone,address:c.address,hierarchySnapshot:channel.map(x=>x.name+' ('+x.code+')').join(' / '),channel,due:anniversary(d.risk,1),dueSchedule:Array.from({length:+d.term},(_,i)=>anniversary(d.risk,i+1)),createdAt:stamp};db.policies=[...oldPolicies,policy];db.events=[...oldEvents,{id:id(),kind:'business',policy:policy.id,staff:c.staff,amount:d.premium,risk:d.risk,createdAt:stamp,channel}];}
- else{if(!p){alert('Create a submission first for renewal tracking');return false;}if(db.renewals.some(x=>x.paymentId===p.id)){alert('Payment already credited; reconcile the submission before retrying');return false;}db.renewals=[...oldRenewals,{id:id(),policy:policy.id,staff:policy.staff,amount:d.premium,date:d.receiptDate,category:d.premiumCategory,paymentId:p.id,createdAt:stamp,channel:policy.channel}];}
+ else{if(!p){alert('Create a submission first for renewal tracking');return false;}if(db.renewals.some(x=>x.paymentId===p.id)){alert('Payment already credited; reconcile the submission before retrying');return false;}
+ const reminder=window.NexuraPremiumReminders,expected=reminder?.currentDue(policy);
+ // Posting and advancing the reminder are distinct: partial/unallocated payments
+ // must not accidentally mark the next installment as paid.
+ if(expected){const patch=reminder.confirmCompletion(policy,expected,true);if(patch){policy={...policy,...patch};db.policies=oldPolicies.map(item=>item.id===policy.id?policy:item);}}
+ db.renewals=[...oldRenewals,{id:id(),policy:policy.id,staff:policy.staff,amount:d.premium,date:d.receiptDate,category:d.premiumCategory,paymentId:p.id,createdAt:stamp,channel:policy.channel}];}
  if(p)c.payments=rows(c,'payments').map(x=>x.id===p.id?{...x,policyId:policy.id,postedAt:stamp}:x);
  c.stage=stages[3];c.submissionAmount=payments(c).filter(x=>!x.policyId).reduce((n,x)=>n+Number(x.amount),0);c.submissionChecked=payments(c).some(x=>!x.policyId);c.history=[...(c.history||[]),{date:stamp,event:'Posted '+d.premiumCategory+' — '+policy.number}];
  if(!save()){db.policies=oldPolicies;db.events=oldEvents;db.renewals=oldRenewals;Object.assign(c,before);return false;}
