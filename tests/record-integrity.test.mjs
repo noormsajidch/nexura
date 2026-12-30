@@ -34,3 +34,36 @@ test('sync decisions preserve conflicts and unapproved local-only records',()=>{
  assert.equal(decide(null,r,r,false),'local-missing');
  assert.equal(decide(r.record,r,null,false),'matching');
 });
+
+const merge=ctx.window.NexuraRecordSync.mergeCustomRow;
+const base={id:'entry1',listId:'list1',completed:'No',values:{name:'Sara',amount:'100',note:''}};
+const edited={...base,values:{...base.values,amount:'125'}};
+const remoteEdit={...base,values:{...base.values,note:'Checked'}};
+test('independent custom-list fields merge, same field and deletion are held for review',()=>{
+ assert.deepEqual(JSON.parse(JSON.stringify(merge(base,edited,remoteEdit))),{...base,values:{name:'Sara',amount:'125',note:'Checked'}});
+ assert.equal(merge(base,edited,{...base,values:{...base.values,amount:'200'}}),null);
+ assert.equal(merge(base,edited,{...base,deletedAt:'2026-12-31'}),null);
+ assert.equal(merge(base,{...edited,archivedAt:'2026-12-31'},remoteEdit),null);
+ assert.equal(merge(base,edited,{...remoteEdit,listId:'another-list'}),null);
+ assert.equal(decide({...base,deletedAt:'now'}, {record:remoteEdit,revision:2},{record:base,revision:1},false),'conflict');
+});
+test('custom-list sync uses latest server revision for a verified three-way merge and rebases edits during upload',async()=>{
+ const clone=x=>JSON.parse(JSON.stringify(x)),key='test:cloud-bases-v1';
+ const store=new Map([[key,JSON.stringify({customRows:{entry1:{record:base,revision:1}}})]]);
+ const cache={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ const collections=['staff','customers','policies','criteria','targets','cashbooks','transactions','files','movements','renewals','events','attachments','performanceEntries','dispatches','customLists','customRows','taskOccurrences','workflowLinks','customFieldDefs'];
+ const db=Object.fromEntries(collections.map(c=>[c,[]]));db.customRows=[clone(edited)];let posted,revision=2;
+ const document={hidden:false,body:{dataset:{nxRole:'super_admin'},classList:{contains:()=>false}},addEventListener(){},getElementById:()=>null};
+ const window={NexuraScopedReady:true,addEventListener(){},NexuraWorkPerf:{yieldUI:async()=>{},requestRefresh(){}}};
+ const context={db,window,document,navigator:{onLine:true},nxAccount:{key:()=> 'test',cache,write(){}},AbortSignal,URL,setTimeout,queueMicrotask,fetch:async (url,opts)=>{
+  const collection=new URL(url,'https://example.test').searchParams.get('collection');
+  if(opts.method==='POST'){posted=JSON.parse(opts.body);assert.equal(posted.revision,revision);revision++;db.customRows[0].values.name='Saira';return {ok:true,json:async()=>({ok:true,id:'entry1',revision})};}
+  return {ok:true,json:async()=>({ok:true,records:collection==='customRows'?[{id:'entry1',revision,data_json:JSON.stringify(remoteEdit)}]:[],next_cursor:null})};
+ }};
+ vm.runInNewContext(await load('public/record-cloud-sync.js'),context);
+ await window.NexuraRecordSync.refresh();
+ assert.equal(posted.record.values.note,'Checked');assert.equal(posted.record.values.amount,'125');
+ assert.equal(db.customRows[0].values.name,'Saira');assert.equal(db.customRows[0].values.note,'Checked');
+ assert.equal(JSON.parse(store.get(key)).customRows.entry1.revision,3);
+ assert.equal(JSON.parse(store.get(key)).customRows.entry1.record.values.name,'Sara');
+});

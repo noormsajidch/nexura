@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=quick-actions-1">
+<link rel="stylesheet" href="professional.css?v=live-workspace-1">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -123,6 +123,7 @@ body.nx-session-locked #modal {
   <small id="nx-sync-feedback" role="status"></small>
 </section>
     <button class="secondary" id="nx-admin" type="button" hidden style="display:none!important">Admin</button>
+    <span id="nx-live-status" class="nx-live-status" role="status" aria-live="polite">Checking D1…</span>
     <button id="nx-logout" type="button">Sign Out</button>
   </div>
 </header>
@@ -165,8 +166,8 @@ body.nx-session-locked #modal {
 <script src="custom-fields.js?v=1"></script>
 <script src="record-columns.js?v=quick-actions-1"></script>
 <script src="premium-reminders.js?v=quick-actions-1"></script>
-<script src="app.js?v=quick-actions-1"></script>
-<script src="workspace-ui.js?v=fusion-performance-1"></script>
+<script src="app.js?v=live-workspace-1"></script>
+<script src="workspace-ui.js?v=live-workspace-1"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=quick-actions-1"></script>
 <script src="promotion-review.js?v=team-scope-1"></script>
@@ -174,7 +175,7 @@ body.nx-session-locked #modal {
 <script src="promotion-team-review.js?v=team-scope-1"></script>
 <script src="tile1-diary-premiums.js?v=single-reminder-1"></script>
 <script src="report-pdf.js?v=nexura-plus-1"></script>
-<script src="reports-upgrade.js?v=all-fields-1"></script>
+<script src="reports-upgrade.js?v=live-workspace-1"></script>
 <script src="staff-enhancements.js?v=nexura-plus-1"></script>
 
 
@@ -182,19 +183,19 @@ body.nx-session-locked #modal {
 <script src="task-sync-v2.js?v=16"></script>
 <script src="task-upload-engine.js?v=nx-17"></script>
 <script src="cloud-files.js?v=team-scope-2"></script>
-<script src="record-cloud-sync.js?v=custom-fields-1"></script>
-<script src="task-sync-review.js?v=team-scope-1"></script>
+<script src="record-cloud-sync.js?v=live-workspace-1"></script>
+<script src="task-sync-review.js?v=live-workspace-1"></script>
 <script src="sync-panel.js?v=team-scope-1"></script>
 <script src="dashboard-ui.js?v=fusion-performance-1"></script>
 <script src="business-reset.js?v=nexura-plus-1"></script>
 <script src="mobile-record-cards.js?v=balanced-action-cards-1"></script>
 <script src="account-management.js?v=login-transfer-2"></script>
 <script src="report-identity.js?v=fusion-performance-1"></script>
-<script src="office-tools.js?v=balanced-action-cards-1"></script>
-<script src="global-search.js?v=fusion-performance-1"></script>
-<script src="staff-profile.js?v=quick-actions-1"></script>
+<script src="office-tools.js?v=live-workspace-1"></script>
+<script src="global-search.js?v=live-workspace-1"></script>
+<script src="staff-profile.js?v=live-workspace-1"></script>
 <script src="ratebook-engine.js?v=workspace-refinements-1"></script>
-<script src="client-profile.js?v=quick-actions-1"></script>
+<script src="client-profile.js?v=live-workspace-1"></script>
 <script src="navigation-history.js?v=tile-toggle-channel-1"></script>
 <script src="reference-library.js?v=all-fields-1"></script>
 <script src="guest-inbox.js?v=all-fields-1"></script>
@@ -203,7 +204,7 @@ body.nx-session-locked #modal {
 <script src="finance-overview.js?v=1"></script>
 <script src="daily-todo-reminder.js?v=quick-actions-1"></script>
 <dialog id="nx-manual-dialog" aria-labelledby="nx-manual-title"></dialog>
-<script src="user-manual.js?v=tile-toggle-channel-1"></script>
+<script src="user-manual.js?v=live-workspace-1"></script>
 <script>
 // NEXURA+ Security Patch 05
 (function () {
@@ -233,7 +234,19 @@ body.nx-session-locked #modal {
       userId = decodeURIComponent(meta.content);
   } catch {}
 
-  let accountChanged = !userId;
+  let accountChanged = !userId,tabLockHeld=false,releaseTabLock=null;
+  async function claimTab(){
+    if(nxAccount.teamVersion||!navigator.locks||tabLockHeld)return true;
+    return new Promise(resolve=>{
+      navigator.locks.request(nxAccount.key('records')+':writer',{ifAvailable:true},lock=>{
+        if(!lock){resolve(false);return;}
+        tabLockHeld=true;resolve(true);
+        return new Promise(release=>{releaseTabLock=()=>{tabLockHeld=false;release();};});
+      }).catch(()=>resolve(false));
+    });
+  }
+  // Reload a restored page rather than reusing a potentially stale cache.
+
 
   function lock(message) {
     window.NexuraManual?.lock();
@@ -338,6 +351,10 @@ body.nx-session-locked #modal {
       const expectedVersion=nxAccount.teamVersion||'';
       const actualVersion=['admin','manager','staff'].includes(data.user.role)?(data.teamAccess?.version||'unlinked'):'';
       if(expectedVersion!==actualVersion){lock('Staff access changed. Reloading…');location.reload();return false;}
+      if(!nxAccount.teamVersion&&!tabLockHeld&&navigator.locks){
+        if(!await claimTab()){lock("Another tab is using this workspace");const screen=document.getElementById("nx-session-screen");screen.hidden=false;screen.querySelector("h2").textContent="Workspace already open";screen.querySelector("p").textContent="Close the other NEXURA+ tab, then retry. This protects pending offline records.";screen.querySelector("button").textContent="Retry";screen.querySelector("button").onclick=()=>checkSession(true);return false;}
+        if(JSON.stringify(nxAccount.read('records',{}))!==JSON.stringify(nxStored)){location.reload();return false;}
+      }
       const role=data.teamDenied?'unlinked':data.user.role;
       const priorScope=window.NexuraTeamAccess;
       window.NexuraTeamAccess=data.teamAccess||null;
@@ -356,7 +373,7 @@ body.nx-session-locked #modal {
       }
 
       email.textContent = data.user.name || data.user.email;
-      try{window.NexuraReportIdentity?.setUser(data.user);queueMicrotask(()=>window.NexuraGuests?.refresh());}catch(error){console.error("Account profile:",error);}
+      try{window.NexuraReportIdentity?.setUser(data.user);if(firstVerified||roleChanged)queueMicrotask(()=>window.NexuraGuests?.refresh());}catch(error){console.error("Account profile:",error);}
       document.getElementById("nx-admin").hidden = !["super_admin","admin"].includes(data.user.role);
       try{window.NexuraDashboard?.place();}catch(error){console.error('Dashboard layout:',error);}
 
@@ -366,7 +383,7 @@ body.nx-session-locked #modal {
           "nx-session-locked"
         );
         if(roleChanged)render();
-        if(!["viewer","unlinked"].includes(role)&&(firstVerified||scopeChanged||data.syncVersion!==lastSyncVersion||Date.now()-lastBackgroundSync>=(data.syncVersion?300000:120000))){
+        if(!["viewer","unlinked"].includes(role)&&(firstVerified||scopeChanged||data.syncVersion!==lastSyncVersion||window.NexuraRecordSync?.retryDue()||window.NexuraTaskReview?.retryDue?.()||Date.now()-lastBackgroundSync>=(data.syncVersion?300000:120000))){
           lastBackgroundSync=Date.now();lastSyncVersion=data.syncVersion;
           setTimeout(()=>{if(document.body.classList.contains("nx-session-locked"))return;
             for(const engine of [window.NexuraTaskReview,window.NexuraRecordSync])Promise.resolve().then(()=>engine?.refresh()).catch(error=>console.error("Sync check:",error));
@@ -454,6 +471,9 @@ body.nx-session-locked #modal {
     checkSession(true);
   });
 
+  window.addEventListener("storage",event=>{
+    if(!nxAccount.teamVersion&&event.key===nxAccount.key('records')&&event.newValue!==null&&verified){accountChanged=true;lock("Workspace updated in another tab");const screen=document.getElementById("nx-session-screen");screen.hidden=false;screen.querySelector("h2").textContent="Workspace changed in another tab";screen.querySelector("p").textContent="Reload to avoid replacing another tab's changes.";screen.querySelector("button").textContent="Reload";screen.querySelector("button").onclick=()=>location.reload();}
+  });
   window.addEventListener("online", () => {
     checkSession(true);
   });
@@ -462,21 +482,43 @@ body.nx-session-locked #modal {
     if(!verified||nxAccount.teamVersion)lock("Offline. Connect to verify your account.");
   });
 
-  window.addEventListener("pageshow", () => {
+  window.addEventListener("pageshow", (event) => {
+    if(event.persisted){location.reload();return;}
     pageActive = true;
     checkSession(true);
   });
 
   window.addEventListener("pagehide", () => {
-    pageActive = false;
+    pageActive = false;releaseTabLock?.();releaseTabLock=null;
   });
 
   document.addEventListener("visibilitychange", () => {
     if(!document.hidden)checkSession(true);
   });
 
-  setInterval(() => checkSession(), 30000);
-  window.addEventListener("beforeunload",event=>{if(nxAccount.teamVersion&&window.NexuraRecordSync?.hasPending()){event.preventDefault();event.returnValue="Changes are still synchronizing.";}});
+  // Poll the existing authenticated D1 change version, not every record.
+  function liveStatus(message,state){
+    const badge=document.getElementById("nx-live-status");
+    if(badge&&(badge.textContent!==message||badge.dataset.state!==state)){badge.textContent=message;badge.dataset.state=state;}
+  }
+  window.NexuraLiveStatus={
+    pending:()=>liveStatus(navigator.onLine?"D1 · Pending":"Offline · Pending","pending"),
+    refresh:()=>{
+      if(!navigator.onLine){liveStatus("Offline · changes may be pending","pending");return;}
+      if(!verified||document.body.classList.contains("nx-session-locked")){liveStatus("D1 · Not connected","pending");return;}
+      if(["viewer","unlinked"].includes(document.body.dataset.nxRole)){liveStatus("Read-only access","pending");return;}
+      if(window.NexuraRecordSync?.isBusy()||window.NexuraTaskReview?.isBusy()){liveStatus("D1 · Syncing","pending");return;}
+      const result=window.NexuraRecordSync?.syncResult();
+      const taskResult=window.NexuraTaskReview?.syncResult?.();
+      if(result&&(result.held||result.failed||result.conflicts)||taskResult&&(taskResult.invalid||taskResult.conflicts)){liveStatus("D1 · Review sync","review");return;}
+      try{if(window.NexuraRecordSync?.hasPending()){liveStatus("D1 · Pending","pending");return;}}catch{liveStatus("D1 · Review sync","review");return;}
+      liveStatus(result&&taskResult?"D1 · Up to date":"D1 · Checking",result&&taskResult?"synced":"pending");
+    }
+  };
+  window.addEventListener("online",()=>window.NexuraLiveStatus.refresh());
+  window.addEventListener("offline",()=>window.NexuraLiveStatus.refresh());
+  setInterval(() => checkSession(), 10000);
+  window.addEventListener("beforeunload",event=>{if(window.NexuraRecordSync?.hasPending()){event.preventDefault();event.returnValue="Changes are still synchronizing.";}});
   setInterval(checkIdle,1000);
 
   checkSession(true);
@@ -484,7 +526,7 @@ body.nx-session-locked #modal {
 </script>
 
 
-<script src="workflow-links.js?v=workspace-21-1"></script>
+<script src="workflow-links.js?v=live-workspace-1"></script>
 <script src="workspace-shortcuts.js?v=nexura-plus-1"></script>
 <script src="record-picker.js?v=fusion-performance-1"></script>
 </body>

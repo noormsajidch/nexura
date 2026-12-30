@@ -51,13 +51,14 @@
   previousRender();
   if(entered)ensureClose();
   normalize(app);panels();
+  if(tile===5&&(tile!==lastTile||tab!==lastTab)&&['admin','super_admin'].includes(body.dataset.nxRole)){if(tab==='Promotion Review'&&document.getElementById('nx-review')?.hidden)window.NexuraOpenPromotionReview?.();else if(tab==='Criteria Verification + Diary'&&document.getElementById('nx-verification')?.hidden)window.NexuraOpenVerification?.();}
   if(tile!==lastTile||tab!==lastTab||subtab!==lastSubtab){window.NexuraReportIdentity?.collapse();lastTile=tile;lastTab=tab;lastSubtab=subtab;window.scrollTo({top:0,behavior:'instant'});}
  };
  app.addEventListener('click',e=>{
   const trigger=e.target.closest('[data-nx-tool]');if(!trigger)return;
   if(tile!==5||body.classList.contains('nx-session-locked')||!['admin','super_admin'].includes(body.dataset.nxRole))return;
-  if(trigger.dataset.nxTool==='review'){document.getElementById('nx-team-review').hidden=true;window.NexuraOpenPromotionReview?.();}
-  else if(trigger.dataset.nxTool==='team-review'){document.getElementById('nx-review').hidden=true;window.NexuraOpenTeamReview?.();}
+  if(trigger.dataset.nxTool==='review'){document.getElementById('nx-team-review').hidden=true;if(document.getElementById('nx-review').hidden)window.NexuraOpenPromotionReview?.();}
+  else if(trigger.dataset.nxTool==='team-review'){document.getElementById('nx-review').hidden=true;if(document.getElementById('nx-team-review').hidden)window.NexuraOpenTeamReview?.();}
   else if(trigger.dataset.nxTool==='verification')window.NexuraOpenVerification?.();
  });
  window.NexuraWorkPerf.observeAdded(app,normalize);

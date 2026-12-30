@@ -102,7 +102,7 @@ function save(createdTaskId=null) {
     return false;
   }
 
-  clearTimeout(nxSaveSyncTimer);nxSaveSyncTimer=setTimeout(()=>window.NexuraRecordSync?.refresh(),350);
+  window.NexuraLiveStatus?.pending();clearTimeout(nxSaveSyncTimer);nxSaveSyncTimer=setTimeout(()=>window.NexuraRecordSync?.refresh(),350);
   if(!window.NexuraTasksSync?.queueTask)
     return true;
 
@@ -273,7 +273,7 @@ async function attachmentAllowed(file, collection) {
 }
 
 function attachmentControls(record,kind){const name=record.attachmentName||record.attachment||'';return `<div class="wide"><label>Attachment ${kind==='staff'?'(PDF only)':'(PDF or image)'}</label><input type="file" id="recordFile" accept="${kind==='staff'?'.pdf,application/pdf':'.pdf,application/pdf,image/jpeg,image/png,image/gif,image/webp'}"><div class="muted" style="margin:7px 0">Existing: ${esc(name||'None')} · ${nxAccount.teamVersion?'Files are saved privately to D1 while online.':'Files are cached locally and synchronized to your private cloud account when connected.'}</div>${record.attachmentId?`<div class="row start"><button type="button" class="secondary small" data-file-action="preview">Preview</button><button type="button" class="secondary small" data-file-action="download">Download</button><button type="button" class="secondary small" data-file-action="share">Share</button>${nxAccount.teamVersion?'':'<button type="button" class="secondary small" data-file-action="delete">Delete</button>'}</div>`:''}<small class="muted">To replace, browse for a new file and save the record. The previous attachment stays unchanged if the upload fails.</small></div>`}
-function attachFileButtons(collection,recordId){document.querySelectorAll('[data-file-action]').forEach(b=>b.onclick=async()=>{const record=get(collection,recordId);if(!record?.attachmentId){alert('Save the record first.');return}const action=b.dataset.fileAction;const printWindow=action==='print'?window.open('','_blank'):null;try{if(action==='print'&&!printWindow)throw Error('Allow popups to print this attachment.');if(action==='delete'){if(nxAccount.teamVersion){alert('Shared attachment removal requires Super Admin.');return;}if(!confirm('Remove this attachment from the record? A private cloud copy may be retained.'))return;await removeAttachment(record.attachmentId);update(collection,recordId,{attachmentId:'',attachmentName:'',attachment:''});if(collection==='tasks')taskView(recordId);else if(collection==='customers')clientProfile(recordId);else if(collection==='files')fileForm(recordId);else if(collection==='transactions')transactionDetails(recordId);else staffProfile(recordId);return}const data=await readAttachment(record.attachmentId);if(!data?.blob){printWindow?.close();alert('Attachment not available locally or in the cloud. Open the original device or upload the file again.');return}const type=await attachmentType(data.blob);
+function attachFileButtons(collection,recordId){document.querySelectorAll('[data-file-action]').forEach(b=>b.onclick=async()=>{const record=get(collection,recordId);if(!record?.attachmentId){alert('Save the record first.');return}const action=b.dataset.fileAction;const printWindow=action==='print'?window.open('','_blank'):null;try{if(action==='print'&&!printWindow)throw Error('Allow popups to print this attachment.');if(action==='delete'){if(nxAccount.teamVersion){alert('Shared attachment removal requires Super Admin.');return;}if(['customers','transactions','policies','performanceEntries','renewals','events'].includes(collection)){alert('Attachments on business records are protected.');return;}if(!await nxSafeDelete(collection,record,'Detach this attachment from the record? Its cloud copy will be retained.'))return;update(collection,recordId,{attachmentId:'',attachmentName:'',attachment:''});if(collection==='tasks')taskView(recordId);else if(collection==='customers')clientProfile(recordId);else if(collection==='files')fileForm(recordId);else if(collection==='transactions')transactionDetails(recordId);else staffProfile(recordId);return}const data=await readAttachment(record.attachmentId);if(!data?.blob){printWindow?.close();alert('Attachment not available locally or in the cloud. Open the original device or upload the file again.');return}const type=await attachmentType(data.blob);
 if(!type){printWindow?.close();alert('Unsafe or unsupported attachment. Replace it with a supported file.');return}
 const blob=data.blob.slice(0,data.blob.size,type);
 if(action==='share'){const file=new File([blob],data.name,{type});if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:data.name})}else{alert('Direct file sharing is unavailable in this browser. Download the file, then share it manually.')}return}const url=URL.createObjectURL(blob);
@@ -312,12 +312,33 @@ if(nxAccount.teamVersion){
  return true;
 }
 const fid=await storeAttachment(safeFile);const previous=old.attachmentId;update(collection,recordId,{attachmentId:fid,attachmentName:file.name,attachment:file.name});if(previous){try{await removeAttachment(previous)}catch(e){console.warn('Old attachment cleanup failed',e)}}return true}catch(e){alert('File could not be stored: '+e.message);return false}}
+
+// Deliberate confirmation; never automatically deletes when the timer finishes.
+async function nxSafeDelete(collection,record,message){
+ if(!record||document.body.classList.contains('nx-session-locked'))return false;
+ const baseline=JSON.stringify(record),deadline=Date.now()+5000;
+ const dialog=document.createElement('dialog');dialog.className='nx-safe-delete';
+ const heading=document.createElement('h2');heading.textContent='Confirm safe removal';
+ const detail=document.createElement('p');detail.textContent=message;
+ const notice=document.createElement('p');notice.setAttribute('role','status');
+ const row=document.createElement('div');row.className='nx-safe-delete-actions';
+ const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent='Cancel';
+ const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.disabled=true;
+ row.append(cancel,remove);dialog.append(heading,detail,notice,row);document.body.append(dialog);
+ return new Promise(resolve=>{
+  let timer;const finish=approved=>{clearInterval(timer);dialog.close();dialog.remove();if(approved&&(document.body.classList.contains('nx-session-locked')||JSON.stringify(get(collection,record.id))!==baseline)){alert('Record changed while you were reviewing. Reopen it and review the latest version.');resolve(false);}else resolve(approved);};
+  const tick=()=>{const remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));remove.disabled=remaining>0;remove.textContent=remaining?'Remove ('+remaining+'s)':'Confirm removal';notice.textContent=remaining?'Review the record before continuing.':'You may now confirm or cancel.';};
+  cancel.onclick=()=>finish(false);remove.onclick=()=>{if(Date.now()>=deadline)finish(true);};
+  dialog.addEventListener('cancel',e=>{e.preventDefault();finish(false);});tick();timer=setInterval(tick,200);dialog.showModal();cancel.focus();
+ });
+}
+
 const nxCloseMarkup='<button type="button" class="secondary small nx-modal-close" id="closeModal" aria-label="Close">×</button>';
 function nxProfileAdd(host,groups){
  const entries=groups.filter(([,actions])=>actions.length);
  if(!entries.length)return;
  const menu=document.createElement('details');menu.className='nx-profile-add-menu';
- const summary=document.createElement('summary');summary.textContent='＋ Add Details';menu.append(summary);
+ const summary=document.createElement('summary');summary.innerHTML='<span class="nx-add-detail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></span> Add Details';menu.append(summary);
  for(const [name,actions] of entries){
   const module=document.createElement('details');
   const title=document.createElement('summary');title.textContent=name;module.append(title);
@@ -381,14 +402,16 @@ function nxCustomModal(kind,record,title,html,onSubmit){return modal(title,html,
 function modal(title,html,onSubmit,customContext){
  $('#modalBody').innerHTML=`${nxCloseMarkup}<h2>${esc(nxAppText(title))}</h2><form id="editForm">${html}<div class="row start"><button class="primary" type="submit">Save</button></div></form>`;
  $('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;
- const form=$('#editForm');if(customContext)window.NexuraCustomFields?.mount(form,customContext.kind,customContext.record);window.NexuraWorkspaceGuard?.track(form);
+ const form=$('#editForm');
+ const baseline=customContext?.record?.id&&Array.isArray(db[customContext.kind])?JSON.stringify(get(customContext.kind,customContext.record.id)):null;
+ if(customContext)window.NexuraCustomFields?.mount(form,customContext.kind,customContext.record);window.NexuraWorkspaceGuard?.track(form);
  form.onsubmit=async e=>{
   e.preventDefault();const button=form.querySelector('[type=submit]');
   if(!button||button.disabled)return;
   button.disabled=true;window.NexuraWorkspaceGuard?.saving(form,true);
-  try{const data=formData(form);window.NexuraCustomFields?.collect(form,data);if(await onSubmit(data,form)!==false){
+  try{if(baseline!=null&&JSON.stringify(get(customContext.kind,customContext.record.id))!==baseline){alert('This record was updated by another user. Your entries are still in this form. Copy any unsaved changes, then reopen the latest record.');return;}const data=formData(form);window.NexuraCustomFields?.collect(form,data);if(await onSubmit(data,form)!==false){
    window.NexuraWorkspaceGuard?.clean(form);closeModal();render();
-   if(!form.hasAttribute('data-no-save-shortcut'))nxShowSuccess(form.dataset.nxCloudConfirmed==='true'?'Custom field saved to D1.':nxAccount.teamVersion?'Saved in session; awaiting D1 confirmation.':/^Add|^New|^Create/i.test(title)?'Record added successfully on this device.':'Record saved successfully on this device.');
+   if(!form.hasAttribute('data-no-save-shortcut'))nxShowSuccess(form.dataset.nxCloudConfirmed==='true'?'Custom field saved to D1.':navigator.onLine?'Saved locally. Synchronizing with D1…':'Saved on this device. Sync pending (offline).');
   }}catch(err){alert(nxAppText('Save failed')+': '+nxAppText(err.message))}
   finally{button.disabled=false;window.NexuraWorkspaceGuard?.saving(form,false);}
  };
@@ -562,7 +585,7 @@ function nxPlaceSectionActions(content,actions){
 }
 function main(title,actions='',content=''){
  const view=nxPlaceSectionActions(content,actions);
- return `<div class="row nx-module-header"><h2>${esc(nxAppText(title))}</h2><div class="row start">${view.remaining}<details class="nx-module-actions"><summary>Linked Records</summary><div class="panel nx-module-action-list"><div id="nx-workflow-records"></div></div></details></div></div>${view.content}`;
+ return `<div class="row nx-module-header"><h2>${esc(nxAppText(title))}</h2><div class="row start">${view.remaining}<details class="nx-module-actions"><summary>Find / Related Records</summary><div class="panel nx-module-action-list"><div id="nx-workflow-records"></div></div></details></div></div>${view.content}`;
 }
 function render(){
  window.NexuraWorkPerf?.consumed();
@@ -631,8 +654,8 @@ function dashboardTodos(){
 }
 function adminTile(){const names=nxAdminTiles();if(!names.includes(tab)){tab=null;return nxCollapsedModule();}if(!['super_admin','admin'].includes(document.body.dataset.nxRole)){alert('Unauthorized: Admin Tools require Area Manager or Super Admin.');return main('Admin Tools','','<p>Unauthorized.</p>');}if(tab==='User Management'&&document.body.dataset.nxRole!=='super_admin'){alert('Unauthorized: only Super Admin may manage accounts.');tab=null;return nxCollapsedModule();}const panels={
 'Workspace Backup':`<div class="panel"><h3>Workspace Backup</h3><p class="muted">Import office records, promotion criteria or combined JSON here. Full workspace backup restoration requires separate confirmation.</p><div class="row start"><button class="secondary" onclick="document.querySelector('#backup').click()">Export Backup</button><button class="secondary" onclick="document.querySelector('#import').click()">Import Backup</button></div></div><div class="panel" id="nx-reset-panel" ${document.body.dataset.nxRole==='super_admin'?'':'hidden'}><h3>Reset All Business Data</h3><p class="muted">Permanently removes this account’s business records, tasks and attachments. Login and application settings remain available. Shared workspaces are protected.</p><button type="button" class="danger" id="nx-reset-start">Reset All Business Data</button></div>`,
-'Promotion Review':'<div class="nx-function-tiles nx-function-launches"><button type="button" class="nx-function-tile" data-nx-tool="review">Open Promotion Review Dashboard</button><button type="button" class="nx-function-tile" data-nx-tool="team-review">Promotion Review By Team</button></div>',
-'Criteria Verification + Diary':'<div class="nx-function-tiles nx-function-launches"><button type="button" class="nx-function-tile" data-nx-tool="verification">Open Criteria Verification + Diary</button></div>',
+'Promotion Review':'<div class="nx-function-tiles nx-function-launches"><button type="button" class="secondary" data-nx-tool="review">Individual Review</button><button type="button" class="secondary" data-nx-tool="team-review">Promotion Review By Team</button></div>',
+'Criteria Verification + Diary':'',
 'D1 Storage':'<section class="panel"><h3>D1 Database Storage</h3><p>Live database size and estimated remaining capacity on the Cloudflare Free plan.</p><button type="button" class="primary" id="nx-storage-check">Check Storage</button><div id="nx-storage-result" role="status"></div></section>',
 'Custom Fields & Form Designer':'<section class="panel" id="nx-custom-field-designer"></section>',
 'Language Settings':`<section class="panel"><h3>${esc(nxAppText('Language Settings'))}</h3><form id="nx-language-form">${select('language','Language Settings',option('en','English')+option('ur','اردو'))}</form></section>`,
@@ -757,6 +780,7 @@ function choosePolicyStep(taskId){
 function taskView(recordId){
  const r=get('tasks',recordId);if(!r||r.deletedAt||document.body.classList.contains('nx-session-locked'))return;
  const editable=canEditWorkflow()&&!r.expirySuperseded;
+ const canRemoveTask=t=>editable&&!t.expiryManaged&&!t.premiumPolicyId&&!t.policy&&!t.workflowSource&&!(t.subtasks||[]).some(x=>x.policyId)&&!nxTaskHistory(t).length&&!db.files.some(f=>!f.deletedAt&&f.taskId===t.id)&&!db.dispatches.some(d=>!d.deletedAt&&window.NexuraOfficeTools?.dispatchLinksTask(d,t.id));
  const sub=r.subtasks||[];
  const repeatHistory=nxTaskHistory(r);
  const customer=get('customers',r.customer);
@@ -770,10 +794,11 @@ function taskView(recordId){
  ${info('Due Date',nxTaskDue(r))}${info('Reminder Date & Time',r.reminder)}${r.expiryManaged?'<p class="muted">Expiry reminder comes from the staff profile. Update the registration expiry date in that profile after renewal.</p>':''}${r.expirySuperseded?'<p class="muted">This older or duplicate expiry reminder has been archived.</p>':''}${info('NOTE',r.note)}<details><summary>Linked Files (${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).length})</summary>${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).map(f=>'<button type="button" class="secondary" data-linked-file="'+esc(f.id)+'">'+esc((f.number||'Pending number')+' — '+f.title)+'</button>').join('')||'<p>No linked files</p>'}</details><details><summary>Linked Dispatches (${linkedDispatches.length})</summary>${linkedDispatches.map(d=>'<button type="button" class="secondary" data-linked-dispatch="'+esc(d.id)+'">'+esc(d.title+' - '+d.date+(d.archivedAt?' (Archived)':''))+'</button>').join('')||'<p>No linked dispatches</p>'}</details><details><summary>Repeat history (${repeatHistory.length})</summary>${repeatHistory.map(h=>'<p>'+esc(h.due+' — completed '+h.completedAt)+'</p>'+((h.subtasks||[]).length?'<ul>'+h.subtasks.map(step=>'<li>'+esc((step.done?'✓ ':'☐ ')+step.text)+'</li>').join('')+'</ul>':'')).join('')}</details>
  <div class="task-info"><strong>Status</strong><select id="viewTaskStatus">${['Planned','In process','Completed'].map(x=>`<option ${x===r.status?'selected':''}>${x}</option>`).join('')}</select></div>
  <details><summary>Details</summary>${info('Assigned Staff',staffName(r.staff))}${info('Attachment',r.attachmentName||r.attachment)}${r.attachmentId?`<div class="row start"><button class="secondary small" data-file-action="preview">Preview</button><button class="secondary small" data-file-action="download">Download</button><button class="secondary small" data-file-action="share">Share</button><button class="secondary small" data-file-action="delete">Delete</button></div>`:''}${info('Personal Note (private)',r.personalNote)}</details>
- <div class="row start">${editable&&r.repeatUnit&&r.repeatUnit!=='none'&&!r.repeatEnded?'<button type="button" class="secondary" id="nx-end-repeat">End Repetition & Archive</button>':''}${editable?'<button type="button" class="secondary" id="nx-linked-file">Create Linked File</button>':''}${canEditWorkflow()?'<button type="button" class="secondary" data-workflow="actions" data-key="tasks:'+esc(r.id)+'">Record Actions</button>':''}${canEditWorkflow()&&customer&&r.status!=='Completed'&&(!r.repeatUnit||r.repeatUnit==='none')&&sub.some(step=>!step.done)?'<button type="button" class="secondary" id="nx-task-policy-step">Complete Policy Subtask</button>':''}<button type="button" class="primary" id="editTaskDetails">Edit Task Details</button><button type="button" class="secondary" id="closeTaskView">Close</button></div></div>`;
+ <div class="row start">${editable&&r.repeatUnit&&r.repeatUnit!=='none'&&!r.repeatEnded?'<button type="button" class="secondary" id="nx-end-repeat">End Repetition & Archive</button>':''}${editable?'<button type="button" class="secondary" id="nx-linked-file">Create Linked File</button>':''}${canEditWorkflow()?'<button type="button" class="secondary" data-workflow="actions" data-key="tasks:'+esc(r.id)+'">Record Actions</button>':''}${canEditWorkflow()&&customer&&r.status!=='Completed'&&(!r.repeatUnit||r.repeatUnit==='none')&&sub.some(step=>!step.done)?'<button type="button" class="secondary" id="nx-task-policy-step">Complete Policy Subtask</button>':''}${canRemoveTask(r)?'<button type="button" class="danger" id="nx-delete-task">Delete Task</button>':''}<button type="button" class="primary" id="editTaskDetails">Edit Task Details</button><button type="button" class="secondary" id="closeTaskView">Close</button></div></div>`;
  $('#modalBody').innerHTML=`<div class="row"><h2>Diary / Task Details</h2><button class="secondary small" id="closeModal">Close</button></div>${content}${window.NexuraCustomFields?.display('tasks',r)||''}`;
  $('#modal').classList.remove('hidden');
  $('#closeModal').onclick=closeModal;$('#closeTaskView').onclick=closeModal;
+ $('#nx-delete-task')?.addEventListener('click',async()=>{if(await nxSafeDelete('tasks',r,'Remove this task and its future reminders?')&&canRemoveTask(r)){update('tasks',recordId,{deletedAt:new Date().toISOString(),repeatEnded:true});closeModal();render();}});
  $('#nx-open-task-customer')?.addEventListener('click',()=>clientProfile(customer.id));
  $('#nx-pin-task-customer')?.addEventListener('click',()=>{
   if(setCustomerPin(customer.id,r.staff,!isPinned))taskView(recordId);
@@ -785,9 +810,9 @@ function taskView(recordId){
  $('#editTaskDetails').hidden=!editable;$('#editTaskDetails').disabled=!editable;$('#editTaskDetails').onclick=()=>taskForm(recordId);attachFileButtons('tasks',recordId);
  const refresh=()=>{render();taskView(recordId)};
  $$('[data-subcheck]').forEach(c=>{c.disabled=!editable;c.onchange=()=>{
-   taskCheck(get('tasks',recordId),c.checked,Number(c.dataset.subcheck));refresh();
+   if(get('tasks',recordId)!==r){alert('This task changed on another device. Review the latest details.');refresh();return;}taskCheck(r,c.checked,Number(c.dataset.subcheck));refresh();
  };});
- $('#viewTaskStatus').disabled=!editable;$('#viewTaskStatus').onchange=e=>{if(editable&&canEditWorkflow()){update('tasks',recordId,{status:e.target.value});refresh();}};
+ $('#viewTaskStatus').disabled=!editable;$('#viewTaskStatus').onchange=e=>{if(editable&&canEditWorkflow()){if(get('tasks',recordId)!==r){alert('This task changed on another device. Review the latest details.');refresh();return;}update('tasks',recordId,{status:e.target.value});refresh();}};
 }
 function taskForm(recordId='',seed={}){
  if(!canEditWorkflow())return;
@@ -860,7 +885,7 @@ function hierarchyOrderedStaff(){
  db.staff.filter(s=>!seen.has(s.id)).sort(codeOrder).forEach(s=>out.push(s));
  return out;
 }
-function staff(){const t=['Hierarchy / Transfers','Targets / Performance / Criteria','Attendance and Leaves'];const actions=(!tab&&nxCanManageTeam()?`<button class="primary" data-open-staff="">+ Add Staff</button>`:'')+(tab===''&&nxCanRecordPreviousPerformance()?' <button type="button" class="primary" id="nx-add-previous-performance">+ Add Previous Performance</button>':'');return main('Staff / Team',actions,tabs([['','Staff Listing'],...t])+(tab===t[0]?`<div class="panel">${tabs2(['Assign Staff Managers','Transfer / Attachment - De Attachment','Hierarchy Check'])}<div id="staffMove"></div></div>`:tab===t[1]?`<div class="panel">${tabs2(['Criteria','Target','Previous Performance'])}<div id="staffTargets"></div></div>`:tab===t[2]?`<div class="panel"><h3>Attendance and Leaves</h3><p class="muted">Reserved for future implementation, as approved. No forms or buttons.</p></div>`:'')+(tab?'':`<div class="panel"><div class="row"><h3>Staff / Team</h3><span class="muted" id="staffCount"></span></div><div class="row start"><label style="flex:1;min-width:200px">Live Search<input id="staffSearch" type="search" placeholder="Live Search"></label></div><div class="row start" style="margin:12px 0"><button class="secondary small" id="nx-hierarchy-audit">Check Hierarchy</button><button class="secondary small" id="staffCsv">Download CSV</button><button class="secondary small" id="staffPdf">Print / Save PDF</button></div><div id="staffListing"></div></div>`))}
+function staff(){const t=['Hierarchy / Transfers','Targets / Performance / Criteria','Attendance and Leaves'];const actions=(!tab&&nxCanManageTeam()?`<button class="primary" data-open-staff="">+ Add Staff</button>`:'');return main('Staff / Team',actions,tabs([['','Staff Listing'],...t])+(tab===t[0]?`<div class="panel">${tabs2(['Assign Staff Managers','Transfer / Attachment - De Attachment','Hierarchy Check'])}<div id="staffMove"></div></div>`:tab===t[1]?`<div class="panel">${tabs2(['Criteria','Target','Previous Performance'])}<div id="staffTargets"></div></div>`:tab===t[2]?`<div class="panel"><h3>Attendance and Leaves</h3><p class="muted">Reserved for future implementation, as approved. No forms or buttons.</p></div>`:'')+(tab?'':`<div class="panel"><div class="row"><h3>Staff / Team</h3><span class="muted" id="staffCount"></span></div><div class="row start"><label style="flex:1;min-width:200px">Live Search<input id="staffSearch" type="search" placeholder="Live Search"></label></div><div class="row start" style="margin:12px 0"><button class="secondary small" id="nx-hierarchy-audit">Check Hierarchy</button><button class="secondary small" id="staffCsv">Download CSV</button><button class="secondary small" id="staffPdf">Print / Save PDF</button></div><div id="staffListing"></div></div>`))}
 function tabs2(names){return nxFunctionTiles(names,subtab,'subtab',true);}
 function nxCanManageTeam(){
  return !document.body.classList.contains('nx-session-locked')&&['super_admin','admin','manager'].includes(document.body.dataset.nxRole);
@@ -1122,7 +1147,7 @@ db.transactions=[...previous,{...base,id:id(),book:d.from,type:'Debit',note:'Tra
 if(!save()){db.transactions=previous;return false;}});$('#editForm').elements.date.value=now()}
 // Tile 5 file management
 
-function deleteFileRecord(recordId){const r=get('files',recordId);if(!r||r.deletedAt)return;if(!confirm('Delete file '+r.number+'? This removes the file from active listings, but retains its deletion marker for synchronization.'))return;const marker={id:r.id,number:r.number,type:r.type,deletedAt:new Date().toISOString()};const index=db.files.indexOf(r);db.files[index]=marker;if(!save()){db.files[index]=r;return;}render();}
+async function deleteFileRecord(recordId){const r=get('files',recordId);if(!r||r.deletedAt)return;if(r.policy||r.customer||r.taskId||db.movements.some(x=>x.file===r.id&&!x.deletedAt)){alert('This linked file is protected. Keep it in the record history.');return;}if(!await nxSafeDelete('files',r,'Remove file '+r.number+' from active listings? The cloud record is retained as a deletion marker.'))return;const marker={...r,deletedAt:new Date().toISOString()};const index=db.files.indexOf(r);db.files[index]=marker;if(!save()){db.files[index]=r;return;}render();}
 async function importPolicyHolderFiles(file){
  if(!file||file.size>5000000)throw Error('Select a valid policy holder JSON file under 5 MB');
  const p=JSON.parse(await file.text());
@@ -1314,7 +1339,7 @@ function staffQualification(staff){const ach=staffAchievements(staff.id);return 
  promotion:(db.criteria||[]).filter(c=>nxCriterionApplies(c,staff)&&c.designation===staff.designation&&((c.regularPromotion||c.fieldPromotion?.route)?window.NexuraPromotionEngine?.evaluate(staff,c,db.performanceEntries||[])?.complete:requirementMet(c,c.start||c.end?staffAchievements(staff.id,{start:c.start,end:c.end}):ach))),
  targets:(db.targets||[]).filter(t=>nxCriterionApplies(t,staff)&&(t.staff===staff.id||(!t.staff&&t.designation===staff.designation))&&requirementMet(t,t.start||t.end?staffAchievements(staff.id,{start:t.start,end:t.end}):ach)),ach};}
 function renderStaff(){if(tile!==1)return;
-const addPrevious=$('#nx-add-previous-performance');if(addPrevious)addPrevious.onclick=()=>performanceForm();
+
 const head=['Name/Father/Spouse Name','Code','Designation','Phone','Address','National ID','Appointment','Expiry Date','Manager'];
 const controls=['staffSearch','staffDesignation','staffManager','staffFrom','staffTo','nx-show-archived-staff'];
 if(nxCanManageTeam()&&$('#staffListing'))$('#staffListing').insertAdjacentHTML('beforebegin','<label><input id="nx-show-archived-staff" type="checkbox"> Show removed staff</label>');
@@ -1342,7 +1367,7 @@ function nxCriteriaTargetsPanel(host,isTarget){
  nxExpandedTable(['Title / Purpose','Color',isTarget?'Staff':'Designation','Fresh/FYP','Renewal Collection','Persistency %','NOP','Action'],arr,r=>'<tr><td>'+esc(r.title||'Untitled')+'</td><td>'+tickHTML(r,isTarget)+'</td><td>'+esc(isTarget?(r.staff?staffName(r.staff):r.designation||'Unassigned'):r.designation||'Any designation')+'</td><td>'+money(r.fresh)+'</td><td>'+money(r.renewal)+'</td><td>'+esc(r.persistency||'—')+'</td><td>'+esc(r.nop||'—')+'</td><td><button type="button" class="secondary small" data-edit-criterion="'+esc(r.id)+'">'+(editable(r)?'View / Edit':'View')+'</button>'+(editable(r)?' <button type="button" class="danger small" data-delete-criterion="'+esc(r.id)+'">Delete</button>':'')+'</td></tr>',nxPickColumns(isTarget?'targets':'criteria',[],isTarget?[]:['staff','designation'])) ;
  const addButton=host.querySelector('#newCriterion');if(addButton)addButton.onclick=()=>criterionForm(isTarget);
  host.querySelectorAll('[data-edit-criterion]').forEach(b=>b.onclick=()=>criterionForm(isTarget,b.dataset.editCriterion));
- host.querySelectorAll('[data-delete-criterion]').forEach(b=>b.onclick=()=>{const coll=isTarget?'targets':'criteria',record=get(coll,b.dataset.deleteCriterion);if(!record||!editable(record)){alert('Unauthorized');return;}if(confirm('Delete '+record.title+'? Performance records will remain.')){update(coll,record.id,{deletedAt:new Date().toISOString()});nxCriteriaTargetsPanel(host,isTarget);}});
+ host.querySelectorAll('[data-delete-criterion]').forEach(b=>b.onclick=async()=>{const coll=isTarget?'targets':'criteria',record=get(coll,b.dataset.deleteCriterion);if(!record||!editable(record)){alert('Unauthorized');return;}if(await nxSafeDelete(coll,record,'Remove '+record.title+'? Performance history will remain.')){update(coll,record.id,{deletedAt:new Date().toISOString()});nxCriteriaTargetsPanel(host,isTarget);}});
 }
 function nxOpenCriteriaTargets(isTarget=null){
  if(!window.NexuraTeamAccess&&!nxCanEditCriteria())return;
@@ -1382,16 +1407,16 @@ function transactionDetails(recordId){
  if(editTransaction)editTransaction.onclick=()=>transactionForm(record.type,'','',record.id);
  attachFileButtons('transactions',record.id);
 }
-function deleteSettledCashbook(book){
+async function deleteSettledCashbook(book){
  if(!book||book.deletedAt||Math.round(bookBalance(book.id)*100)!==0||document.body.dataset.nxRole==='viewer')return;
- if(!confirm('Remove this settled cashbook from active Finance lists? Its transaction history will be retained.'))return;
+ if(book.staffId||db.transactions.some(t=>t.book===book.id||t.cashbook===book.id||t.bookId===book.id)){alert('Cashbooks with staff or transaction history are protected.');return;}if(!await nxSafeDelete('cashbooks',book,'Remove this empty cashbook?'))return;if(db.transactions.some(t=>t.book===book.id||t.cashbook===book.id||t.bookId===book.id))return;
  update('cashbooks',book.id,{deletedAt:new Date().toISOString()});
  selectedBook='';render();
 }
 function renderFinance(){if(tile!==3)return;const area=$('#financeArea');if(window.NexuraOfficeOperations?.financeViews[tab]){window.NexuraOfficeOperations.renderFinance(area,tab);return;}if(tab==='Overview'){window.NexuraFinance?.render(area);return;}if(tab==='Reconciliation'){window.NexuraFinance?.reconcile(area);return;}if(tab==='Cashbooks'){
 const book=db.cashbooks.find(b=>b.id===selectedBook&&!b.deletedAt);
 if(!book){area.innerHTML=nxExpandedTable(['Cashbook','Account Type','Balance','Status','Action'],db.cashbooks.filter(b=>!b.deletedAt),b=>`<tr><td>${esc(b.name)}</td><td>${esc(window.NexuraFinance.accountType(b))}</td><td>${money(bookBalance(b.id))}</td><td>${bookBalance(b.id)<0?'Debit balance':'Credit / settled'}</td><td><button class="secondary" data-select-book="${esc(b.id)}">Profile</button></td></tr>`,nxPickColumns('cashbooks'));$$('[data-select-book]').forEach(b=>b.onclick=()=>{selectedBook=b.dataset.selectBook;render()});}
-else{const rs=window.NexuraFinance.ledger(book,db.transactions);area.innerHTML=`<div class="panel"><div class="row"><h3>${esc(book.name)} · ${money(bookBalance(book.id))}</h3><button class="secondary" id="backBooks">All Cashbooks</button></div><div class="row start"><button class="secondary" id="editBook">Edit Cashbook / Reminder</button>${Math.round(bookBalance(book.id)*100)===0&&document.body.dataset.nxRole!=='viewer'?'<button type="button" class="danger" id="nx-delete-book">Delete Settled Cashbook</button>':''}<button class="primary" id="credit">+ Credit</button><button class="danger" id="debit">− Debit</button></div>`+nxExpandedTable(['Date','Type','Amount','Running Balance','Person','Category','Reference','Reconciliation','Notes','Action'],rs,({record:t,balance})=>`<tr><td>${esc(t.date)}</td><td>${esc(t.type)}</td><td>${money(t.amount)}</td><td>${money(balance)}</td><td>${esc(t.personName||(t.personType==='Customer'?clientName(t.personId):staffName(t.personId)))}</td><td>${esc(t.category||'')}</td><td>${esc(t.reference||'')}</td><td>${t.reconciled==='yes'?'Reconciled':'Open'}</td><td>${esc(t.note)}</td><td><button class="secondary small" data-view-tx="${esc(t.id)}">View</button></td></tr>`,nxPickColumns('transactions'),r=>r.record)+ '</div>';$('#backBooks').onclick=()=>{selectedBook='';render()};$('#editBook').onclick=()=>bookForm(book.id);$('#credit').onclick=()=>transactionForm('Credit');$('#debit').onclick=()=>transactionForm('Debit');const remove=$('#nx-delete-book');if(remove)remove.onclick=()=>deleteSettledCashbook(book);
+else{const rs=window.NexuraFinance.ledger(book,db.transactions);area.innerHTML=`<div class="panel"><div class="nx-cashbook-heading"><h3>${esc(book.name)} · ${money(bookBalance(book.id))}</h3><div class="nx-cashbook-money"><button class="primary" id="credit">Credit</button><button class="danger" id="debit">Debit</button></div></div><div class="nx-cashbook-secondary"><button class="secondary" id="backBooks">All Cashbooks</button><button class="secondary" id="editBook">Edit Cashbook / Reminder</button>${Math.round(bookBalance(book.id)*100)===0&&!book.staffId&&!db.transactions.some(t=>t.book===book.id)&&document.body.dataset.nxRole!=='viewer'?'<button type="button" class="danger" id="nx-delete-book">Delete Settled Cashbook</button>':''}</div>`+nxExpandedTable(['Date','Type','Amount','Running Balance','Person','Category','Reference','Reconciliation','Notes','Action'],rs,({record:t,balance})=>`<tr><td>${esc(t.date)}</td><td>${esc(t.type)}</td><td>${money(t.amount)}</td><td>${money(balance)}</td><td>${esc(t.personName||(t.personType==='Customer'?clientName(t.personId):staffName(t.personId)))}</td><td>${esc(t.category||'')}</td><td>${esc(t.reference||'')}</td><td>${t.reconciled==='yes'?'Reconciled':'Open'}</td><td>${esc(t.note)}</td><td><button class="secondary small" data-view-tx="${esc(t.id)}">View</button></td></tr>`,nxPickColumns('transactions'),r=>r.record)+ '</div>';$('#backBooks').onclick=()=>{selectedBook='';render()};$('#editBook').onclick=()=>bookForm(book.id);$('#credit').onclick=()=>transactionForm('Credit');$('#debit').onclick=()=>transactionForm('Debit');const remove=$('#nx-delete-book');if(remove)remove.onclick=()=>deleteSettledCashbook(book);
 $$('[data-view-tx]').forEach(b=>b.onclick=()=>transactionDetails(b.dataset.viewTx));}
 $('#addBook').onclick=()=>bookForm();
 }else if(tab==='Payment Reminder'){area.innerHTML=nxExpandedTable(['Cashbook','Debit balance','Due date','Reminder','Action'],db.cashbooks.filter(b=>!b.deletedAt&&bookBalance(b.id)<0),b=>`<tr><td>${esc(b.name)}</td><td>${money(Math.abs(bookBalance(b.id)))}</td><td>${esc(b.dueDate||'Not set')}</td><td>${esc(b.reminder||'Not set')}</td><td><button class="secondary" data-reminder-book="${esc(b.id)}">Edit Reminder</button></td></tr>`,nxPickColumns('cashbooks',['Payment Due Date','Payment Reminder'],['dueDate','reminder']));$$('[data-reminder-book]').forEach(b=>b.onclick=()=>bookForm(b.dataset.reminderBook));}

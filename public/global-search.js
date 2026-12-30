@@ -35,7 +35,7 @@ function renderSearch(){
  const host=$('#nx-global-search');if(!host)return;
  host.innerHTML='<div class="row start nx-global-search-controls">'+
   '<label for="nx-global-query"><strong>Live Search — All Records</strong><input type="search" id="nx-global-query" placeholder="Search any module, name, ID or policy number"></label>'+
-  '<details class="nx-report-menu"><summary>Advanced Actions</summary><div class="nx-report-actions">'+
+  '<details class="nx-report-menu"><summary>Actions</summary><div class="nx-report-actions">'+
   '<label>Module <select id="nx-global-module">'+option('','All modules')+Object.entries(groups).map(([key,label])=>option(key,label)).join('')+'</select></label>'+
   '<label>Sort results <select id="nx-global-sort">'+option('','Default order')+option('asc','Name A–Z')+option('desc','Name Z–A')+'</select></label>'+
   '<div class="row start"><button type="button" id="nx-global-csv">Download CSV</button><button type="button" id="nx-global-print">PDF / Print</button><button type="button" id="nx-global-reset">Reset</button></div>'+

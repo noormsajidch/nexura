@@ -292,7 +292,7 @@
 
     const menu = node("details");
     menu.className = "nx-report-menu";
-    menu.append(node("summary", "Advanced Actions"));
+    menu.append(node("summary", "Actions"));
 
     const actions = node("div");
     actions.className = "nx-report-actions";
@@ -302,6 +302,7 @@
       const d = node("details");
       d.append(node("summary", title));
       actions.append(d);
+      d.addEventListener("toggle",()=>{if(d.open)for(const other of d.parentElement.children)if(other!==d&&other.tagName==="DETAILS")other.open=false;});
       return d;
     };
 
@@ -347,7 +348,7 @@
     columns.append(reportOrder);
     showOrder();
 
-    const filtersSection = section("Search & Filters");
+    const filtersSection = section("Filter");
     const filters = node("div");
     filters.className = "nx-report-filters";
     filtersSection.append(filters);
@@ -387,34 +388,50 @@
     );
 
     const computeSection = section("Data — Compute");
-    const computeField = select(fieldOptions);
-    const computeMethod = select([
-      ["count", "Count"],
-      ["sum", "Sum"],
-      ["average", "Average"],
-      ["min", "Minimum"],
-      ["max", "Maximum"]
-    ]);
-    const computeResult = node("strong");
-
-    computeSection.append(
-      computeField,
-      computeMethod,
-      button("Calculate", () => {
-        if (computeField.value === "") return;
-
-        const values = filtered.map(row =>
-          txt(row.cells[Number(computeField.value)])
-        );
-
-        computeResult.textContent =
-          `${computeMethod.value}: ${fmt(
-            aggregate(values, computeMethod.value)
-          )}`;
-      }),
-      computeResult
-    );
-
+    const computeScope=select([["column","Column (filtered records)"],["row","One row"],["cells","Selected cells"]]);
+    const computeField=select(fieldOptions.filter(([i])=>i===""||!actionColumn(headers[Number(i)])));
+    const computeRow=select([["","Select row"]]);
+    const computeMethod=select([["sum","Sum"],["average","Average"],["count","Count"],["min","Minimum"],["max","Maximum"]]);
+    const computeResult=node("strong"),selectedCells=new Set();
+    const numericColumn=i=>!actionColumn(headers[i])&&!/\b(?:code|cnic|phone|mobile|whatsapp|id|registration|date|policy no|file number)\b/i.test(headers[i]);
+    const numericValue=(cell,i)=>numericColumn(i)?num(txt(cell)):null;
+    const selectable=cell=>cell?.parentElement&&original.includes(cell.parentElement)&&visibleIndexes().includes(cell.cellIndex)&&numericValue(cell,cell.cellIndex)!==null;
+    const computeHint=node("p","Choose a column, row or individual numeric cells. Calculations do not change saved records.");
+    function enableCells(on){
+      for(const row of original)for(const cell of row.cells){if(on&&selectable(cell)){cell.classList.add("nx-compute-cell");cell.tabIndex=0;}else{cell.classList.remove("nx-compute-cell","nx-compute-selected");if(cell.dataset.nxComputeTab==="1")cell.removeAttribute("tabindex");}if(on&&selectable(cell))cell.dataset.nxComputeTab="1";}
+      if(!on)selectedCells.clear();
+    }
+    function chooseCell(e){
+      const cell=e.target.closest("td");if(computeScope.value!=="cells"||!selectable(cell)||e.target.closest("button,input,select,a"))return;
+      if(e.type==="keydown"&&![" ","Enter"].includes(e.key))return;
+      e.preventDefault();if(selectedCells.has(cell))selectedCells.delete(cell);else selectedCells.add(cell);
+      cell.classList.toggle("nx-compute-selected",selectedCells.has(cell));computeResult.textContent=selectedCells.size+" cells selected";
+    }
+    tbody.addEventListener("click",chooseCell);tbody.addEventListener("keydown",chooseCell);
+    function computeChoices(){
+      const previous=computeRow.value;computeRow.replaceChildren(new Option("Select filtered row",""));
+      filtered.forEach((row,i)=>computeRow.add(new Option((i+1)+" — "+txt(row.cells[visibleIndexes().find(j=>!actionColumn(headers[j]))]).slice(0,70),String(i))));
+      if([...computeRow.options].some(o=>o.value===previous))computeRow.value=previous;
+    }
+    function scopeChanged(){
+      computeField.hidden=computeScope.value!=="column";computeRow.hidden=computeScope.value!=="row";
+      enableCells(computeScope.value==="cells");
+      computeHint.textContent=computeScope.value==="cells"?"Close Actions and tap numeric cells in the table to select them. Reopen Compute and calculate.":"Choose a column or filtered row. Calculations are read-only.";
+      if(computeScope.value==="row")computeChoices();computeResult.textContent="";
+    }
+    computeScope.addEventListener("change",scopeChanged);computeRow.hidden=true;
+    computeSection.append(computeHint,computeScope,computeField,computeRow,computeMethod,
+      button("Calculate",()=>{
+        let values=[];
+        if(computeScope.value==="column"&&computeField.value!==""){
+          const i=Number(computeField.value);values=filtered.map(r=>numericValue(r.cells[i],i));
+        }else if(computeScope.value==="row"&&computeRow.value!==""&&filtered[Number(computeRow.value)]){
+          const row=filtered[Number(computeRow.value)];values=visibleIndexes().map(i=>numericValue(row.cells[i],i));
+        }else if(computeScope.value==="cells")values=[...selectedCells].filter(cell=>filtered.includes(cell.parentElement)&&selectable(cell)).map(cell=>numericValue(cell,cell.cellIndex));
+        values=values.filter(v=>v!==null&&Number.isFinite(v));
+        computeResult.textContent=values.length?computeMethod.options[computeMethod.selectedIndex].text+": "+fmt(aggregate(values,computeMethod.value))+" ("+values.length+" numeric values)":"No numeric values selected.";
+      }),button("Clear selection",()=>{selectedCells.clear();table.querySelectorAll(".nx-compute-selected").forEach(c=>c.classList.remove("nx-compute-selected"));computeResult.textContent="";}),computeResult);
+ 
     const totalsSection = section("Data — Totals");
     const rowTotalFields = node("fieldset");
     const columnTotalFields = node("fieldset");
@@ -607,6 +624,39 @@
     const status = node("div");
     status.className = "nx-report-status";
 
+    function columnTools(index){
+      if(actionColumn(headers[index]))return;
+      const dialog=node("dialog");dialog.className="nx-column-tools";
+      const caption=node("h3",headers[index]+" — Column tools");
+      const close=button("Close",()=>dialog.close());
+      const filter=node("input");filter.placeholder="Find a value";filter.setAttribute("aria-label","Find a value");
+      const values=node("div");values.className="nx-column-values";
+      let unique=[...new Set(original.map(row=>txt(row.cells[index])))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+      const pick=value=>{addFilter({join:"AND",field:String(index),op:value?"equals":"empty",value});page=1;apply();dialog.close();};
+      function drawValues(){const q=filter.value.toLowerCase();values.replaceChildren(...unique.filter(v=>v.toLowerCase().includes(q)).slice(0,120).map(v=>button(v||"(Empty)",()=>pick(v))));}
+      filter.oninput=drawValues;drawValues();
+      const sort=dir=>{sort1.value=String(index);direction1.value=dir;page=1;apply();dialog.close();};
+      const clear=()=>{for(const f of [...filterControls])if(f.field.value===String(index)){f.row.remove();filterControls.splice(filterControls.indexOf(f),1);}if(sort1.value===String(index))sort1.value="";if(sort2.value===String(index))sort2.value="";page=1;apply();dialog.close();};
+      const controls=node("div");controls.className="nx-column-tools-controls";
+      controls.append(button("Sort ascending",()=>sort("asc")),button("Sort descending",()=>sort("desc")),button("Clear column filters / sort",clear),button("Hide column",()=>{if(visibleIndexes().filter(i=>!actionColumn(headers[i])).length>1){checks[index].checked=false;apply();dialog.close();}else alert("Keep at least one data column visible.");}));
+      dialog.append(caption,controls,node("label","Filter by value"),filter,values,close);document.body.append(dialog);
+      dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+    }
+    const quickColumn=section("Column tools");
+    const quickField=select(fieldOptions.filter(([i])=>i===""||!actionColumn(headers[Number(i)])));
+    quickColumn.append(quickField,button("Open column tools",()=>{if(quickField.value!=="")columnTools(Number(quickField.value));}));
+    for(const [i,cell] of Array.from(table.tHead.rows[0].cells).entries()){
+      if(actionColumn(headers[i]))continue;
+      const trigger=button(headers[i],()=>columnTools(i));trigger.className="nx-column-trigger";trigger.title="Sort or filter "+headers[i];trigger.setAttribute("aria-label","Column tools for "+headers[i]);cell.replaceChildren(trigger);
+    }
+
+    // A compact NEXURA+ action tree: nested categories retain all existing tools.
+    const dataMenu=section("Data"),formatMenu=section("Format"),reportMenu=section("Report");
+    for(const [parent,children] of [[dataMenu,[sorting,grouping,computeSection,totalsSection]],[formatMenu,[formatting]],[reportMenu,[savedSection,flashback]]]){
+      for(const child of children){child.querySelector("summary").textContent=child.querySelector("summary").textContent.replace(/^(Data|Format) — /,"");parent.append(child);}
+    }
+    actions.append(columns,quickColumn,filtersSection,dataMenu,formatMenu,chartSection,pivotSection,reportMenu,downloadSection,help);
+
     function aggregate(values, method) {
       if (method === "count") return values.length;
 
@@ -765,6 +815,7 @@
           || compareField(sort2.value, direction2.value);
       });
 
+      if(computeScope.value==="row")computeChoices();
       const size = pageSize.value === "all"
         ? Math.max(1, filtered.length)
         : Number(pageSize.value);
@@ -876,6 +927,7 @@
         `${filtered.length} / ${original.length} records`;
 
       pageLabel.textContent = `Page ${page} of ${pages}`;
+      if(computeScope.value==="cells")enableCells(true);
       previous.disabled = page <= 1;
       next.disabled = page >= pages;
     }
