@@ -617,3 +617,24 @@ table[data-nx-expanded] td.nx-record-field {white-space:pre-wrap;min-width:110px
  #app .nx-report-row,#modalBody .nx-report-row{align-items:center;gap:8px!important}
  #app .nx-report-row>button,#modalBody .nx-report-row>button{flex:1 1 90px;min-width:0}
 }
+
+/* Keep wide business tables readable on desktops instead of squeezing their
+   action cells to one letter. The table scrolls independently of the page. */
+@media screen and (min-width:768px){
+ :where(#app,#modalBody) .scroll{max-width:100%;overflow-x:auto}
+ :where(#app,#modalBody) .scroll>table[data-nx-expanded]{width:max-content;min-width:100%;table-layout:auto}
+ :where(#app,#modalBody) .scroll>table[data-nx-expanded] td:not([data-nx-action-cell]){min-width:100px;max-width:330px;overflow-wrap:break-word;word-break:normal}
+ :where(#app,#modalBody) .scroll td[data-nx-action-cell],:where(#app,#modalBody) .scroll td:has(>button){width:max-content;min-width:max-content;white-space:nowrap;vertical-align:middle}
+ :where(#app,#modalBody) .scroll td button:is(.primary,.secondary,.danger){white-space:nowrap;overflow-wrap:normal;word-break:normal;min-width:max-content;max-width:none;flex-shrink:0}
+}
+.nx-row-actions{display:flex;align-items:stretch;gap:8px;flex-wrap:nowrap}
+.nx-row-actions>button{margin:0!important}
+@media screen and (max-width:767px){
+ table.nx-mobile-cards td.nx-mobile-actions .nx-row-actions{display:flex;flex:1 0 100%;flex-wrap:wrap;min-width:0}
+ table.nx-mobile-cards td.nx-mobile-actions .nx-row-actions>button{flex:1 1 125px;min-width:0;white-space:normal;overflow-wrap:normal;word-break:normal}
+}
+.nx-profile-primary-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:stretch}
+.nx-profile-primary-actions>button{flex:1 1 145px;max-width:100%}
+.nx-performance-review .nx-staff-identifiers{padding:8px 0}
+
+.nx-performance-review td{white-space:pre-line}

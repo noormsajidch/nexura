@@ -78,3 +78,10 @@ remain available. Up to 30 active fields per table and scope, with bounded recor
 Migration 0017 adds only the definition table and sync version triggers. Values are
 stored by stable generated IDs in the existing scoped record JSON. Custom definitions
 are included in JSON backup; archived definitions remain available for history.
+
+### Quick record actions and direct issuance
+
+- Customer lists show Profile, Add Proposal, and Add Submission. An unposted submission changes the third action to Proceed Next; multiple pending payments can be selected on the issuance form. Save & Proceed Next or Save Only are available after entering a submission.
+- Direct Policy Issue is available at the top of Customer Profile and Policy Records. The selected customer's active SR is authoritative. Direct and submitted first-year issuance use one writer for the policy and one linked business event, saving together locally before D1 sync. Existing previous performance is unchanged; current live credit uses the recorded reporting channel. A unique policy number, actual risk date, term, plan, sum assured, premium, payment date, and next due date are required. A new policy's initial next due date is proposed using its payment mode and can be corrected to the insurer's date. Existing schedules are preserved.
+- Staff Listing provides Profile and View Performance; Add Previous Performance remains immediately available inside the profile and in the existing bulk/independent workflow. The performance view compares recorded totals and criteria/target thresholds, keeping official promotion evidence distinct from live financial preview.
+- Expanded report columns remain available and controls appear at the physical end; desktop tables scroll horizontally with readable action buttons and mobile cards retain the same controls. Task rows use View, with editing inside the task view. Repeating task completion advances the same record and archives the previous occurrence; due-time and advance alerts share one occurrence identity.

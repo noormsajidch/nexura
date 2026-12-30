@@ -340,23 +340,75 @@ function proposalReview(c,proposalId='',calculator=false){
  if(!individual){first.onchange=()=>{loadContact();render();};second.onchange=render;}
  render();
 }
+function pendingPayments(c){return payments(c).filter(p=>!p.policyId);}
+function canIssue(c){const person=c&&get('staff',c.staff);return can()&&c&&!c.deletedAt&&person&&!person.deletedAt&&!person.archivedAt&&person.designation==='Sales Representative';}
+function rowActions(c){
+ const key=esc(c.id),pending=pendingPayments(c).length;
+ return '<div class="nx-row-actions"><button type="button" class="secondary small" data-client-profile="'+key+'">Profile</button>'+
+  (can()?'<button type="button" class="secondary small" data-client-proposal="'+key+'">Add Proposal</button><button type="button" class="'+(pending?'primary':'secondary')+' small" data-client-submission="'+key+'">'+(pending?'Proceed Next':'Add Submission')+'</button>':'')+'</div>';
+}
+function bindRowActions(host){
+ host.querySelectorAll('[data-client-proposal]').forEach(b=>b.onclick=()=>{const c=get('customers',b.dataset.clientProposal);if(c&&!c.deletedAt&&can())proposalForm(c);});
+ host.querySelectorAll('[data-client-submission]').forEach(b=>b.onclick=()=>{const c=get('customers',b.dataset.clientSubmission);if(!c||c.deletedAt||!can())return;const pending=pendingPayments(c);if(pending.length)issue(c,pending[0].id);else paymentForm(c,'',true);});
+}
+function choosePolicyCustomer(customerId=''){
+ if(!can())return false;
+ if(customerId){const c=get('customers',customerId);return issue(c,'',null,true);}
+ const available=db.customers.filter(c=>canIssue(c));
+ modal('Issue Policy — Select Customer',select('customer','Customer / Client',option('','Select customer')+available.map(c=>option(c.id,c.name+' · '+(c.phone||'')+' · '+staffName(c.staff))).join(''),'required')+
+  '<p class="muted">Issue directly without requiring a proposal or submission.</p><button type="button" class="secondary" id="nx-issue-new-customer">+ Add Customer</button>',d=>{
+   if(!canIssue(get('customers',d.customer))){alert('Select a customer with an active Sales Representative.');return false;}
+   setTimeout(()=>issue(get('customers',d.customer),'',null,true),0);return true;
+  });
+ const f=$('#editForm');f.setAttribute('data-no-save-shortcut','');f.querySelector('[type=submit]').textContent='Proceed Next';
+ $('#nx-issue-new-customer').onclick=()=>{
+  modal('Select Sales Representative',select('staff','Sales Representative',staffOptions(s=>s.designation==='Sales Representative'&&!s.archivedAt),'required'),d=>{
+   if(get('staff',d.staff)?.designation!=='Sales Representative')return false;
+   setTimeout(()=>customerForm('',newId=>choosePolicyCustomer(newId),d.staff),0);return true;
+  });
+  $('#editForm').setAttribute('data-no-save-shortcut','');$('#editForm').querySelector('[type=submit]').textContent='Proceed Next';
+ };
+ return true;
+}
 function paymentText(c,p){const ch=p.channel||chain(c),sr=ch.find(x=>x.designation==='Sales Representative'),am=ch.find(x=>x.designation==='Area Manager');return ['Amount: '+p.amount,(p.numberType==='policy'?'Policy no : ':'Form no : ')+p.number,'Isr : '+(sr?.code||'—'),'Name: '+c.name,'A '+(am?.code||'—')].join('\n');}
-function paymentForm(c,key=''){if(!can())return;const old=payments(c).find(x=>x.id===key)||{},ch=old.channel||chain(c);nxCustomModal('payments',{...old,staff:c.staff},key?'Edit Submission':'Add Submission / Payment',select('proposalId','Proposal (optional)',option('','Direct payment')+proposals(c).map(p=>option(p.id,(plans[p.plan]||p.plan)+' — '+money(p.premium))).join(''))+field('date','Payment Date','date','required')+field('amount','Amount / Payment','number','required min="0.01" step="any"')+select('numberType','Number Type',option('form','Form Number')+option('policy','Policy Number'))+field('number','Form / Policy Number','text','required')+select('category','Premium Category',option('first','First Year')+option('second','Second Year')+option('renewal','Renewal'))+'<p>Name: '+esc(c.name)+'</p><p>Channel: '+esc(ch.map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>',d=>{if(old.policyId){alert('Already posted. Use policy record for review.');return false;}if(d.proposalId)d.category='first';if(d.category!=='first'&&d.numberType!=='policy'){alert('Renewal requires policy number');return false;}const p={...old,...d,id:old.id||id(),channel:ch,createdAt:old.createdAt||new Date().toISOString()};return saveClientProgress(c,{payments:old.id?rows(c,'payments').map(item=>item.id===p.id?p:item):[...rows(c,'payments'),p]});});
- const f=$('#editForm');f.elements.date.value=old.date||now();for(const [k,v] of Object.entries(old))if(f.elements[k]&&typeof v!=='object')f.elements[k].value=v;
+function paymentForm(c,key='',proceed=false){if(!can()||!c||c.deletedAt)return;const old=payments(c).find(x=>x.id===key)||{},ch=old.channel||chain(c);nxCustomModal('payments',{...old,staff:c.staff},key?'Edit Submission':'Add Submission / Payment',select('proposalId','Proposal (optional)',option('','Direct payment')+proposals(c).map(p=>option(p.id,(plans[p.plan]||p.plan)+' — '+money(p.premium))).join(''))+field('date','Payment Date','date','required')+field('amount','Amount / Payment','number','required min="0.01" step="any"')+select('numberType','Number Type',option('form','Form Number')+option('policy','Policy Number'))+field('number','Form / Policy Number','text','required')+select('category','Premium Category',option('first','First Year')+option('second','Second Year')+option('renewal','Renewal'))+'<p>Name: '+esc(c.name)+'</p><p>Channel: '+esc(ch.map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>',d=>{if(old.policyId){alert('Already posted. Use policy record for review.');return false;}if(d.proposalId)d.category='first';if(d.category!=='first'&&d.numberType!=='policy'){alert('Renewal requires policy number');return false;}const p={...old,...d,id:old.id||id(),channel:ch,createdAt:old.createdAt||new Date().toISOString()};const saved=saveClientProgress(c,{payments:old.id?rows(c,'payments').map(item=>item.id===p.id?p:item):[...rows(c,'payments'),p]});if(saved&&proceed)setTimeout(()=>issue(get('customers',c.id),p.id),0);return saved;});
+ const f=$('#editForm');if(proceed&&!key){const submit=f.querySelector('[type=submit]');submit.textContent='Save & Proceed Next';submit.onclick=()=>{proceed=true;};btn('Save Only',()=>{if(!f.reportValidity())return;proceed=false;f.requestSubmit();},submit.parentElement);}f.elements.date.value=old.date||now();for(const [k,v] of Object.entries(old))if(f.elements[k]&&typeof v!=='object')f.elements[k].value=v;
  f.elements.proposalId.onchange=()=>{const p=proposals(c).find(x=>x.id===f.elements.proposalId.value);if(p){f.elements.amount.value=p.premium;f.elements.category.value='first';}};
 }
 function anniversary(risk,n){const [y,m,d]=risk.split('-').map(Number);return new Date(Date.UTC(y+n,m-1,Math.min(d,new Date(Date.UTC(y+n,m,0)).getUTCDate()))).toISOString().slice(0,10);}
-function issue(c,paymentId='',onIssued=null){if(!can()||(onIssued&&get('staff',c.staff)?.designation!=='Sales Representative'))return false;const pending=payments(c).filter(p=>!p.policyId),pay=pending.find(x=>x.id===paymentId);nxCustomModal('policies',{staff:c.staff},'Policy Records — Issue / Post Payment',select('paymentId','Submission',option('','Direct issue')+pending.map(p=>option(p.id,p.number+' — '+money(p.amount))).join(''))+field('risk','Risk Date','date','required')+field('number','Policy Number','text','required')+field('sumAssured','Sum Insured / SA','number','min="1" step="any"')+field('premium','Premium (Rs.)','number','required min="0.01" step="any"')+field('term','Policy Term (years)','number','min="1" max="85"')+select('mode','Premium Mode',Object.keys(window.NexuraRateBook.modes).map(v=>option(v,v)).join(''))+select('premiumCategory','Premium Category',option('first','First Year')+option('second','Second Year')+option('renewal','Renewal'))+field('receiptDate','Payment / Credit Date','date','required')+'<p>'+esc(c.name)+' · '+esc(c.phone)+' · '+esc(c.guardianName)+' · '+esc(c.address)+'</p><p>'+esc(chain(c).map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>',d=>{
- if(!can()||get('staff',c.staff)?.designation!=='Sales Representative')return false;
- if(!d.number.trim()||!Number.isFinite(+d.premium)||+d.premium<=0||!['first','second','renewal'].includes(d.premiumCategory)){alert('Enter valid policy number and premium');return false;}const p=payments(c).find(x=>x.id===d.paymentId);if(d.paymentId&&(!p||p.policyId)){alert('Submission already posted or unavailable');return false;}
- if(onIssued&&d.premiumCategory!=='first'){alert('Choose First Year to issue a new policy for this subtask.');return false;}
+function issue(c,paymentId='',onIssued=null,direct=false){
+ if(!canIssue(c)){alert('Policy issuance requires an active Sales Representative assigned to the customer.');return false;}
+ const pending=pendingPayments(c).filter(p=>!direct||p.category==='first'),pay=pending.find(x=>x.id===paymentId);
+ if(paymentId&&!pay){alert('Submission has already been posted or is unavailable.');return false;}
+ nxCustomModal('policies',{staff:c.staff},'Policy Records — '+(direct?'Direct Policy Issue':'Issue / Post Payment'),
+  '<div class="grid">'+select('paymentId','Submission',option('','Direct issue')+pending.map(p=>option(p.id,p.number+' — '+money(p.amount))).join(''))+
+  field('risk','Risk Date','date','required')+field('number','Policy Number','text','required')+
+  field('plan','Plan / Table','text','required')+field('sumAssured','Sum Insured / SA','number','required min="1" step="any"')+
+  field('premium','Premium (Rs.)','number','required min="0.01" step="any"')+field('term','Policy Term (years)','number','required min="1" max="85"')+
+  select('mode','Premium Mode',Object.keys(window.NexuraRateBook.modes).map(v=>option(v,v)).join(''))+
+  field('due','Next Premium Due Date','date','required')+
+  select('premiumCategory','Premium Category',option('first','First Year')+(!direct&&!onIssued?option('second','Second Year')+option('renewal','Renewal'):''))+
+  field('receiptDate','Payment / Credit Date','date','required')+'</div>'+
+  '<p>'+esc(c.name)+' · '+esc(c.phone)+' · '+esc(c.guardianName)+' · '+esc(c.address)+'</p><p>'+esc(chain(c).map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>',d=>{
+ if(!canIssue(c)||get('customers',c.id)!==c)return false;
+ const date=window.NexuraPremiumReminders.validDate,isFirst=d.premiumCategory==='first';
+ d.number=String(d.number||'').trim();
+ if(!d.number||!Number.isFinite(+d.premium)||+d.premium<=0||!['first','second','renewal'].includes(d.premiumCategory)||!date(d.receiptDate)){alert('Enter valid policy number, premium and payment date.');return false;}
+ const p=payments(c).find(x=>x.id===d.paymentId);
+ if(d.paymentId&&(!p||p.policyId)){alert('Submission already posted or unavailable');return false;}
+ if((onIssued||direct)&&!isFirst){alert('Choose First Year to issue a new policy.');return false;}
  if(p&&p.category!==d.premiumCategory){alert('Category must match submission');return false;}
- const existing=db.policies.find(x=>String(x.number).trim().toLowerCase()===d.number.trim().toLowerCase());
- if(d.premiumCategory==='first'&&(existing||!Number.isInteger(+d.term)||+d.term<1||+d.term>85||!Number.isFinite(+d.sumAssured)||!(+d.sumAssured>0))){alert('New unique policy number, term and sum assured required');return false;}
- if(d.premiumCategory!=='first'&&(!existing||existing.customer!==c.id)){alert('Select existing policy number belonging to this customer');return false;}
+ const existing=db.policies.find(x=>nxDuplicateKey('policies',x)===nxDuplicateKey('policies',{number:d.number}));
+ if(isFirst){
+  const maxDue=date(d.risk)&&Number.isInteger(+d.term)&&+d.term>=1&&+d.term<=85?anniversary(d.risk,+d.term):'';
+  if(existing||!maxDue||!String(d.plan||'').trim()||!Number.isFinite(+d.sumAssured)||+d.sumAssured<=0||!Object.hasOwn(window.NexuraRateBook.modes,d.mode)||!date(d.due)||d.due<=d.risk||d.due>maxDue){alert('Enter a unique policy number, plan, risk date, term, sum assured, valid premium mode and next due date within the term.');return false;}
+  if(!p&&pendingPayments(c).some(item=>item.category==='first')&&!confirm('This customer has an unposted submission. Issue independently without linking it?'))return false;
+ }else if(!existing||existing.deletedAt||existing.customer!==c.id){alert('Select existing policy number belonging to this customer');return false;}
  const before={...c},oldPolicies=db.policies,oldEvents=db.events,oldRenewals=db.renewals;
- let policy=existing;const stamp=new Date().toISOString(),channel=p?.channel?.some(x=>x.id===c.staff)?p.channel:chain(c);
- if(!policy){const proposal=proposals(c).find(x=>x.id===p?.proposalId);policy={...d,id:id(),number:d.number.trim(),customer:c.id,staff:c.staff,source:'issued',plan:proposal?.plan||c.plan||'',name:c.name,guardianName:c.guardianName,phone:c.phone,address:c.address,hierarchySnapshot:channel.map(x=>x.name+' ('+x.code+')').join(' / '),channel,due:anniversary(d.risk,1),dueSchedule:Array.from({length:+d.term},(_,i)=>anniversary(d.risk,i+1)),createdAt:stamp};db.policies=[...oldPolicies,policy];db.events=[...oldEvents,{id:id(),kind:'business',policy:policy.id,staff:c.staff,amount:d.premium,risk:d.risk,createdAt:stamp,channel}];}
+ let policy=existing;const stamp=new Date().toISOString(),channel=window.NexuraTeamPerformance.create(db).snapshot(c.staff);
+ // One canonical new-policy write, including its business event; the same
+ // in-memory snapshot is saved once before D1 synchronization.
+ if(!policy){policy={...d,id:id(),number:d.number.trim(),customer:c.id,staff:c.staff,source:'issued',plan:String(d.plan).trim(),name:c.name,guardianName:c.guardianName,phone:c.phone,address:c.address,hierarchySnapshot:channel.map(x=>x.name+' ('+x.code+')').join(' / '),channel,createdAt:stamp};db.policies=[...oldPolicies,policy];db.events=[...oldEvents,{id:'business-'+policy.id,kind:'business',policy:policy.id,staff:c.staff,amount:d.premium,risk:d.risk,createdAt:stamp,channel}];}
  else{if(!p){alert('Create a submission first for renewal tracking');return false;}if(db.renewals.some(x=>x.paymentId===p.id)){alert('Payment already credited; reconcile the submission before retrying');return false;}
  const reminder=window.NexuraPremiumReminders,expected=reminder?.currentDue(policy);
  // Posting and advancing the reminder are distinct: partial/unallocated payments
@@ -365,7 +417,7 @@ function issue(c,paymentId='',onIssued=null){if(!can()||(onIssued&&get('staff',c
  db.renewals=[...oldRenewals,{id:id(),policy:policy.id,staff:policy.staff,amount:d.premium,date:d.receiptDate,category:d.premiumCategory,paymentId:p.id,createdAt:stamp,channel:policy.channel}];}
  if(p)c.payments=rows(c,'payments').map(x=>x.id===p.id?{...x,policyId:policy.id,postedAt:stamp}:x);
  c.stage=stages[3];c.submissionAmount=payments(c).filter(x=>!x.policyId).reduce((n,x)=>n+Number(x.amount),0);c.submissionChecked=payments(c).some(x=>!x.policyId);c.history=[...(c.history||[]),{date:stamp,event:'Posted '+d.premiumCategory+' — '+policy.number}];
- if(!save()){db.policies=oldPolicies;db.events=oldEvents;db.renewals=oldRenewals;Object.assign(c,before);return false;}
+ if(!save()){db.policies=oldPolicies;db.events=oldEvents;db.renewals=oldRenewals;for(const key of Object.keys(c))delete c[key];Object.assign(c,before);return false;}
  if(onIssued){
   try{
    if(!onIssued(policy))alert('Policy saved. Use Link Already Issued Policy to complete the subtask.');
@@ -374,9 +426,32 @@ function issue(c,paymentId='',onIssued=null){if(!can()||(onIssued&&get('staff',c
   }
  }
  return true;
- });const f=$('#editForm');f.elements.receiptDate.value=now();f.elements.paymentId.value=pay?.id||'';
- function fill(){const p=pending.find(x=>x.id===f.elements.paymentId.value),q=proposals(c).find(x=>x.id===p?.proposalId);if(!p)return;f.elements.premiumCategory.value=p.category;f.elements.premium.value=q?.premium||p.amount;f.elements.receiptDate.value=p.date;if(p.numberType==='policy')f.elements.number.value=p.number;if(q){f.elements.sumAssured.value=q.sumAssured;f.elements.term.value=q.term;f.elements.mode.value=q.mode;}}
- f.elements.paymentId.onchange=fill;fill();
+ });const f=$('#editForm');
+ f.elements.receiptDate.value=now();f.elements.paymentId.value=pay?.id||'';
+ f.querySelector('[type=submit]').textContent=direct?'Issue Policy':'Save / Issue Policy';
+ let manualDue=false;
+ const intervals={Yearly:12,'Half yearly':6,Quarterly:3,Monthly:1,'Monthly by Banker’s Order':1};
+ function nextDue(){if(!manualDue&&window.NexuraPremiumReminders.validDate(f.elements.risk.value))f.elements.due.value=window.NexuraPremiumReminders.months(f.elements.risk.value,intervals[f.elements.mode.value]||12);}
+ function categoryFields(){
+  const first=f.elements.premiumCategory.value==='first';
+  for(const name of ['risk','plan','sumAssured','term','mode','due']){
+   const input=f.elements[name];input.disabled=!first;input.parentElement.hidden=!first;
+  }
+  f.querySelector('[type=submit]').textContent=first?'Issue Policy':'Post Payment';
+ }
+ function fill(){
+  const p=pending.find(x=>x.id===f.elements.paymentId.value),q=proposals(c).find(x=>x.id===p?.proposalId);
+  if(p){f.elements.premiumCategory.value=p.category;f.elements.premium.value=q?.premium||p.amount;f.elements.receiptDate.value=p.date;f.elements.number.value=p.numberType==='policy'?p.number:'';}
+  else f.elements.premiumCategory.value='first';
+  if(q){f.elements.plan.value=q.plan;f.elements.sumAssured.value=q.sumAssured||'';f.elements.term.value=q.term||'';f.elements.mode.value=q.mode||'Yearly';}
+  else if(!p){f.elements.plan.value=c.plan||'';f.elements.mode.value=Object.hasOwn(intervals,c.mode)?c.mode:'Yearly';}
+  categoryFields();nextDue();
+ }
+ f.elements.paymentId.onchange=fill;f.elements.premiumCategory.onchange=categoryFields;
+ f.elements.mode.onchange=nextDue;f.elements.risk.onchange=nextDue;
+ f.elements.due.oninput=()=>{manualDue=Boolean(f.elements.due.value);};
+ fill();
+
  return true;
 }
 let returning='',active='';
@@ -395,7 +470,7 @@ function issueClientFile(c){
  if(file.deletedAt){alert('The linked client file was deleted. Open File Management to review it.');return;}
  nxFileNumberScreen(key);
 }
-function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return;const body=$('#modalBody'),ch=chain(c);body.innerHTML=nxCloseMarkup+'<h2>Customer Profile</h2><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(window.NexuraStaffProfile.initials(c.name))+'</div><h2>'+esc(c.name)+'</h2><p>'+esc(c.guardianName||'—')+'</p><p>'+esc(c.phone||'—')+'</p><p>'+esc(c.address||'—')+'</p></div><div class="nx-staff-identifiers"><div><small>National ID / Form / Policy No.</small><strong>'+esc(c.nationalId||'—')+'</strong></div><div><small>Date of Birth</small><strong>'+esc(c.dob||'—')+'</strong></div></div><p>'+esc(ch.map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>';$('#closeModal').onclick=closeModal;const top=document.createElement('div');body.append(top);if(can())btn('Edit Customer',()=>child(c,'',()=>customerForm(i)),top);
+function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return;const body=$('#modalBody'),ch=chain(c);body.innerHTML=nxCloseMarkup+'<h2>Customer Profile</h2><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(window.NexuraStaffProfile.initials(c.name))+'</div><h2>'+esc(c.name)+'</h2><p>'+esc(c.guardianName||'—')+'</p><p>'+esc(c.phone||'—')+'</p><p>'+esc(c.address||'—')+'</p></div><div class="nx-staff-identifiers"><div><small>National ID / Form / Policy No.</small><strong>'+esc(c.nationalId||'—')+'</strong></div><div><small>Date of Birth</small><strong>'+esc(c.dob||'—')+'</strong></div></div><p>'+esc(ch.map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>';$('#closeModal').onclick=closeModal;const top=document.createElement('div');top.className='nx-profile-primary-actions';body.append(top);if(canIssue(c)){const issueButton=btn('Issue Policy',()=>child(c,'Policy Records',()=>issue(c,'',null,true)),top);issueButton.className='primary';}if(can())btn('Edit Customer',()=>child(c,'',()=>customerForm(i)),top);
  if(canDeleteClient(c))btn('Delete Client',()=>{
   if(!canDeleteClient(c)||!confirm('Remove this client from active records?'))return;
   if(persist(c,{deletedAt:new Date().toISOString()})){closeModal();render();}
@@ -403,7 +478,7 @@ function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return
  const pinned=db.staff.filter(s=>!s.deletedAt&&pinnedStaffIds(c).includes(s.id));
  const groups=[['Pinned Staff',pinned,s=>[s.name,s.code,s.designation].filter(Boolean).join(' · '),s=>staffProfile(s.id),[
   ['+ Pin Staff',()=>modal('Pin Customer to Staff',select('staff','Staff member',staffOptions(s=>!pinnedStaffIds(c).includes(s.id)),'required'),d=>setCustomerPin(c.id,d.staff,true))]
- ]],['Proposals',proposals(c),p=>[plans[p.plan]||p.plan,p.term+' years',money(p.premium)].join(' · '),p=>proposalForm(c,p.id),[['+ Add Proposal',()=>proposalForm(c)],['Compare Proposals',()=>proposalReview(c)]]],['Submissions / Payments',payments(c),p=>p.number+' · '+money(p.amount)+(p.policyId?' · Posted':' · Pending'),p=>paymentForm(c,p.id),[['+ Add Submission',()=>paymentForm(c)],['Policy Issued',()=>issue(c)]]],['Policy Records',db.policies.filter(p=>p.customer===i),p=>p.number+' · '+money(p.premium),p=>window.NexuraGlobalSearch.viewRecord('policies',p.id),[['+ Direct Policy Entry',()=>issue(c)]]],['Tasks / Diary',db.tasks.filter(t=>t.customer===i),t=>t.title+' · '+t.status,t=>taskView(t.id),[['+ Add Task',()=>{taskForm();const f=$('#editForm');f.elements.customer.value=i;if(f.elements.staff)f.elements.staff.value=c.staff;}]]],['Finance',db.transactions.filter(t=>t.personType==='Customer'&&t.personId===i),t=>t.type+' · '+money(t.amount),t=>window.NexuraGlobalSearch.viewRecord('transactions',t.id),[['+ Credit',()=>transactionForm('Credit','',i)],['− Debit',()=>transactionForm('Debit','',i)]]],['File Records',db.files.filter(f=>f.customer===i&&!f.deletedAt),f=>f.title,f=>fileForm(f.id),[['Issue File Number',()=>issueClientFile(c)],['Add File with Details',()=>fileForm('',{customer:i,staff:c.staff,name:c.name,phone:c.phone,title:c.name+' — Client File'})]]],['Custom Lists',db.customLists.filter(l=>l.customer===i&&!l.deletedAt&&!l.archivedAt),l=>l.title,l=>window.NexuraOfficeTools.openListInProfile(l.id),[]]];
+ ]],['Proposals',proposals(c),p=>[plans[p.plan]||p.plan,p.term+' years',money(p.premium)].join(' · '),p=>proposalForm(c,p.id),[['+ Add Proposal',()=>proposalForm(c)],['Compare Proposals',()=>proposalReview(c)]]],['Submissions / Payments',payments(c),p=>p.number+' · '+money(p.amount)+(p.policyId?' · Posted':' · Pending'),p=>paymentForm(c,p.id),[['+ Add Submission',()=>paymentForm(c,'',true)],['Policy Issued',()=>issue(c)]]],['Policy Records',db.policies.filter(p=>p.customer===i),p=>p.number+' · '+money(p.premium),p=>window.NexuraGlobalSearch.viewRecord('policies',p.id),[['+ Direct Policy Entry',()=>issue(c,'',null,true)]]],['Tasks / Diary',db.tasks.filter(t=>t.customer===i),t=>t.title+' · '+t.status,t=>taskView(t.id),[['+ Add Task',()=>{taskForm();const f=$('#editForm');f.elements.customer.value=i;if(f.elements.staff)f.elements.staff.value=c.staff;}]]],['Finance',db.transactions.filter(t=>t.personType==='Customer'&&t.personId===i),t=>t.type+' · '+money(t.amount),t=>window.NexuraGlobalSearch.viewRecord('transactions',t.id),[['+ Credit',()=>transactionForm('Credit','',i)],['− Debit',()=>transactionForm('Debit','',i)]]],['File Records',db.files.filter(f=>f.customer===i&&!f.deletedAt),f=>f.title,f=>fileForm(f.id),[['Issue File Number',()=>issueClientFile(c)],['Add File with Details',()=>fileForm('',{customer:i,staff:c.staff,name:c.name,phone:c.phone,title:c.name+' — Client File'})]]],['Custom Lists',db.customLists.filter(l=>l.customer===i&&!l.deletedAt&&!l.archivedAt),l=>l.title,l=>window.NexuraOfficeTools.openListInProfile(l.id),[]]];
  if(can())nxProfileAdd(top,groups.map(([title,,, ,actions])=>[title,actions.map(([label,fn])=>[label,()=>child(c,title,fn)])]));
  body.insertAdjacentHTML('beforeend',window.NexuraCustomFields?.display('customers',c)||'');const host=document.createElement('div');body.append(host);
  for(const [title,records,desc,edit] of groups){
@@ -416,5 +491,5 @@ function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return
   for(const p of nxRecentRecords(records)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('Status',()=>child(c,title,()=>proposalStatusHistory(c,p)),line);btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&can()&&!payments(c).some(x=>x.proposalId===p.id))btn('Delete',()=>removeClientProgress(c,'proposals',p),line);if(title==='Submissions / Payments'){btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!p.policyId&&can()){btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);btn('Remove Payment',()=>removeClientProgress(c,'payments',p),line);}}list.append(line);}host.append(d);
  }
  const attachment=document.createElement('details');attachment.className='nx-staff-section';attachment.innerHTML='<summary>Attachments & Activity History</summary><p>'+esc(c.attachmentName||'No attachment')+'</p>'+(c.attachmentId?'<div class="row start">'+['preview','download','share','delete'].map(a=>'<button class="secondary small" data-file-action="'+a+'">'+a+'</button>').join('')+'</div>':'')+table(['Date','Activity'],c.history||[],x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.event)+'</td></tr>');if(c.attachmentId||c.attachmentName||c.history?.length)body.append(attachment);attachFileButtons('customers',i);$('#modal').classList.remove('hidden');}
-window.NexuraClientProfile=Object.freeze({premiumCalculator:()=>proposalForm({proposals:[]},'',true),proposalName:proposal=>plans[proposal.plan]||proposal.plan,open,renderProposalWorkspace,chooseRepresentative,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,anniversary});
+window.NexuraClientProfile=Object.freeze({premiumCalculator:()=>proposalForm({proposals:[]},'',true),proposalName:proposal=>plans[proposal.plan]||proposal.plan,open,renderProposalWorkspace,chooseRepresentative,choosePolicyCustomer,rowActions,bindRowActions,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,anniversary});
 })();
