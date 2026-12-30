@@ -79,6 +79,18 @@ test('D1 visibility: Area Managers, SSM, SM and SR can only read actual downline
  assert.equal((await request('am-a','/api/admin/accounts')).status,403);
  assert.equal((await request('am-a','/api/workspaces')).status,403);
 });
+test('session exposes only the linked member and redacted actual managers in the reporting channel',async()=>{
+ const {get,request}=await fixture();
+ for(const [user,expected] of [['sr-a',['srA','smA','ssmA','amA']],['sm-a',['smA','ssmA','amA']],['sr-b',['srB','amB']],['am-a',['amA']]]){
+  const res=await request(user,'/api/auth/me');assert.equal(res.status,200);
+  const channel=(await res.json()).teamAccess.reportingChannel;
+  assert.deepEqual(channel.map(x=>x.id),expected);
+  for(const member of channel)assert.deepEqual(Object.keys(member).sort(),['code','designation','id','name']);
+ }
+ assert.deepEqual(await get('sm-a','staff'),['smA','srA']);
+ assert.deepEqual(await get('sr-a','staff'),['srA']);
+ assert.equal((await (await request('unlinked','/api/auth/me')).json()).teamAccess,null);
+});
 test('D1 writes: no foreign record mutation or forged hierarchy, role-specific criteria, staff-only history',async()=>{
  const {get,write,sql}=await fixture();
  const check=async(p,n)=>{const r=await p;assert.equal(r.status,n,JSON.stringify(await r.clone().json()));return r.json();};

@@ -175,6 +175,6 @@
  async function saveSnapshot(title,headers,rows){
   return call('reports',{action:'create',kind:'snapshot',title,headers,rows:rows.map(row=>row.map(cell=>String(cell??'')))});
  }
- function openReports(){tile=6;tab='Reports';subtab='';render();}
+ function openReports(){tile=6;tab='Dashboard';subtab='Reports';render();}
  window.NexuraOfficeOperations=Object.freeze({saveSnapshot,openReports,renderReports,renderFinance,financeViews,financeForm});
 })();

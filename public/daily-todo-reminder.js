@@ -126,7 +126,7 @@ function check(){
  }
  const current=new Date(),today=nxOfficeDay(current);
  bindPendingActions();
- const overview=tile===6&&tab==='Dashboard';
+ const overview=tile===6&&(tab===null||(tab==='Dashboard'&&!subtab));
  const review=overview&&current>=sunrise(today)&&read('reviewed')!==today;
  const alerts=timedAlerts(current);
  const previous=document.getElementById('nx-today-reminder');
@@ -142,7 +142,7 @@ function check(){
   summary.replaceChildren();
   if(review){
    const heading=document.createElement('strong');heading.textContent='Daily Office Reminders';summary.append(heading);
-   const open=(module,section)=>{tile=module;tab=section;subtab='';render();window.scrollTo(0,0);};
+   const open=(module,section)=>{tile=module;tab=section;subtab=module===6&&section==="To-Do's"?'today':'';render();window.scrollTo(0,0);};
    button(summary,"To-Do's",()=>open(6,"To-Do's"));
    button(summary,'Head Office Dispatch',()=>open(4,'Head Office Dispatch'));
    button(summary,'Finance',()=>open(3,'Payment Reminder'));

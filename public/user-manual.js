@@ -3,8 +3,8 @@
 
  const sections = [
   ['Getting started','آغاز کیسے کریں',
-   'Use Menu to open a module. Dashboard → To-Do’s shows your current work. Search for an existing record before adding one.',
-   'ماڈیول کھولنے کے لیے Menu استعمال کریں۔ Dashboard → To-Do’s میں موجودہ کام دیکھیں۔ نیا ریکارڈ بنانے سے پہلے موجودہ ریکارڈ تلاش کریں۔'],
+   'Use Menu to open a module. Select a function tile to show its content; select it again to collapse. Dashboard → To-Do’s → Today’s To-Do’s shows current work. Search before adding a record.',
+   'ماڈیول کھولنے کے لیے Menu استعمال کریں۔ ٹائل منتخب کریں؛ دوبارہ منتخب کرنے سے بند ہو جائے گی۔ Dashboard → To-Do’s → Today’s To-Do’s میں موجودہ کام دیکھیں۔ نیا ریکارڈ شامل کرنے سے پہلے تلاش کریں۔'],
   ['Tasks and linked records','کام اور منسلک ریکارڈز',
    'Use Add Diary / Task to enter work, a due date, a reminder and subtasks. Use Linked Records for related records, and Create Linked File to carry task details into File Management.',
    'کام، آخری تاریخ، یاد دہانی اور ذیلی کام درج کرنے کے لیے Add Diary / Task استعمال کریں۔ متعلقہ ریکارڈز Linked Records میں دیکھیں۔ کام کی تفصیل فائل میں منتقل کرنے کے لیے Create Linked File دبائیں۔'],
@@ -30,7 +30,7 @@
    'Admin Tools → Language Settings switches the main navigation and supported controls between English and Urdu. The original text of records stays as entered.',
    'انتظامی امور میں زبان کی ترتیبات سے مرکزی مینو اور دستیاب کنٹرولز کی زبان انگریزی یا اردو منتخب کریں۔ ریکارڈ میں درج اصل متن محفوظ رہتا ہے۔'],
   ['Report inbox and Flashback','رپورٹ ان باکس اور سابقہ نقول',
-   'In Advanced Actions, choose Flashback & Subscriptions to save the filtered table. Open Dashboard → Reports to view saved copies or schedule a daily, weekly or monthly report. Scheduled reports use cloud-synced records and arrive in your private inbox.',
+   'In Advanced Actions, choose Flashback & Subscriptions to save the filtered table. Open Dashboard → Dashboard → Reports to view saved copies or schedule a daily, weekly or monthly report. Scheduled reports use cloud-synced records and arrive in your private inbox.',
    'اضافی اختیارات میں سابقہ نقول اور رکنیت سے فلٹر شدہ جدول کی نقل محفوظ کریں۔ مرکزی صفحے میں رپورٹس کھول کر نقول دیکھیں یا روزانہ، ہفتہ وار یا ماہانہ رپورٹ طے کریں۔ طے شدہ رپورٹس کلاؤڈ کے سنک شدہ ریکارڈز سے بن کر نجی ان باکس میں آتی ہیں۔'],
   ['Receivables, payables and budgets','قابل وصول و ادا رقوم اور بجٹ',
    'A manager creates a finance item, reviews it, and records an approved settlement against a synced cashbook. Recurring schedules create pending items for review. Budgets compare the selected category and date range. Finance Audit shows changes captured by the server.',

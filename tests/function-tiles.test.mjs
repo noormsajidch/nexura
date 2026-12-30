@@ -35,16 +35,65 @@ test('labels and headings support translation and HTML escaping without changing
  assert.doesNotMatch(html,/<B>/);
  assert.match(vm.runInContext(`nxFunctionTiles(["To-Do's"],"To-Do's")`,ctx),/nx-todo-warning/);
 });
-test('navigation keeps staff routes stable, offers explicit listing, clears nested state and restores focus',()=>{
- const buttons=[{dataset:{tab:'Hierarchy / Transfers'}},{dataset:{tab:''}}];
+test('select and reselect toggle primary and nested tiles, preserving Staff Listing empty route and focus',()=>{
  let renders=0,focused='';
- const ctx=fixture({tile:1,tab:'Hierarchy / Transfers',subtab:'Hierarchy Check',$$:s=>s==='[data-tab]'?buttons:[],render:()=>renders++,$:s=>({focus:()=>{focused=s;}})});
+ const button=(attribute,value,dataset)=>({dataset,getAttribute:name=>name==='data-'+attribute?value:null,focus:()=>{focused=value;}});
+ const buttons=[button('tab','Hierarchy / Transfers',{tab:'Hierarchy / Transfers'}),button('tab','',{tab:''})];
+ const todo=button('todo-view','today',{todoView:'today'});
+ const report=button('dashboard-view','Reports',{dashboardView:'Reports'});
+ const ctx=fixture({tile:1,tab:'Hierarchy / Transfers',subtab:'Hierarchy Check',$$:s=>s==='[data-tab]'?buttons:s==='[data-todo-view]'?[todo]:s==='[data-dashboard-view]'?[report]:[],render:()=>renders++});
  vm.runInContext('bindTabs()',ctx);
  buttons[0].onclick();
- assert.equal(ctx.subtab,'Hierarchy Check');assert.equal(renders,0);
+ assert.equal(ctx.tab,null);assert.equal(ctx.subtab,'');assert.equal(renders,1);assert.equal(focused,'Hierarchy / Transfers');
  buttons[1].onclick();
- assert.equal(ctx.tab,'');assert.equal(ctx.subtab,'');assert.equal(renders,1);
- assert.equal(focused,'[data-tab][aria-pressed="true"]');
+ assert.equal(ctx.tab,'');assert.equal(ctx.subtab,'');assert.equal(renders,2);assert.equal(focused,'');
+ buttons[1].onclick();assert.equal(ctx.tab,null);
+ ctx.tile=6;ctx.tab="To-Do's";todo.onclick();assert.equal(ctx.subtab,'today');todo.onclick();assert.equal(ctx.subtab,'');
+ ctx.tab='Dashboard';report.onclick();assert.equal(ctx.subtab,'Reports');report.onclick();assert.equal(ctx.subtab,'');
+});
+test('all modules start collapsed; Dashboard order, nested Reports and calculator route are correct',()=>{
+ const ctx=fixture({tab:null,document:{body:{dataset:{nxRole:'super_admin'}}},window:{},tiles:['Diary / Tasks','Staff / Team','Customers / Clients','Finance','File Management','Admin'],stages:['Expected Client/ Customer','Discussion / Submission','Policy Records'],main:(title,actions,content)=>content,db:{tasks:[],staff:[],customers:[],policies:[],cashbooks:[],files:[]}});
+ vm.runInContext(app.slice(app.indexOf('function nxDashboardTiles('),app.indexOf('function nxMyPerformance(')),ctx);
+ vm.runInContext(app.slice(app.indexOf('function dashboardTodos('),app.indexOf('function adminTile(')),ctx);
+ for(let i=0;i<7;i++){
+  ctx.tile=i;
+  const html=vm.runInContext('nxCollapsedModule()',ctx);
+  assert.ok(html.includes('data-tab='));
+  assert.doesNotMatch(html,/aria-pressed="true"|data-nx-current-section/);
+ }
+ const html=vm.runInContext('nxCollapsedModule()',ctx);
+ assert.deepEqual([...html.matchAll(/data-tab="([^"]*)"/g)].map(m=>m[1]),['Dashboard','Premium Calculator','To-Do&#39;s','Office Assignments','Guest Visitors']);
+ assert.doesNotMatch(html,/Reports/);
+ ctx.tab='Dashboard';assert.match(vm.runInContext('dashboardTile()',ctx),/data-dashboard-view="Reports" aria-pressed="false"/);
+ ctx.subtab='Reports';const reports=vm.runInContext('dashboardTile()',ctx);
+ assert.match(reports,/data-dashboard-view="Reports" aria-pressed="true"/);assert.match(reports,/id="nx-report-inbox"/);assert.doesNotMatch(reports,/nx-dashboard-sync/);
+ ctx.subtab='';ctx.tab='Premium Calculator';assert.match(vm.runInContext('dashboardTile()',ctx),/id="nx-premium-calculator"/);
+ ctx.tab="To-Do's";assert.doesNotMatch(vm.runInContext('dashboardTodos()',ctx),/data-todo-view="[^"]+" aria-pressed="true"|data-open-task|nx-pending-office-actions/);
+ assert.match(app,/let tile=6,tab=null/);
+});
+test('premium calculator tile opens once, then collapses on reselect',()=>{
+ let opens=0;const b={dataset:{tab:'Premium Calculator'},getAttribute:()=>'Premium Calculator',focus(){}};
+ const ctx=fixture({tab:null,window:{NexuraClientProfile:{premiumCalculator:()=>opens++}},$$:s=>s==='[data-tab]'?[b]:[],render:()=>{}});
+ vm.runInContext('bindTabs()',ctx);b.onclick();assert.equal(ctx.tab,'Premium Calculator');assert.equal(opens,1);b.onclick();assert.equal(ctx.tab,null);assert.equal(opens,1);
+});
+test('complete reporting channel shows assigned hierarchy and missing direct-report levels, not unrelated data',()=>{
+ const designations=['Sales Representative','Sales Manager','Senior Sales Manager','Area Manager'];
+ const [sr,sm,ssm,am]=designations.map((designation,i)=>({id:'s'+i,name:'Staff '+i,code:'C'+i,designation,manager:i<3?'s'+(i+1):''}));
+ let visible=[sr,sm,ssm,am];
+ const ctx=fixture({designations,window:{},get:(c,id)=>visible.find(r=>r.id===id),staff:sr});
+ vm.runInContext(app.slice(app.indexOf('function nxReportingChannel('),app.indexOf('function staffProfile(')),ctx);
+ assert.deepEqual(Array.from(vm.runInContext('nxReportingChannel(staff).map(s=>s.id)',ctx)),['s0','s1','s2','s3']);
+ assert.match(vm.runInContext('nxReportingChannelMarkup(staff)',ctx),/Area Manager<\/small><strong>Staff 3 · C3/);
+ // A linked SM can see their own redacted ancestors, without adding full ancestor records to the local staff collection.
+ visible=[sr,sm];ctx.window.NexuraTeamAccess={staffId:sm.id,reportingChannel:[sm,ssm,am]};
+ assert.deepEqual(Array.from(vm.runInContext('nxReportingChannel(staff).map(s=>s.id)',ctx)),['s0','s1','s2','s3']);
+ assert.equal(visible.length,2);
+ sm.manager='other';assert.deepEqual(Array.from(vm.runInContext('nxReportingChannel(staff).map(s=>s.id)',ctx)),['s0','s1']);
+ ctx.window.NexuraTeamAccess=null;visible=[sr,am];sr.manager=am.id;
+ const direct=vm.runInContext('nxReportingChannelMarkup(staff)',ctx);
+ assert.match(direct,/Sales Manager<\/small><strong>Not assigned in reporting channel/);
+ assert.match(direct,/Area Manager<\/small><strong>Staff 3 · C3/);
+ sr.manager=sr.id;assert.equal(vm.runInContext('nxReportingChannel(staff).length',ctx),1);
 });
 test('all seven modules retain shared tiles and alternate views retain complete navigation',()=>{
  assert.match(app,/function dashboardTabs\(\)\{return tabs\(/);

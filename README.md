@@ -39,6 +39,12 @@ Both Add Proposal and Premium Calculator use the same ordered form: policy detai
 
 Staff expiry is managed in D1. One task per staff member and expiry date uses the actual expiry as the due date and 09:00 seven days earlier as its reminder. A staff renewal date change archives the previous outstanding task and prepares the next expiry; completing the existing task early suppresses a second reminder. Uncompleted tasks automatically become due and then overdue. Legacy duplicate reminders are consolidated without deleting task records or attachments. D1 creates the migration 0016 schema lazily when task data is first requested; a per-owner dirty marker avoids repeated writes on unchanged reads. Updating an expiry in an offline device takes effect on the next successful D1 synchronization.
 
+### Module tiles and reporting channel
+
+Opening a module displays its function tiles without selecting a default view. Select a tile to open it and select it again to collapse it. Staff Listing is a deliberate selection, not an empty/default screen. Dashboard tiles are Dashboard, Premium Calculator, To-Do’s, Office Assignments and (where permitted) Guest Visitors; Reports is inside Dashboard. Today’s and Pending Office To-Do’s are separately selectable. An office-assignment-only viewer retains their dedicated inbox.
+
+Staff profiles and the representative’s My Performance view show the currently assigned reporting channel with designation, name and code. Missing levels are identified without requiring a full chain or creating fictitious reporting relationships. Linked staff receive only the minimal, verified reporting-chain identities in their authenticated session; the ancestor records themselves remain outside downline data access.
+
 ### Custom Fields & Form Designer
 
 In Admin Tools, open **Custom Fields & Form Designer**, choose a module/table

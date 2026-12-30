@@ -77,7 +77,7 @@ function escape(event){
  const details=event.target.closest?.('details[open]')||doc.querySelector('.nx-report-menu[open],.nx-module-actions[open]');
  if(details){details.open=false;event.preventDefault();event.stopImmediatePropagation();return;}
  if(typeof subtab!=='undefined'&&subtab){subtab='';render();event.preventDefault();event.stopImmediatePropagation();}
- else if(typeof tab!=='undefined'&&tab&&typeof tile!=='undefined'&&tile!==6){tab='';render();event.preventDefault();event.stopImmediatePropagation();}
+ else if(typeof tab!=='undefined'&&tab!==null&&!['viewer','unlinked'].includes(doc.body.dataset.nxRole)){tab=null;render();event.preventDefault();event.stopImmediatePropagation();}
 }
 doc.addEventListener('keydown',escape,true);
 root.addEventListener('beforeunload',e=>{
