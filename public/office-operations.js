@@ -91,13 +91,13 @@
     const items=result.items.filter(item=>item.kind===kind);
     const budget=kind==='budget',recurring=kind==='recurring';
     const headers=budget?['Title','Category','From date','Through date','Budget Limit (PKR)','Spent (PKR)','Remaining (PKR)','Actions']:
-     ['Title','Person','Cashbook','Due Date','Amount (PKR)',...(recurring?['Frequency','Direction']:[]),'Status','Actions'];
+     ['Title','Person','Cashbook','Due Date','Amount (PKR)',...(recurring?['Frequency','Direction']:[]),'Status','Actions','Category',...(recurring?['First Due Date']:[])];
     output.innerHTML=table(headers,items,item=>{
      const d=item.data,used=budget?budgetUsed(d):0;
      const values=budget?[d.title,d.category,d.day,d.end,money(d.amount/100),money(used/100),money((d.amount-used)/100)]:
       [d.title,d.person,get('cashbooks',d.book)?.name||d.book,item.nextDay||d.day,money(d.amount/100),
        ...(recurring?[nxAppText(d.frequency),nxAppText(kindNames[d.direction])]:[]),statusText(item)];
-     return '<tr>'+values.map(text=>'<td dir="auto">'+esc(text??'')+'</td>').join('')+'<td>'+permittedFinanceActions(item)+'</td></tr>';
+     return '<tr>'+values.map(text=>'<td dir="auto">'+esc(text??'')+'</td>').join('')+'<td>'+permittedFinanceActions(item)+'</td>'+(budget?'':'<td>'+esc(d.category||'')+'</td>'+(recurring?'<td>'+esc(d.day||'')+'</td>':''))+'</tr>';
     });
     output.querySelector('table').dataset.reportTitle=view;
     for(const button of output.querySelectorAll('[data-office-command]')){
@@ -144,9 +144,9 @@
    if(!output.isConnected)return;
    const sections=[['Scheduled Reports','subscription'],['Delivered Reports','delivery'],['Saved Flashback Snapshots','snapshot']];
    output.innerHTML=sections.map(([heading,kind])=>'<section><h4>'+esc(nxAppText(heading))+'</h4>'+
-    table(['Title',kind==='subscription'?'Next Delivery':'Date','Status','Actions'],items.filter(item=>item.kind===kind),item=>
+    table(['Title',kind==='subscription'?'Next Delivery':'Date','Status','Actions',...(kind==='subscription'?['Report','Frequency','First Delivery Date']:[])],items.filter(item=>item.kind===kind),item=>
      '<tr><td>'+esc(titleFor(item))+'</td><td>'+esc(item.nextDay||item.data.day||'')+'</td><td>'+esc(statusText(item))+'</td><td>'+
-     (kind==='subscription'?'':action('View','show',item.id))+action('Archive','archive',item.id)+'</td></tr>')+'</section>').join('');
+     (kind==='subscription'?'':action('View','show',item.id))+action('Archive','archive',item.id)+'</td>'+(kind==='subscription'?'<td>'+esc(item.data.report||'')+'</td><td>'+esc(item.data.frequency||'')+'</td><td>'+esc(item.data.day||'')+'</td>':'')+'</tr>')+'</section>').join('');
    for(const button of output.querySelectorAll('[data-office-command]')){
     const item=items.find(record=>record.id===button.dataset.officeItem);
     button.onclick=()=>handleControl(host,button,async()=>{

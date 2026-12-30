@@ -270,10 +270,10 @@ if(tab==='Head Office Dispatch'){
  host.innerHTML='<div class="panel"><div class="row"><h3>'+(showArchivedDispatches?'Archived Dispatches':'Head Office Dispatch')+'</h3>'+
   button(showArchivedDispatches?'Active Dispatches':'Archived Dispatches','toggle-dispatch-archive')+
   (showArchivedDispatches?'':button('+ New Dispatch','new-dispatch')+button('Print Pending by Date','print-pending-dispatch'))+'</div>'+
-  table(['Date','Title','Work details','Action'],visible,record=>'<tr><td>'+esc(record.date)+'</td><td>'+esc(record.title)+'</td><td>'+
+  nxExpandedTable(['Date','Title','Work details','Action'],visible,record=>'<tr><td>'+esc(record.date)+'</td><td>'+esc(record.title)+'</td><td>'+
    dispatchOrder(dispatchEntries(record)).map(({entry,index})=>'<div class="task-check-row"><input type="checkbox" aria-label="Toggle dispatch item '+(index+1)+' completion" data-dispatch-grid-key="'+esc(record.id)+'" data-dispatch-grid-index="'+index+'" '+(entry.done?'checked ':'')+(writable()?'':'disabled')+'><span>'+esc((index+1)+'. '+dispatchEntryText(entry))+'</span></div>').join('')+
    '</td><td>'+button('Profile','profile-dispatch',record.id)+
-   (record.archivedAt&&writable()?button(nxAppText('Delete Dispatch'),'delete-dispatch',record.id):'')+'</td></tr>')+'</div>';
+   (record.archivedAt&&writable()?button(nxAppText('Delete Dispatch'),'delete-dispatch',record.id):'')+'</td></tr>',nxPickColumns('dispatches'))+'</div>';
 
  return;
 }
@@ -283,8 +283,8 @@ if(!list||list.deletedAt){
  host.innerHTML='<div class="panel"><div class="row"><h3>'+(showArchivedLists?'Archived Lists':'Custom Lists')+'</h3>'+
   button(showArchivedLists?'Active Lists':'Archived Lists','toggle-list-archive')+
   (showArchivedLists?'':button('+ Create List','new-list'))+'</div>'+
-  table(['List','Staff','Client','Action'],visible,r=>row([r.title,staffName(r.staff),clientName(r.customer)],
-   button('Open','open-list',r.id)))+'</div>';
+  nxExpandedTable(['List','Staff','Client','Action'],visible,r=>row([r.title,staffName(r.staff),clientName(r.customer)],
+   button('Open','open-list',r.id)),nxPickColumns('customLists'))+'</div>';
  return;
 }
 const visible=db.customRows.filter(r=>r.listId===list.id&&!r.deletedAt&&(list.archivedAt||Boolean(r.archivedAt)===showArchivedRows));

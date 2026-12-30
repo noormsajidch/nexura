@@ -560,7 +560,7 @@
       node("p", "Page Size / Orientation"),
       paper,
       orientation,
-      button("CSV", () => exportFile("csv")),
+      Object.assign(button("CSV", () => exportFile("csv")), {className:"nx-report-csv"}),
       button("HTML", () => exportFile("html")),
       button("Excel", () => exportFile("xls")),
       button("PDF", downloadPDF),
@@ -1251,10 +1251,14 @@ ${htmlTable()}
     }
 
     function reportKey() {
-      return [
-        location.pathname,
-        headers.join("|")
-      ].join("::");
+      // Expanded record grids append fields; keep pre-update saved views usable.
+      let stableHeaders=headers;
+      if(table.dataset.nxOriginalColumns){
+        try{const old=JSON.parse(table.dataset.nxOriginalColumns);
+          if(Array.isArray(old)&&old.every((h,i)=>h===headers[i]))stableHeaders=old;
+        }catch{}
+      }
+      return [location.pathname,stableHeaders.join("|")].join("::");
     }
 
     function refreshViews() {
@@ -1326,8 +1330,9 @@ ${htmlTable()}
       search.value = saved.search || "";
       searchField.value = saved.searchField || "all";
       const savedOrder=saved.columnOrder;
-      columnOrder=Array.isArray(savedOrder)&&savedOrder.length===headers.length&&
-       new Set(savedOrder).size===headers.length&&savedOrder.every(i=>defaultColumnOrder.includes(i))?savedOrder.slice():defaultColumnOrder.slice();
+      columnOrder=Array.isArray(savedOrder)&&savedOrder.length>0&&
+       new Set(savedOrder).size===savedOrder.length&&savedOrder.every(i=>defaultColumnOrder.includes(i))
+       ? [...savedOrder,...defaultColumnOrder.filter(i=>!savedOrder.includes(i))]:defaultColumnOrder.slice();
       showOrder();
       checks.forEach((input, i) => {
         input.checked = saved.checks?.[i] !== false;
@@ -1448,6 +1453,13 @@ ${htmlTable()}
   };
   scan(app);
   window.NexuraWorkPerf.observeAdded(app,scan);
+  // Business detail tables in profiles get the same column and print controls.
+  const modal=document.getElementById('modalBody');
+  if(modal){
+    const scanModal=root=>window.NexuraWorkPerf.matchesWithin(root,'table[data-nx-expanded]',enhance);
+    scanModal(modal);
+    window.NexuraWorkPerf.observeAdded(modal,scanModal);
+  }
 })();
 /* NEXURA+ REPORT UI POLISH START */
 (() => {
