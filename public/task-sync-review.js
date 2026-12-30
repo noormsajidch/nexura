@@ -97,7 +97,7 @@
     );
 
     if(label)
-      label.textContent="Task sync: paused";
+      if(label)label.textContent="Task sync: paused";
   }
 
   function active(){
@@ -109,6 +109,7 @@
       window.NexuraScopedReady===true;
   }
 
+  let retryAt=0,retryDelay=10000,lastResult=null;
   async function refresh(importDeviceOnly=false){
     if(!active()) return;
     if(busy){refreshRequested=true;if(importDeviceOnly)recoveryRequested=true;return;}
@@ -117,9 +118,9 @@
       "nx-sync-review"
     );
 
-    if(!label) return;
 
-    busy=true;
+
+    busy=true;let retryable=false;window.NexuraLiveStatus?.refresh();
     const ticket=generation;
 
     try{
@@ -194,6 +195,7 @@
         const local=db.tasks.find(t=>t.id===entry.id);
         const outcome=await window.NexuraTaskUpload.uploadOne({entry,local,rows,transport,active:()=>ticket===generation&&active()});
         if(ticket!==generation || !active()) return;
+        if(outcome.state==='uncertain'||outcome.reason==='attachment-pending')retryable=true;
         if(['sent','already-saved'].includes(outcome.state)){
           const latest=nxAccount.read('taskQueue',{});
           const revision=nxAccount.read('taskRevisions',{});
@@ -206,19 +208,20 @@
       }
       const fresh=await transport.readAll();
       if(ticket!==generation || !active()) return;
-      const result=compare(db.tasks,fresh);
+      const result=compare(db.tasks,fresh);lastResult=result;
       window.NexuraTasksSync.observe(db.tasks,fresh);
       const currentTasks=new Map(db.tasks.map(t=>[t.id,t]));
       conflicts=fresh.flatMap(row=>{try{const remote=JSON.parse(row.task_data),local=currentTasks.get(row.id);return local&&remote?.id===row.id&&!equal(local,remote)?[{id:row.id,local:JSON.parse(JSON.stringify(local)),remote,revision:row.revision}]:[];}catch{return [];}});
       showConflicts();
-      label.textContent="Task sync: "+result.matching+" synced | "+result.localOnly+" device only | "+result.serverOnly+" cloud only | "+result.conflicts+" conflicts | "+result.invalid+" invalid";
+      if(label)label.textContent="Task sync: "+result.matching+" synced | "+result.localOnly+" device only | "+result.serverOnly+" cloud only | "+result.conflicts+" conflicts | "+result.invalid+" invalid";
 
     }catch{
-      if(ticket===generation && active())
+      retryable=true;lastResult={invalid:1};
+      if(ticket===generation && active() && label)
         label.textContent=
           "Task sync unavailable. Records retained.";
     }finally{
-      busy=false;
+      busy=false;if(retryable){retryAt=Date.now()+retryDelay;retryDelay=Math.min(120000,retryDelay*2);}else{retryAt=0;retryDelay=10000;}window.NexuraLiveStatus?.refresh();
       if(recoveryRequested||refreshRequested){const recover=recoveryRequested;recoveryRequested=false;refreshRequested=false;queueMicrotask(()=>refresh(recover));}
     }
   }
@@ -274,7 +277,7 @@
   }
 
   window.NexuraTaskReview=
-    Object.freeze({compare,refresh,clear,isBusy:()=>busy||recoveryRequested});
+    Object.freeze({compare,refresh,clear,syncResult:()=>lastResult,retryDue:()=>!busy&&retryAt>0&&Date.now()>=retryAt,isBusy:()=>busy||recoveryRequested});
 
 
 })();

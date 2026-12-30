@@ -638,3 +638,32 @@ table[data-nx-expanded] td.nx-record-field {white-space:pre-wrap;min-width:110px
 .nx-performance-review .nx-staff-identifiers{padding:8px 0}
 
 .nx-performance-review td{white-space:pre-line}
+
+/* NEXURA+ safe editing and report utilities */
+button, summary, [role=button], .nx-function-tile { -webkit-tap-highlight-color: transparent; }
+button:active, summary:active { filter: brightness(.96); }
+button:focus-visible, summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+.nx-add-detail-icon { display:inline-flex; align-items:center; vertical-align:middle; margin-inline-end:4px; }
+.nx-safe-delete,.nx-column-tools { border:1px solid #cbd5e1; border-radius:16px; color:#182438; background:#fff; padding:20px; max-width:min(92vw,540px); width:100%; max-height:85dvh; overflow:auto; box-shadow:0 12px 50px #13244344; }
+.nx-safe-delete::backdrop,.nx-column-tools::backdrop {background:#16263c88}
+.nx-safe-delete h2,.nx-column-tools h3{margin:0 0 14px}
+.nx-safe-delete-actions,.nx-cashbook-money,.nx-cashbook-secondary,.nx-column-tools-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
+.nx-safe-delete-actions button,.nx-cashbook-money button,.nx-cashbook-secondary button{width:100%;min-height:44px;white-space:normal}
+.nx-cashbook-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.nx-cashbook-heading h3{margin:0;flex:1 1 220px}
+.nx-cashbook-money{flex:0 1 250px;min-width:200px}
+.nx-cashbook-secondary{margin-bottom:12px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.nx-column-tools input{width:100%;margin:8px 0}
+.nx-column-values{display:grid;gap:6px;max-height:42vh;overflow:auto;margin:6px 0 12px}
+.nx-column-values button{text-align:start;width:100%;white-space:normal}
+.nx-report th .nx-column-trigger{display:inline-flex;align-items:center;justify-content:center;min-width:72px;max-width:100%;border:0!important;background:transparent!important;padding:4px 6px!important;font-weight:700;white-space:normal!important}
+.nx-compute-cell{cursor:cell;outline:1px dashed #97b9e6;outline-offset:-2px}
+.nx-report td.nx-compute-selected{background:#dbeafe!important;outline:2px solid #2563eb!important;outline-offset:-2px}
+.nx-report .nx-report-actions>details>summary{font-weight:650;cursor:pointer}
+.nx-report .nx-report-actions{max-height:64vh!important;overflow:auto!important;overscroll-behavior:contain!important}
+.nx-report .nx-report-actions>details {margin:3px 0!important;padding:3px 6px!important}
+.nx-report .nx-report-actions>details[open]{border-color:#90b5e6;background:#f8fbff}
+@media(max-width:600px){.nx-cashbook-money{flex:1 1 100%;}.nx-cashbook-secondary{grid-template-columns:1fr 1fr}}
+
+.nx-live-status{font-size:.78rem;font-weight:650;border:1px solid #cbd5e1;border-radius:999px;padding:5px 9px;background:#f1f5f9;color:#334155;white-space:nowrap}.nx-live-status[data-state=synced]{color:#166534;background:#ecfdf5;border-color:#bbf7d0}.nx-live-status[data-state=review]{color:#9a3412;background:#fff7ed;border-color:#fed7aa}
+.nx-report th .nx-column-trigger::after{content:"▾";font-size:.8em;margin-inline-start:5px;color:#476d99}

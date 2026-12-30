@@ -6,7 +6,7 @@ let showArchivedRows=false;
 const writable=()=>!document.body.classList.contains('nx-session-locked')&&document.body.dataset.nxRole!=='viewer';
 const button=(label,action,key='')=>'<button type="button" class="'+(['new-dispatch','new-list','new-row'].includes(action)?'primary':'secondary small')+'" data-office-action="'+action+'" data-office-key="'+esc(key)+'">'+esc(label)+'</button>';
 const row=(values,actions)=>'<tr>'+values.map(v=>'<td>'+esc(v)+'</td>').join('')+'<td>'+actions+'</td></tr>';
-function persist(collection,record,old){if(!writable()||old?.deletedAt)return false;const prev=db[collection];if(!old){
+function persist(collection,record,old){if(!writable()||old?.deletedAt)return false;const prev=db[collection];if(old&&JSON.stringify(get(collection,old.id))!==JSON.stringify(old)){const current=get(collection,old.id),merged=collection==='customRows'&&window.NexuraRecordSync?.mergeCustomRow(old,record,current);if(!merged){alert('This record changed on another device. Your form is retained; reopen the latest record before saving.');return false;}old=current;record=merged;}if(!old){
  const fields=({dispatches:['title','date','items'],customLists:['title','staff','customer'],customRows:['listId','values']})[collection];
  if(fields&&prev.some(item=>!item.deletedAt&&fields.every(field=>JSON.stringify(item[field])===JSON.stringify(record[field])))&&!confirm('A similar record already exists. Save this entry anyway?'))return false;
  if(collection==='dispatches')record={...record,createdAt:new Date().toISOString()};
@@ -240,11 +240,11 @@ const append=(x={})=>{const el=document.createElement('div');el.className='nx-cu
  type.after(currency);
  updateCurrency();
 el.querySelector('button').onclick=()=>{if(old&&db.customRows.some(v=>v.listId===old.id&&Object.hasOwn(v.values||{},el.dataset.fieldId))){alert('Field contains saved data and cannot be removed.');return;}el.remove();};if(old&&db.customRows.some(v=>v.listId===old.id&&Object.hasOwn(v.values||{},el.dataset.fieldId))){type.disabled=true;currency.disabled=true;}$('#nx-custom-fields').append(el);};(r.fields||[]).forEach(append);if(!old)append();$('#nx-add-field').onclick=()=>{if($('#nx-custom-fields').children.length<30)append();};}
-function entryForm(list,key){if(!list||list.deletedAt||list.archivedAt)return;const old=get('customRows',key),r=old||{};if(old?.deletedAt)return;modal(old?'Edit List Record':'Add List Record',select('nxCompleted','Complete',option('No','No')+option('Yes','Yes'))+list.fields.map(f=>f.type==='textarea'?note(f.id,f.label):f.type==='checkbox'?select(f.id,f.label,option('','')+option('yes','Yes')+option('no','No')):field(f.id,f.type==='currency'?f.label+' ('+currencyFor(f)+')':f.label,f.type==='currency'?'number':f.type==='whatsapp'?'tel':f.type==='tel'?'text':f.type,f.type==='currency'?'step="0.01"':f.type==='number'?'step="any"':f.type==='whatsapp'?'maxlength="16"':'')).join(''),d=>{for(const f of list.fields.filter(f=>f.type==='whatsapp')){
+function entryForm(list,key){if(!list||list.deletedAt||list.archivedAt)return;const old=get('customRows',key),r=old||{};if(old?.deletedAt)return;modal(old?'Edit List Record':'Add List Record',select('nxCompleted','Complete',option('No','No')+option('Yes','Yes'))+list.fields.map(f=>f.type==='textarea'?note(f.id,f.label):f.type==='checkbox'?select(f.id,f.label,option('','')+option('yes','Yes')+option('no','No')):field(f.id,f.type==='currency'?f.label+' ('+currencyFor(f)+')':f.label,f.type==='currency'?'number':f.type==='whatsapp'?'tel':f.type==='tel'?'text':f.type,f.type==='currency'?'step="0.01"':f.type==='number'?'step="any"':f.type==='whatsapp'?'maxlength="16"':'')).join(''),d=>{if(JSON.stringify(get('customLists',list.id))!==JSON.stringify(list)){alert('The list fields changed. Reopen this record before saving.');return false;}for(const f of list.fields.filter(f=>f.type==='whatsapp')){
  const phone=String(d[f.id]||'').trim();
  if(!validWhatsapp(phone)){alert(f.label+': enter an international number such as +923001234567.');return false;}
  d[f.id]=phone;
-}if(JSON.stringify(d).length>20000){alert('Record too large');return false;}const completed=d.nxCompleted==='Yes'?'Yes':'No';delete d.nxCompleted;return persist('customRows',{...r,id:r.id||id(),listId:list.id,completed,values:d},old);});$('#editForm').elements.nxCompleted.value=r.completed==='Yes'?'Yes':'No';for(const f of list.fields)$('#editForm').elements.namedItem(f.id).value=r.values?.[f.id]??'';}
+}if(JSON.stringify(d).length>20000){alert('Record too large');return false;}const completed=d.nxCompleted==='Yes'?'Yes':'No';delete d.nxCompleted;for(const f of list.fields)if(!Object.hasOwn(r.values||{},f.id)&&d[f.id]==='')delete d[f.id];return persist('customRows',{...r,id:r.id||id(),listId:list.id,completed,values:d},old);});$('#editForm').elements.nxCompleted.value=r.completed==='Yes'?'Yes':'No';for(const f of list.fields)$('#editForm').elements.namedItem(f.id).value=r.values?.[f.id]??'';}
 function blankRegister(list){
  if(!list||list.deletedAt)return;
  modal('Print Blank Register',field('rows','Blank rows','number','required min="1" max="100" value="15"'),data=>{
@@ -296,16 +296,16 @@ host.innerHTML='<div class="panel"><div class="row"><h3>'+esc(list.title)+(list.
   button(showArchivedRows?'Active Records':'Archived Records','toggle-row-archive'))+
  '</div><p class="muted">Staff: '+esc(staffName(list.staff))+' | Client: '+esc(clientName(list.customer))+'</p>'+
  table([...list.fields.map(f=>f.label),'Complete','Action'],visible,r=>row([...list.fields.map(f=>customValue(f,r)),r.completed==='Yes'?'Yes':'No'],
-  list.archivedAt?'':button('Edit','edit-row',r.id)+button(r.archivedAt?'Restore':'Archive','archive-row',r.id)))+'</div>';
+  list.archivedAt?'':button('Edit','edit-row',r.id)+button(r.archivedAt?'Restore':'Archive','archive-row',r.id)+(writable()?button('Delete','delete-row',r.id):'')))+'</div>';
 host.querySelector('table').dataset.reportTitle=list.title+' — Custom Report'+(list.archivedAt||showArchivedRows?' (Archived)':'');
 }
-function officeClick(e){const b=e.target.closest('[data-office-action]');if(!b)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='profile-dispatch'){dispatchProfile(k);return;}if(a==='print-pending-dispatch'){pendingDispatchPrint();return;}if(a==='open-list'){selected=k;showArchivedRows=false;render();return;}if(a==='back'){if(window.NexuraNavigation?.backToLists())return;selected='';showArchivedRows=false;render();return;}if(['share','print','download-dispatch'].includes(a)){const r=get('dispatches',k);if(r&&!r.deletedAt&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:a==='print'?printDispatch:downloadDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(a==='toggle-list-archive'){showArchivedLists=!showArchivedLists;render();return;}
+async function officeClick(e){const b=e.target.closest('[data-office-action]');if(!b)return;const k=b.dataset.officeKey,a=b.dataset.officeAction;if(a==='profile-dispatch'){dispatchProfile(k);return;}if(a==='print-pending-dispatch'){pendingDispatchPrint();return;}if(a==='open-list'){selected=k;showArchivedRows=false;render();return;}if(a==='back'){if(window.NexuraNavigation?.backToLists())return;selected='';showArchivedRows=false;render();return;}if(['share','print','download-dispatch'].includes(a)){const r=get('dispatches',k);if(r&&!r.deletedAt&&!document.body.classList.contains('nx-session-locked'))(a==='share'?share:a==='print'?printDispatch:downloadDispatch)(r);return;}if(a==='toggle-dispatch-archive'){showArchivedDispatches=!showArchivedDispatches;render();return;}if(a==='toggle-list-archive'){showArchivedLists=!showArchivedLists;render();return;}
 if(a==='blank-register'){blankRegister(get('customLists',k));return;}
 if(a==='toggle-row-archive'){showArchivedRows=!showArchivedRows;render();return;}
 if(!writable())return;
 if(a==='delete-dispatch'){
  const dispatch=get('dispatches',k);
- if(!dispatch?.archivedAt||dispatch.deletedAt||!confirm(nxAppText('Delete this archived dispatch?')+'\n'+dispatch.title))return;
+ if(!dispatch?.archivedAt||dispatch.deletedAt||!await nxSafeDelete('dispatches',dispatch,'Remove archived dispatch: '+dispatch.title+'?'))return;
  if(persist('dispatches',{...dispatch,deletedAt:new Date().toISOString()},dispatch)){
   if(b.closest('#modalBody'))closeModal();
   render();
@@ -314,10 +314,11 @@ if(a==='delete-dispatch'){
 }
 if(a==='delete-list'){
  const list=get('customLists',k);
- if(!list||list.deletedAt||!confirm('Delete the custom list “'+list.title+'” and remove its records from view?'))return;
+ if(!list||list.deletedAt||!await nxSafeDelete('customLists',list,'Remove the custom list “'+list.title+'” from active view? Its records will be retained.'))return;
  if(persist('customLists',{...list,deletedAt:new Date().toISOString()},list)){selected='';showArchivedRows=false;render();}
  return;
 }
+if(a==='delete-row'){const record=get('customRows',k);if(record&&!record.deletedAt&&await nxSafeDelete('customRows',record,'Remove this custom list entry?')){if(persist('customRows',{...record,deletedAt:new Date().toISOString()},record))render();}return;}
 const archives={'archive-dispatch':'dispatches','archive-list':'customLists','archive-row':'customRows'};
 if(Object.hasOwn(archives,a)){
  const collection=archives[a],record=get(collection,k);

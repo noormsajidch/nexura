@@ -10,21 +10,22 @@ const people=[
  {id:'ssm',code:'03',name:'SSM',designation:'Senior Sales Manager',manager:'am'},
  {id:'am',code:'04',name:'AM',designation:'Area Manager'}
 ];
-test('previous performance is visible in the staff header, subtab and individual profile, with View Performance in the row',()=>{
+test('previous performance entry is centralized in the subtab, and profiles retain read-only history',()=>{
  const build=new Function('tab','nxCanManageTeam','nxCanRecordPreviousPerformance','main','tabs','tabs2',functionLine('staff')+';return staff();');
  const main=(title,actions,content)=>title+actions+content,tabList=names=>names.join('|');
  let html=build('',()=>true,()=>true,main,tabList,tabList);
- assert.match(html,/id="nx-add-previous-performance"/);
+ assert.doesNotMatch(html,/id="nx-add-previous-performance"/);
  // An authorized staff login can record previous performance even without staff-edit permission.
  html=build('',()=>false,()=>true,main,tabList,tabList);
- assert.match(html,/Add Previous Performance/);assert.doesNotMatch(html,/data-open-staff/);
+ assert.doesNotMatch(html,/Add Previous Performance/);assert.doesNotMatch(html,/data-open-staff/);
  html=build('Targets / Performance / Criteria',()=>true,()=>true,main,tabList,tabList);
  assert.match(html,/Criteria\|Target\|Previous Performance/);
  assert.doesNotMatch(build('',()=>false,()=>false,main,tabList,tabList),/id="nx-add-previous-performance"/);
  assert.match(app,/data-view-performance="\$\{esc\(x.id\)\}"/);
  assert.match(app,/data-view-performance.*openPerformance\(b.dataset.viewPerformance\)/s);
- assert.match(profile,/btn\('Add Previous Performance','performance'\)/);
- assert.match(profile,/case'performance'.*performanceForm\(i\)/);
+ assert.doesNotMatch(profile,/btn\('Add Previous Performance','performance'\)/);
+ assert.doesNotMatch(profile,/case'performance'.*performanceForm\(i\)/);
+ assert.match(profile,/Previous Performance \/ Opening Balance/);
 });
 function fixture(entries=[],permission=true){
  const db={staff:structuredClone(people),performanceEntries:structuredClone(entries)};

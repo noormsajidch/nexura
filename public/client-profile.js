@@ -5,7 +5,7 @@ const proposals=c=>rows(c,'proposals').filter(x=>!x.deletedAt);
 const payments=c=>rows(c,'payments').filter(x=>!x.deletedAt);
 const btn=(label,fn,host)=>{const b=document.createElement('button');b.type='button';b.className='secondary small';b.textContent=label;b.onclick=fn;host.append(b);return b;};
 function chain(c){const out=[],seen=new Set();let cur=c.staff;while(cur&&!seen.has(cur)){seen.add(cur);const s=get('staff',cur);if(!s)break;out.push({id:s.id,name:s.name,code:s.code,designation:s.designation});cur=s.manager;}return out.reverse();}
-function persist(c,fields){if(!can())return false;const old={...c};Object.assign(c,fields);if(!save()){for(const k of Object.keys(c))delete c[k];Object.assign(c,old);return false;}nxShowSuccess('Record saved on this device.');return true;}
+function persist(c,fields){if(!can())return false;if(c.id&&get('customers',c.id)!==c){alert('This customer was updated by another user. Reopen the latest record before saving.');return false;}const old={...c};Object.assign(c,fields);if(!save()){for(const k of Object.keys(c))delete c[k];Object.assign(c,old);return false;}nxShowSuccess('Record saved on this device.');return true;}
 function replace(c,k,item){const arr=rows(c,k);return persist(c,{[k]:arr.some(x=>x.id===item.id)?arr.map(x=>x.id===item.id?item:x):[...arr,item]});}
 function hasIssuedPolicy(c){
  return db.policies.some(policy=>policy.customer===c.id&&!policy.deletedAt) || payments(c).some(payment=>payment.policyId);
@@ -21,15 +21,13 @@ function saveClientProgress(c,changes){
   stage:issued?c.stage:(activeProposals.length||activePayments.length?stages[1]:stages[0])
  });
 }
-function removeClientProgress(c,collection,item){
+async function removeClientProgress(c,collection,item){
  if(!can()||item.policyId||(collection==='proposals'&&payments(c).some(payment=>payment.proposalId===item.id)))return;
  const label=collection==='proposals'?'proposal':'payment';
- if(!confirm('Remove this '+label+' from the client record?'))return;
+ if(collection!=='proposals')return;
+ if(!await nxSafeDelete('customers',c,'Remove this unissued draft '+label+'?'))return;
  const next=rows(c,collection).map(record=>record.id===item.id?{...record,deletedAt:new Date().toISOString()}:record);
  if(saveClientProgress(c,{[collection]:next})){open(c.id);render();}
-}
-function canDeleteClient(c){
- return can()&&!c.deletedAt&&!hasIssuedPolicy(c)&&!proposals(c).length&&!payments(c).length&&!c.proposalChecked&&!c.submissionChecked;
 }
 function chooseRepresentative(){
  modal('Select Client / Customer Representative First',
@@ -471,10 +469,6 @@ function issueClientFile(c){
  nxFileNumberScreen(key);
 }
 function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return;const body=$('#modalBody'),ch=chain(c);body.innerHTML=nxCloseMarkup+'<h2>Customer Profile</h2><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(window.NexuraStaffProfile.initials(c.name))+'</div><h2>'+esc(c.name)+'</h2><p>'+esc(c.guardianName||'—')+'</p><p>'+esc(c.phone||'—')+'</p><p>'+esc(c.address||'—')+'</p></div><div class="nx-staff-identifiers"><div><small>National ID / Form / Policy No.</small><strong>'+esc(c.nationalId||'—')+'</strong></div><div><small>Date of Birth</small><strong>'+esc(c.dob||'—')+'</strong></div></div><p>'+esc(ch.map(x=>x.name+' ('+x.code+')').join(' / '))+'</p>';$('#closeModal').onclick=closeModal;const top=document.createElement('div');top.className='nx-profile-primary-actions';body.append(top);if(canIssue(c)){const issueButton=btn('Issue Policy',()=>child(c,'Policy Records',()=>issue(c,'',null,true)),top);issueButton.className='primary';}if(can())btn('Edit Customer',()=>child(c,'',()=>customerForm(i)),top);
- if(canDeleteClient(c))btn('Delete Client',()=>{
-  if(!canDeleteClient(c)||!confirm('Remove this client from active records?'))return;
-  if(persist(c,{deletedAt:new Date().toISOString()})){closeModal();render();}
- },top);
  const pinned=db.staff.filter(s=>!s.deletedAt&&pinnedStaffIds(c).includes(s.id));
  const groups=[['Pinned Staff',pinned,s=>[s.name,s.code,s.designation].filter(Boolean).join(' · '),s=>staffProfile(s.id),[
   ['+ Pin Staff',()=>modal('Pin Customer to Staff',select('staff','Staff member',staffOptions(s=>!pinnedStaffIds(c).includes(s.id)),'required'),d=>setCustomerPin(c.id,d.staff,true))]
@@ -488,7 +482,7 @@ function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return
   if(title==='Proposals'||title==='Submissions / Payments'){const detailed=document.createElement('div');detailed.innerHTML=nxFullRecordTable(title==='Proposals'?'proposals':'payments',nxRecentRecords(records),()=>c);d.append(detailed);}
   const list=nxProfileRecords(d,records.length);
   if(title==='Proposals'&&records.length>=2)btn('Compare Proposals',()=>child(c,title,()=>proposalReview(c)),d);
-  for(const p of nxRecentRecords(records)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('Status',()=>child(c,title,()=>proposalStatusHistory(c,p)),line);btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&can()&&!payments(c).some(x=>x.proposalId===p.id))btn('Delete',()=>removeClientProgress(c,'proposals',p),line);if(title==='Submissions / Payments'){btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!p.policyId&&can()){btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);btn('Remove Payment',()=>removeClientProgress(c,'payments',p),line);}}list.append(line);}host.append(d);
+  for(const p of nxRecentRecords(records)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('Status',()=>child(c,title,()=>proposalStatusHistory(c,p)),line);btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&can()&&!payments(c).some(x=>x.proposalId===p.id))btn('Delete',()=>removeClientProgress(c,'proposals',p),line);if(title==='Submissions / Payments'){btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!p.policyId&&can()){btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);}}list.append(line);}host.append(d);
  }
  const attachment=document.createElement('details');attachment.className='nx-staff-section';attachment.innerHTML='<summary>Attachments & Activity History</summary><p>'+esc(c.attachmentName||'No attachment')+'</p>'+(c.attachmentId?'<div class="row start">'+['preview','download','share','delete'].map(a=>'<button class="secondary small" data-file-action="'+a+'">'+a+'</button>').join('')+'</div>':'')+table(['Date','Activity'],c.history||[],x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.event)+'</td></tr>');if(c.attachmentId||c.attachmentName||c.history?.length)body.append(attachment);attachFileButtons('customers',i);$('#modal').classList.remove('hidden');}
 window.NexuraClientProfile=Object.freeze({premiumCalculator:()=>proposalForm({proposals:[]},'',true),proposalName:proposal=>plans[proposal.plan]||proposal.plan,open,renderProposalWorkspace,chooseRepresentative,choosePolicyCustomer,rowActions,bindRowActions,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,anniversary});

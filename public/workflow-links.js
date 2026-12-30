@@ -26,17 +26,17 @@
  }
  function showRecords(){
   const currentModule=Object.keys(modules).find(key=>modules[key][0]===tile)||'tasks';
-  modal('Record Actions',select('collection','Record type',Object.entries(modules).map(([key,[,label]])=>option(key,label)).join(''))+
+  modal('Find Record',select('collection','Record type',Object.entries(modules).map(([key,[,label]])=>option(key,label)).join(''))+
    select('recordId','Record','','required'), data=>{
     if(!valid(data.collection,data.recordId))return false;
-    showActions(data.collection,data.recordId);
+    openRecord(data.collection,data.recordId);
     return false;
    });
   const form=$('#editForm');
   const change=()=>{form.elements.recordId.innerHTML=recordOptions(form.elements.collection.value);};
   form.elements.collection.value=currentModule;
   form.elements.collection.onchange=change;
-  form.querySelector('[type=submit]').textContent='Continue';
+  form.querySelector('[type=submit]').textContent='Open Record';
   change();
  }
  function openRecord(collection,key){
@@ -136,10 +136,12 @@
     (canEditWorkflow()?button('Actions','actions',[entry.collection,entry.recordId].join(':'))+
      button(entry.archivedAt?'Restore':'Archive','archive',entry.id):'')+'</li>';
   }).join('');
-  host.innerHTML='<strong class="nx-linked-menu-heading">Record connections</strong>'+(canEditWorkflow()?button('Record Actions','choose'):'')+
-   button('Workflow Records','list')+button('Archived Workflow Records','archived');
-  host.querySelector('[data-workflow="list"]').onclick=()=>openList('Workflow Records',items.filter(entry=>!entry.archivedAt),lines);
-  host.querySelector('[data-workflow="archived"]').onclick=()=>openList('Archived Workflow Records',items.filter(entry=>entry.archivedAt),lines);
+  const active=items.filter(entry=>!entry.archivedAt);
+  host.innerHTML='<button type="button" class="secondary" data-workflow="choose">Find / open a record</button>'+
+   (active.length?'<ul>'+lines(active)+'</ul>':'<p class="muted">No manually connected records.</p>')+
+   (items.some(entry=>entry.archivedAt)?button('Archived connections','archived'):'');
+  const archived=host.querySelector('[data-workflow="archived"]');if(archived)archived.onclick=()=>openList('Archived connections',items.filter(entry=>entry.archivedAt),lines);
+
  }
  function openList(title,entries,lines){
   const body=$('#modalBody');
