@@ -3,6 +3,7 @@ const roots=[document.querySelector('.layout'),document.getElementById('modal')]
 const pending=new Set();let frame=0;
 function label(table){
  if(!table.isConnected||!table.tHead||!table.tBodies.length)return;
+ if(table.dataset.nxExpanded){table.classList.remove('nx-mobile-cards');return;}
  const headers=Array.from(table.tHead.rows).at(-1);
  if(!headers||Array.from(headers.cells).some(c=>c.colSpan!==1||c.rowSpan!==1))return;
  const rows=Array.from(table.tBodies).flatMap(b=>Array.from(b.rows));

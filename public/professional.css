@@ -442,3 +442,7 @@ button,summary,[role=button],label{touch-action:manipulation}
 @media(forced-colors:active){.nx-footer-wordmark .nx-brand-plus{background:none;-webkit-text-fill-color:CanvasText}}
 
 .nx-quote-step{border:1px solid var(--line,#dbe3eb);border-radius:12px;padding:14px;margin:12px 0;display:grid;gap:10px}.nx-quote-step h3{margin:0 0 2px;font-size:1rem}.nx-quote-step p{margin:0}.nx-rate-confirm{display:flex;gap:10px;align-items:center;padding:8px 0;line-height:1.4;font-weight:600}.nx-rate-confirm input{flex:none;min-width:20px;min-height:20px}.nx-quote-step .row button{flex:1;min-width:140px}
+
+/* Expanded business grids are horizontally scrollable, including on phones. */
+table[data-nx-expanded] td.nx-record-field {white-space:pre-wrap;min-width:110px;max-width:320px;overflow-wrap:anywhere;vertical-align:top;}
+.scroll:has(>table[data-nx-expanded]){overflow-x:auto;max-width:100%;}
