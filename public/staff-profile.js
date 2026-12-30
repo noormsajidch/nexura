@@ -38,7 +38,7 @@ function open(i,activeSection=''){
  const s=get('staff',i);if(!s)return;if(document.body.dataset.nxRole==='staff'){alert('Unauthorized: use My Performance on Dashboard.');return;}const body=$('#modalBody');
  const q=staffQualification(s),safe=x=>esc(x||'—'),line=(label,value)=>'<div><small>'+esc(label)+'</small><strong>'+safe(value)+'</strong></div>';
  const btn=(label,action,key='')=>'<button type="button" class="secondary small" data-sp-action="'+action+'" data-sp-key="'+esc(key)+'">'+label+'</button>';
- body.innerHTML='' + nxCloseMarkup + '<h2>Staff Profile</h2><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(initials(s.name))+'</div><h2>'+safe(s.name)+'</h2><p>'+safe(s.phone)+'</p><p>'+safe(s.address)+'</p><strong>'+safe(s.designation)+'</strong></div><div class="nx-staff-identifiers">'+line('Code No.',s.code)+line('Registration / National ID',s.nationalId)+'</div><div class="row start">'+btn('Edit Staff','edit')+(nxCanRecordPreviousPerformance()&&!s.archivedAt&&!s.deletedAt?btn('Add Previous Performance','performance'):'')+'<div id="nx-staff-add"></div></div><section class="nx-staff-section"><h3>Performance</h3><div class="nx-staff-identifiers">'+line('Appointment / association',s.appointment||s.cadreSince)+line('Code expiry',s.expiryDate)+line('Fresh / FYP',money(q.ach.fresh))+line('Renewal',money(q.ach.renewal))+line('Policies',String(q.ach.nop))+'</div><div class="nx-staff-identifiers">'+line('Direct recorded FYP',money(q.ach.direct.fresh))+line('Additional team FYP',money(q.ach.inherited.fresh))+line('Direct recorded NOP',String(q.ach.direct.nop))+line('Additional team NOP',String(q.ach.inherited.nop))+line('Direct recorded renewal',money(q.ach.direct.renewal))+line('Additional team renewal',money(q.ach.inherited.renewal))+'</div><p class="muted">Previous performance is credited to this profile only. Team credit comes from live policy and renewal records; overlapping historical totals are not duplicated.</p>'+(q.ach.warnings.length?'<p class="muted">'+esc(q.ach.warnings.join(' · '))+'</p>':'')+'<p>Promotion: '+(q.promotion.map(c=>tickHTML(c,false)+' '+esc(c.title)).join(', ')||'Not yet verified')+'</p><p>Targets: '+(q.targets.map(t=>tickHTML(t,true)+' '+esc(t.title)).join(', ')||'Not yet verified')+'</p></section><div id="nx-linked-staff-records"></div>';
+ body.innerHTML='' + nxCloseMarkup + '<h2>Staff Profile</h2><div class="nx-staff-hero"><div class="nx-staff-avatar">'+esc(initials(s.name))+'</div><h2>'+safe(s.name)+'</h2><p>'+safe(s.phone)+'</p><p>'+safe(s.address)+'</p><strong>'+safe(s.designation)+'</strong></div><div class="nx-staff-identifiers">'+line('Code No.',s.code)+line('Registration / National ID',s.nationalId)+'</div><div class="nx-profile-primary-actions">'+(nxCanRecordPreviousPerformance()&&!s.archivedAt&&!s.deletedAt?btn('Add Previous Performance','performance').replace('secondary small','primary'):'')+btn('Edit Staff','edit')+'<div id="nx-staff-add"></div></div><section class="nx-staff-section"><h3>Performance</h3><div class="nx-staff-identifiers">'+line('Appointment / association',s.appointment||s.cadreSince)+line('Code expiry',s.expiryDate)+line('Fresh / FYP',money(q.ach.fresh))+line('Renewal',money(q.ach.renewal))+line('Policies',String(q.ach.nop))+'</div><div class="nx-staff-identifiers">'+line('Direct recorded FYP',money(q.ach.direct.fresh))+line('Additional team FYP',money(q.ach.inherited.fresh))+line('Direct recorded NOP',String(q.ach.direct.nop))+line('Additional team NOP',String(q.ach.inherited.nop))+line('Direct recorded renewal',money(q.ach.direct.renewal))+line('Additional team renewal',money(q.ach.inherited.renewal))+'</div><p class="muted">Previous performance is credited to this profile only. Team credit comes from live policy and renewal records; overlapping historical totals are not duplicated.</p>'+(q.ach.warnings.length?'<p class="muted">'+esc(q.ach.warnings.join(' · '))+'</p>':'')+'<p>Promotion: '+(q.promotion.map(c=>tickHTML(c,false)+' '+esc(c.title)).join(', ')||'Not yet verified')+'</p><p>Targets: '+(q.targets.map(t=>tickHTML(t,true)+' '+esc(t.title)).join(', ')||'Not yet verified')+'</p></section><div id="nx-linked-staff-records"></div>';
  body.querySelector('.nx-staff-identifiers').insertAdjacentHTML('afterend',nxReportingChannelMarkup(s));
  body.insertAdjacentHTML('beforeend',window.NexuraCustomFields?.display('staff',s)||'');
  const actionsBar=body.querySelector('#nx-staff-add');
@@ -73,7 +73,7 @@ function open(i,activeSection=''){
  const linked=(collection,title,filter,describe)=>group(title,(db[collection]||[]).filter(r=>!r.deletedAt&&filter(r)),describe,r=>window.NexuraGlobalSearch.go(collection,r.id));
  linked('tasks','To-Do’s / Diary / Tasks',r=>r.staff===i,r=>[r.title,r.due,r.status].filter(Boolean).join(' · '));
  linked('staff','Reporting Team / Hierarchy',r=>r.manager===i||r.id===s.manager,r=>[r.name,r.code,r.designation].filter(Boolean).join(' · '));
- linked('targets','Targets',r=>r.staff===i||(!r.staff&&r.designation===s.designation),r=>[r.title,r.metric,r.value,r.achieved].filter(Boolean).join(' · '));
+ linked('targets','Targets',r=>nxCriterionApplies(r,s)&&(r.staff===i||(!r.staff&&r.designation===s.designation)),r=>[r.title,r.metric,r.value,r.achieved].filter(Boolean).join(' · '));
  linked('customers','Customers / Clients',r=>r.staff===i||descendants(i).has(r.staff),r=>[r.name,r.stage,r.phone].filter(Boolean).join(' · '));
  linked('customers','Pinned Customers',r=>pinnedStaffIds(r).includes(i),r=>[r.name,r.stage,r.phone].filter(Boolean).join(' · '));
  linked('customers','Linked Submissions',r=>r.staff===i&&r.submissionChecked,r=>[r.name,r.submissionDate,money(r.submissionAmount),db.policies.some(p=>p.customer===r.id)?'Issued':'Pending'].join(' · '));
@@ -108,5 +108,39 @@ function open(i,activeSection=''){
  body.querySelectorAll('[data-sp-action]').forEach(b=>b.onclick=()=>{if(!allowed())return;switch(b.dataset.spAction){case'edit':child(i,'',()=>staffForm(i));break;case'details':child(i,'',()=>staffForm(i,true));break;case'performance':child(i,'Previous Performance / Opening Balance',()=>performanceForm(i));break;case'code':child(i,'Previous Codes',()=>codeForm(i));break;}});
  $('#modal').classList.remove('hidden');
 }
-window.NexuraStaffProfile=Object.freeze({open,syncPreviousCodes,initials,returnToStaff,hasReturn:()=>!!returnStaff,clearReturn:()=>{returnStaff='';returnSection='';}});
+// A focused, read-only review, calculated from the same engine used by staff
+// profiles, promotion review and targets. No separate or cached totals.
+function openPerformance(i){
+ const s=get('staff',i),role=document.body.dataset.nxRole;
+ if(!s||s.deletedAt||document.body.classList.contains('nx-session-locked')||role==='staff'){alert('Unauthorized: use My Performance on Dashboard.');return;}
+ const ach=staffQualification(s).ach,engine=window.NexuraTeamPerformance.create(db),body=$('#modalBody');
+ const metrics=[['Fresh / FYP',money(ach.fresh),money(ach.direct.fresh),money(ach.inherited.fresh)],['Renewal',money(ach.renewal),money(ach.direct.renewal),money(ach.inherited.renewal)],['Number of policies',ach.nop,ach.direct.nop,ach.inherited.nop]];
+ const row=values=>'<tr>'+values.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>';
+ const team=engine.members(i).filter(person=>person.id!==i&&!person.archivedAt);
+ const ownRules=(db.criteria||[]).filter(rule=>nxCriterionApplies(rule,s)&&rule.designation===s.designation);
+ const ownTargets=(db.targets||[]).filter(rule=>nxCriterionApplies(rule,s)&&(rule.staff===i||!rule.staff&&rule.designation===s.designation));
+ function reviewRows(rules,isTarget){
+  return rules.map(rule=>{
+   const a=staffAchievements(i,{start:rule.start||'',end:rule.end||''});
+   const detailed=!isTarget&&(rule.regularPromotion||rule.fieldPromotion?.route)?window.NexuraPromotionEngine?.evaluate(s,rule,db.performanceEntries||[]):null;
+   const figures=[['fresh','FYP',money],['renewal','Renewal',money],['nop','NOP',String],['persistency','Persistency',v=>v+'%']].filter(([key])=>Number(rule[key])>0).map(([key,label,format])=>label+': '+(a[key]==null?'Not verified':format(a[key]))+' / '+format(rule[key]));
+   if(detailed){
+    figures.push('Verified promotion evidence:',...detailed.checks.map(check=>check.label+': '+check.actual+' / '+check.required+' — '+check.status));
+    const preview=window.NexuraPromotionEngine.preview(s,rule,db.performanceEntries||[],now(),year=>engine.calculate(i,{start:year+'-01-01',end:year+'-12-31'}));
+    if(preview)figures.push('Live financial preview (not official qualification):',...preview.checks.filter(check=>/FYP|renewal premium/i.test(check.label)).map(check=>check.label+': '+check.actual+' / '+check.required+' — '+check.status));
+   }
+   const met=detailed?detailed.complete:requirementMet(rule,a);
+   return [rule.title||'Untitled',[rule.start,rule.end].filter(Boolean).join(' — ')||'All recorded periods',figures.join('\n')||'Review applicable requirements',met?'Met':'Not yet verified / outstanding'];
+  });
+ }
+ body.innerHTML=nxCloseMarkup+'<div class="nx-performance-review"><h2>Performance — '+esc(s.name)+'</h2><p>'+esc(s.code)+' · '+esc(s.designation)+'</p>'+
+  '<div class="nx-profile-primary-actions"><button type="button" class="secondary" id="nx-performance-profile">Profile</button></div>'+
+  table(['Metric','Total credited','Direct recorded','Additional team'],metrics,row)+
+  (ach.warnings?.length?'<p class="muted">'+esc(ach.warnings.join(' · '))+'</p>':'')+
+  '<h3>Promotion Criteria</h3>'+table(['Criterion','Period','Actual / Required','Status'],reviewRows(ownRules,false),row)+
+  '<h3>Targets</h3>'+table(['Target','Period','Actual / Required','Status'],reviewRows(ownTargets,true),row)+
+  (team.length?'<h3>Performance By Team ('+team.length+')</h3><p class="muted">Each member’s credited figures are shown; do not add overlapping manager totals.</p>'+table(['Staff / Code','Designation','FYP','Renewal','Policies'],team,person=>{const a=engine.calculate(person.id);return row([person.name+' ('+person.code+')',person.designation,money(a.fresh),money(a.renewal),a.nop]);}):'')+'</div>';
+ $('#closeModal').onclick=closeModal;$('#nx-performance-profile').onclick=()=>open(i);$('#modal').classList.remove('hidden');
+}
+window.NexuraStaffProfile=Object.freeze({open,openPerformance,syncPreviousCodes,initials,returnToStaff,hasReturn:()=>!!returnStaff,clearReturn:()=>{returnStaff='';returnSection='';}});
 })();

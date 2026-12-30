@@ -105,5 +105,18 @@ function settle(policyId,expectedDue){
  if(!patch)return false;
  try{update('policies',policy.id,patch);render();return true;}catch(error){alert(error.message);return false;}
 }
-root.NexuraPremiumReminders=Object.freeze({...api,enabled,lead,setLead,setEnabled,visible,tasks,confirmCompletion,settle});
+function view(policyId){
+ const policy=get('policies',policyId),r=policy&&reminder(policy,nxOfficeDay(),lead());
+ if(!r||document.body.classList.contains('nx-session-locked'))return;
+ const client=get('customers',policy.customer);
+ const fields=[['Policy Number',policy.number],['Customer',client?.name||policy.importName||policy.name],['Premium',money(policy.premium)],['Due Date',r.due],['Reminder Date',r.notice],['Status',r.status],['Assigned Staff',staffName(policy.staff)]];
+ modal('Premium Reminder — Details',table(['Field','Value'],fields,row=>'<tr><td>'+esc(row[0])+'</td><td>'+esc(row[1]||'—')+'</td></tr>')+
+  '<div class="row start">'+(canEditWorkflow()?'<button type="button" class="primary" id="nx-pay-reminder">Mark Paid</button><button type="button" class="secondary" id="nx-edit-policy-reminder">View / Edit Policy</button>':'')+
+  (client?'<button type="button" class="secondary" id="nx-reminder-client">Customer Profile</button>':'')+'</div>',()=>false);
+ $('#editForm [type=submit]').hidden=true;
+ const pay=$('#nx-pay-reminder');if(pay)pay.onclick=()=>{if(settle(policyId,r.due))closeModal();};
+ const edit=$('#nx-edit-policy-reminder');if(edit)edit.onclick=()=>window.NexuraPolicyRecords?.edit(policyId);
+ const profile=$('#nx-reminder-client');if(profile)profile.onclick=()=>clientProfile(client.id);
+}
+root.NexuraPremiumReminders=Object.freeze({...api,enabled,lead,setLead,setEnabled,visible,tasks,confirmCompletion,settle,view});
 })(typeof window!=='undefined'?window:globalThis);

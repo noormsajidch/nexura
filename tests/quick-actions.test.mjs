@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+const require=createRequire(import.meta.url);
+const team=require('../public/team-performance.js'), reminders=require('../public/premium-reminders.js');
+const read=name=>readFileSync(new URL('../public/'+name,import.meta.url),'utf8');
+const source=read('client-profile.js');
+const staff=[
+ {id:'sr',name:'SR',code:'01',designation:'Sales Representative',manager:'sm'},
+ {id:'sm',name:'SM',code:'02',designation:'Sales Manager',manager:'ssm'},
+ {id:'ssm',name:'SSM',code:'03',designation:'Senior Sales Manager',manager:'am'},
+ {id:'am',name:'AM',code:'04',designation:'Area Manager'},
+ {id:'other',name:'Other',code:'05',designation:'Sales Representative'}
+];
+function fixture(){
+ const client={id:'c',name:'Test client',staff:'sr',stage:'Expected Client',payments:[],proposals:[]};
+ const db={staff:structuredClone(staff),customers:[client],policies:[],events:[],renewals:[],performanceEntries:[]};
+ const errors=[],form={elements:{},querySelector:()=>({textContent:''})};
+ let submit,saveCount=0,saveOK=true,serial=0;
+ const get=(coll,id)=>db[coll]?.find(r=>r.id===id);
+ const window={NexuraRateBook:{modes:{Yearly:1,'Half yearly':.52,Quarterly:.27,Monthly:.09}},NexuraTeamPerformance:team,NexuraPremiumReminders:reminders};
+ const ensure=name=>form.elements[name]??=( {value:'',parentElement:{hidden:false}} );
+ const context={
+  db,get,window,document:{body:{dataset:{nxRole:'super_admin'},classList:{contains:()=>false}}},
+  nxCustomModal:(kind,record,title,html,fn)=>{submit=fn;},
+  $:()=>form,field:name=>{ensure(name);return '';},select:name=>{ensure(name);return '';},
+  option:()=>'',money:n=>'Rs. '+n,now:()=> '2026-12-30',stages:['Expected Client','Submission','Policy Records','Policy Records'],
+  id:()=> 'record-'+(++serial),alert:m=>errors.push(m),confirm:()=>true,esc:v=>String(v??''),
+  nxDuplicateKey:(collection,r)=>String(r.number??'').trim().toLowerCase().replace(/[\s-]/g,''),
+  save:()=>{saveCount++;return saveOK;}
+ };
+ vm.runInNewContext(source,context);
+ return {client,db,errors,form,api:window.NexuraClientProfile,context,submit:d=>submit(d),count:()=>saveCount,fail:()=>saveOK=false};
+}
+const draft=(fields={})=>({paymentId:'',number:'00123',risk:'2026-12-30',due:'2027-12-30',plan:'03',mode:'Yearly',term:'20',sumAssured:'100000',premium:'10000',premiumCategory:'first',receiptDate:'2026-12-30',...fields});
+test('direct issuance stores one policy and one business event, credits every actual senior once, and rejects duplicate numbers',()=>{
+ const f=fixture();assert.equal(f.api.issue(f.client,'',null,true),true);
+ assert.equal(f.submit(draft()),true);
+ assert.equal(f.count(),1);assert.equal(f.db.policies.length,1);assert.equal(f.db.events.length,1);
+ assert.equal(f.db.policies[0].source,'issued');assert.equal(f.db.policies[0].due,'2027-12-30');
+ for(const key of ['sr','sm','ssm','am']){const a=team.create(f.db).calculate(key);assert.equal(a.fresh,10000);assert.equal(a.nop,1);}
+ assert.equal(team.create(f.db).calculate('other').nop,0);
+ assert.equal(f.submit(draft({number:'001-23'})),false);assert.equal(f.db.policies.length,1);assert.equal(f.db.events.length,1);
+});
+test('a submitted proposal proceeds to the same policy writer and cannot be posted twice',()=>{
+ const f=fixture();f.client.proposals.push({id:'q',plan:'03',premium:'10000',sumAssured:'100000',term:'20',mode:'Yearly'});
+ f.client.payments.push({id:'pay',number:'FORM-1',numberType:'form',category:'first',amount:'10000',date:'2026-12-30',proposalId:'q'});
+ assert.match(f.api.rowActions(f.client),/Proceed Next/);
+ assert.equal(f.api.issue(f.client,'pay'),true);assert.equal(f.form.elements.paymentId.value,'pay');assert.equal(f.form.elements.plan.value,'03');
+ assert.equal(f.submit(draft({paymentId:'pay'})),true);assert.equal(f.client.payments[0].policyId,f.db.policies[0].id);
+ assert.equal(f.db.events.length,1);assert.equal(f.submit(draft({paymentId:'pay',number:'NEW'})),false);
+ assert.match(f.api.rowActions(f.client),/Add Submission/);
+});
+test('invalid, unassigned and unauthorized issuance does not save, and failed local save restores all three collections',()=>{
+ const f=fixture();f.api.issue(f.client,'',null,true);
+ for(const input of [draft({risk:'not-a-date'}),draft({due:'2026-12-30'}),draft({premium:'0'}),draft({term:'0'}),draft({plan:''})])assert.equal(f.submit(input),false);
+ const before=JSON.stringify(f.client);f.fail();assert.equal(f.submit(draft()),false);
+ assert.equal(f.db.policies.length,0);assert.equal(f.db.events.length,0);assert.equal(JSON.stringify(f.client),before);
+ f.context.document.body.dataset.nxRole='viewer';assert.equal(f.api.issue(f.client),false);assert.doesNotMatch(f.api.rowActions(f.client),/Add Proposal/);
+ f.context.document.body.dataset.nxRole='super_admin';f.client.staff='missing';assert.equal(f.api.issue(f.client),false);
+});
+test('direct issue form calculates the next premium date from its payment mode and preserves explicit edits',()=>{
+ const f=fixture();f.api.issue(f.client,'',null,true);
+ const e=f.form.elements;e.risk.value='2026-12-31';e.risk.onchange();assert.equal(e.due.value,'2027-12-31');
+ e.mode.value='Monthly';e.mode.onchange();assert.equal(e.due.value,'2027-01-31');
+ e.due.value='2027-02-05';e.due.oninput();e.mode.value='Quarterly';e.mode.onchange();assert.equal(e.due.value,'2027-02-05');
+});
+test('customer row exposes three actions and expanded tables append operational controls after data',()=>{
+ const f=fixture();const html=f.api.rowActions(f.client);assert.equal((html.match(/<button/g)||[]).length,3);
+ assert.match(html,/Profile<\/button>.*Add Proposal<\/button>.*Add Submission<\/button>/);
+ const code=read('record-columns.js'),app=read('app.js');
+ const tableSource=app.slice(app.indexOf('function table(headers'),app.indexOf('// NEXURA+ Security Patch 04')).trim();
+ const ctx=vm.createContext({window:{},esc:v=>String(v??''),nxAppText:v=>v});
+ vm.runInContext(code+'\n'+tableSource,ctx);
+ const expanded=vm.runInContext(`nxExpandedTable(['Name','Actions'],[{name:'Ali',note:'note'}],r=>'<tr><td>'+r.name+'</td><td><button>Profile</button></td></tr>',[{label:'Note',read:r=>r.note}])`,ctx);
+ assert.match(expanded,/data-nx-column="Name".*data-nx-column="Note".*data-nx-column="Actions"/);
+ assert.match(expanded,/<td>Ali<\/td>.*>note<\/td><td data-nx-action-cell="true"><button>Profile<\/button>/);
+});
+test('timed reminders use the same alert identity for due and notice, changing only when the recurring record advances',()=>{
+ const code=read('daily-todo-reminder.js'),snippet=code.slice(code.indexOf('const officeClock='),code.indexOf('const sections='));
+ const documentTime='2026-12-30';
+ const db={tasks:[{id:'repeat',title:'Follow up',due:documentTime,dueTime:'10:00',reminder:documentTime+'T09:00',status:'Planned'}]};
+ const ctx=vm.createContext({db,window:{},nxOfficeTimezone:'UTC',nxOfficeDay:d=>d.toISOString().slice(0,10),nxTaskDue:t=>t.due+'T'+t.dueTime});
+ vm.runInContext(snippet,ctx);
+ const at=time=>vm.runInContext('timedAlerts(new Date('+JSON.stringify(documentTime+'T'+time+':00Z')+'))',ctx);
+ assert.equal(at('09:00').length,1);assert.equal(at('10:00').length,1);assert.equal(at('09:00')[0].key,at('10:00')[0].key);
+ const original=at('09:00')[0].key;db.tasks[0].due='2026-12-31';db.tasks[0].reminder='2026-12-31T09:00';
+ assert.equal(at('09:00').length,0);assert.notEqual(vm.runInContext('alertKey(db.tasks[0])',ctx),original);
+});

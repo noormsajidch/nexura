@@ -35,7 +35,19 @@ function nxColumnValues(columns,record,context){
 }
 function nxExpandedTable(headers,records,renderRow,columns,project=r=>r,context=()=>undefined){
  const labels=columns.map(c=>c.label);
- const html=table([...headers,...labels],records,(r,i)=>renderRow(r,i).replace(/<\/tr>\s*$/,()=>nxColumnValues(columns,project(r),context(r)).map(v=>'<td dir="auto" class="nx-record-field">'+esc(v)+'</td>').join('')+'</tr>'));
+ // Keep operational controls at the physical end, after all data columns.
+ // The reporting adapter reads the actual header/cell indexes, so selections,
+ // filters and exports still use the corresponding data.
+ const actionLast=/^(?:actions?|profile|operations?)$/i.test(headers.at(-1)||'');
+ const displayHeaders=actionLast?[...headers.slice(0,-1),...labels,headers.at(-1)]:[...headers,...labels];
+ const html=table(displayHeaders,records,(r,i)=>{
+  const row=renderRow(r,i),fields=nxColumnValues(columns,project(r),context(r)).map(v=>'<td dir="auto" class="nx-record-field">'+esc(v)+'</td>').join('');
+  if(actionLast){
+   const index=row.lastIndexOf('<td');
+   if(index>=0)return row.slice(0,index)+fields+row.slice(index).replace(/^<td(?=[ >])/,'<td data-nx-action-cell="true"');
+  }
+  return row.replace(/<\/tr>\s*$/,()=>fields+'</tr>');
+ });
  return html.replace('<table>','<table data-nx-expanded="true" data-nx-original-columns="'+esc(JSON.stringify(headers))+'">');
 }
 function nxExpandedExport(headers,rows,records,columns,project=r=>r,context=()=>undefined){

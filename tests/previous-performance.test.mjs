@@ -10,7 +10,7 @@ const people=[
  {id:'ssm',code:'03',name:'SSM',designation:'Senior Sales Manager',manager:'am'},
  {id:'am',code:'04',name:'AM',designation:'Area Manager'}
 ];
-test('previous performance is visible in the staff header, subtab, row and individual profile',()=>{
+test('previous performance is visible in the staff header, subtab and individual profile, with View Performance in the row',()=>{
  const build=new Function('tab','nxCanManageTeam','nxCanRecordPreviousPerformance','main','tabs','tabs2',functionLine('staff')+';return staff();');
  const main=(title,actions,content)=>title+actions+content,tabList=names=>names.join('|');
  let html=build('',()=>true,()=>true,main,tabList,tabList);
@@ -21,8 +21,8 @@ test('previous performance is visible in the staff header, subtab, row and indiv
  html=build('Targets / Performance / Criteria',()=>true,()=>true,main,tabList,tabList);
  assert.match(html,/Criteria\|Target\|Previous Performance/);
  assert.doesNotMatch(build('',()=>false,()=>false,main,tabList,tabList),/id="nx-add-previous-performance"/);
- assert.match(app,/data-add-performance="\$\{esc\(x.id\)\}"/);
- assert.match(app,/data-add-performance.*performanceForm\(b.dataset.addPerformance\)/s);
+ assert.match(app,/data-view-performance="\$\{esc\(x.id\)\}"/);
+ assert.match(app,/data-view-performance.*openPerformance\(b.dataset.viewPerformance\)/s);
  assert.match(profile,/btn\('Add Previous Performance','performance'\)/);
  assert.match(profile,/case'performance'.*performanceForm\(i\)/);
 });

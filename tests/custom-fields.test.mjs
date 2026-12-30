@@ -46,6 +46,7 @@ test('designer uses direct D1 acknowledgement, shared forms and dynamic selected
  assert.match(app,/NexuraCustomFields\?\.collect\(form,data\)/);
  for(const k of ['tasks','staff','customers','cashbooks','transactions','files','movements','performanceEntries','policies']){
   if(k==='transactions')assert.match(app,/nxCustomModal\(attachmentOnly\|\|record\?\.transferId\?null:'transactions'/);
+  else if(k==='policies')assert.ok(read('client-profile.js').includes("nxCustomModal('policies'"));
   else assert.ok(app.includes("nxCustomModal('"+k+"'"),k);
  }
  assert.match(sync,/await call\('customFieldDefs','POST',\{record,revision\}\)/);

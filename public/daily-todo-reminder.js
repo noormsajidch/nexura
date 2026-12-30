@@ -7,20 +7,22 @@ const message="Check today's To-Do's, Head Office Dispatch and Finance reminders
 let notifying=false;
 const officeClock=new Intl.DateTimeFormat('en-GB',{timeZone:nxOfficeTimezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const shown=new Set();
+const alertKey=task=>JSON.stringify([task.id,task.due||'',task.dueTime||'',task.reminder||'']);
+const activeTask=task=>task&&!task.policy&&!task.deletedAt&&!task.expirySuperseded&&task.status!=='Completed';
 function timedAlerts(current){
- const today=nxOfficeDay(current), time=officeClock.format(current);
+ const today=nxOfficeDay(current),time=officeClock.format(current);
  const minute=value=>Number(value.slice(0,2))*60+Number(value.slice(3));
- return [...db.tasks,...(window.NexuraPremiumReminders?.tasks()||[])].filter(task=>!task.policy&&!task.deletedAt&&task.status!=='Completed').flatMap(task=>{
+ return [...db.tasks,...(window.NexuraPremiumReminders?.tasks()||[])].filter(activeTask).flatMap(task=>{
   const scheduled=[['Due',nxTaskDue(task)],['Reminder',task.reminder||'']];
   const eligible=scheduled.filter(([,value])=>{
    if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)||!value.startsWith(today+'T'))return false;
    const age=minute(time)-minute(value.slice(11));
    return age>=0&&age<=5;
   });
-  return [...new Set(eligible.map(([,value])=>value))].map(value=>({
-   key:JSON.stringify([task.id,value]),title:task.title,value,premiumPolicyId:task.premiumPolicyId,premiumDue:task.due,
-   label:eligible.filter(([,date])=>date===value).map(([label])=>label).join(' / ')
-  }));
+  if(!eligible.length)return [];
+  const value=eligible.map(([,date])=>date).sort().at(-1);
+  return [{key:alertKey(task),taskId:task.id,title:task.title,value,premiumPolicyId:task.premiumPolicyId,premiumDue:task.due,
+   label:eligible.filter(([,date])=>date===value).map(([label])=>label).join(' / ')}];
  });
 }
 const sections=["To-Do's","Head Office Dispatch","Finance"];
@@ -44,7 +46,7 @@ function available(){
 function reportRows(from,to){
  const inRange=date=>date?(!from||date>=from)&&(!to||date<=to):!from;
  const firstDate=(...dates)=>dates.filter(Boolean).sort()[0]||'';
- const tasks=[...db.tasks,...(window.NexuraPremiumReminders?.tasks()||[])].filter(task=>!task.policy&&!task.deletedAt&&task.status!=='Completed'&&
+ const tasks=[...db.tasks,...(window.NexuraPremiumReminders?.tasks()||[])].filter(task=>activeTask(task)&&
   [task.due,task.reminder?.slice(0,10)].filter(Boolean).some(inRange))
   .map(task=>[sections[0],firstDate(...[nxTaskDue(task),task.reminder].filter(date=>date&&inRange(date.slice(0,10)))),task.title,task.reminder||'', '',task.note||'']);
  const dispatches=window.NexuraOfficeTools.pendingDispatchRows(db.dispatches,from,to)
@@ -134,6 +136,11 @@ function check(){
   const policy=get('policies',line.dataset.premiumAlertPolicy);
   if(!window.NexuraPremiumReminders?.enabled()||window.NexuraPremiumReminders.currentDue(policy)!==line.dataset.premiumAlertDue)line.remove();
  }
+ for(const line of previous?.querySelectorAll('[data-task-alert-id]')||[]){
+  if(line.dataset.premiumAlertPolicy)continue;
+  const task=get('tasks',line.dataset.taskAlertId);
+  if(!activeTask(task)||alertKey(task)!==line.dataset.taskAlertKey)line.remove();
+ }
  if(!review&&!alerts.length&&!previous?.querySelector('#nx-timed-alerts').children.length){
   previous?.remove();
   return;
@@ -156,8 +163,8 @@ function check(){
  const timed=box.querySelector('#nx-timed-alerts');
  for(const alert of alerts){
   if(shown.has(alert.key))continue;
-  shown.add(alert.key);
-  const line=document.createElement('div');line.className='row start';
+  shown.add(alert.key);if(shown.size>2000)shown.delete(shown.values().next().value);
+  const line=document.createElement('div');line.className='row start';line.dataset.taskAlertId=alert.taskId;line.dataset.taskAlertKey=alert.key;
   if(alert.premiumPolicyId){line.dataset.premiumAlertPolicy=alert.premiumPolicyId;line.dataset.premiumAlertDue=alert.premiumDue;}
   const text=document.createElement('strong');text.textContent=alert.label+' • '+alert.title+' • '+nxDateDisplay(alert.value);line.append(text);
   button(line,'Dismiss',()=>{line.remove();check();});
