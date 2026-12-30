@@ -703,6 +703,7 @@ async function nxTaskSyncAPI(request, env, url) {
     }
     const priorRow=method==="PUT"?await env.DB.prepare("SELECT task_data FROM tasks WHERE owner_id=? AND id=?"+visible).bind(owner,task.id,...visibleArgs).first():null;
     const prior=priorRow&&JSON.parse(priorRow.task_data);
+    {const error=await nxValidateCustomValues(env.DB,owner,scope,'tasks',task,prior);if(error)return error;}
     if(prior?.expiryManaged||prior?.expirySuperseded){
       if(['staff','due','reminder','autoKey','expiryManaged','expirySuperseded'].some(k=>String(prior[k]??'')!==String(task[k]??''))||
         prior.expirySuperseded&&task.status!=='Completed'||prior.expiryManaged&&(task.repeatUnit&&task.repeatUnit!=='none'||task.dueTime))return reply({error:"Expiry dates are managed by the staff profile"},403);
@@ -961,6 +962,7 @@ function nxTeamVisibility(collection,scope,alias='r'){
  else if(collection==='customers'||collection==='performanceEntries')sql=member(alias,'staff');
  else if(collection==='policies')sql=member(alias,'staff')+" AND "+optional(alias,'customer',()=>customer(alias,'customer'));
  else if(collection==='events'||collection==='renewals')sql=policy(alias,'policy')+" AND "+optional(alias,'staff',()=>member(alias,'staff'));
+ else if(collection==='customFieldDefs'){args.push(scope.areaId);sql="(COALESCE("+field(alias,'areaId')+",'')='' OR "+field(alias,'areaId')+"=?)";}
  else if(collection==='criteria'){args.push(scope.areaId);sql="("+field(alias,'areaId')+"=? AND "+field(alias,'areaId')+"<>'' OR "+"COALESCE("+field(alias,'areaId')+",'')='')";}
  else if(collection==='targets'){args.push(scope.areaId);sql="(COALESCE("+field(alias,'staff')+",'')='' AND ("+field(alias,'areaId')+"=? OR "+"COALESCE("+field(alias,'areaId')+",'')='') OR "+member(alias,'staff')+")";}
  else if(collection==='cashbooks')sql=member(alias,'staffId')+" OR ("+field(alias,'staffId')+" IS NULL AND "+member(alias,'nxScopeStaff')+")";
@@ -981,9 +983,81 @@ function nxTeamChannel(scope,id){
  }
  return chain;
 }
+// Custom fields are metadata and scalar values, never executable code or SQL identifiers.
+const nxCustomKinds=['tasks','staff','customers','proposals','payments','policies','criteria','targets','performanceEntries','cashbooks','transactions','files','movements','dispatches','customLists'];
+const nxCustomTypes=['text','longText','number','currency','percent','date','dropdown','yesNo','formula'];
+const nxCustomNumeric=['number','currency','percent'];
+const nxCustomId=v=>typeof v==='string'&&/^cf_[A-Za-z0-9_-]{1,80}$/.test(v);
+const nxCustomPlain=v=>v&&typeof v==='object'&&!Array.isArray(v);
+function nxCustomValueValid(def,value){
+ if(value==='')return true;
+ if(def.type==='text'||def.type==='longText')return typeof value==='string'&&value.length<=(def.type==='text'?250:1500);
+ if(nxCustomNumeric.includes(def.type))return typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=1e12&&(def.type!=='percent'||value>=0&&value<=100);
+ if(def.type==='yesNo')return value==='Yes'||value==='No';
+ if(def.type==='dropdown')return Array.isArray(def.options)&&def.options.includes(value);
+ if(def.type==='date')return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+ return false;
+}
+async function nxValidateCustomDef(db,owner,record,before,scope){
+ const denied=()=>reply({error:'Unauthorized custom field scope'},403);
+ if(!nxCustomId(record.id)||!nxCustomKinds.includes(record.kind)||!nxCustomTypes.includes(record.type)||typeof record.label!=='string'||!record.label.trim()||record.label.length>80||typeof record.areaId!=='string'||!Number.isInteger(record.order)||record.order<0||record.order>10000||['required','showTable','archived'].some(k=>typeof record[k]!=='boolean'))return reply({error:'Invalid custom field definition'},400);
+ if(scope&&(scope.rank!==3||!scope.areaId||record.areaId!==scope.areaId||before&&before.areaId!==scope.areaId))return denied();
+ if(!scope&&record.areaId){const area=await db.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection='staff' AND record_id=?").bind(owner,record.areaId).first();const person=area&&JSON.parse(area.data_json);if(!nxTeamActive(person)||person.designation!=='Area Manager')return denied();}
+ if(!record.archived&&(!before||before.archived)){
+  const count=await db.prepare("SELECT COUNT(*) AS n FROM nx_custom_field_defs WHERE owner_id=? AND json_extract(data_json,'$.kind')=? AND json_extract(data_json,'$.areaId')=? AND json_extract(data_json,'$.archived')=0").bind(owner,record.kind,record.areaId).first();
+  if(Number(count?.n)>=30)return reply({error:'Maximum 30 active fields per table and area'},400);
+ }
+ if(before&&['kind','type','areaId'].some(k=>before[k]!==record[k]))return reply({error:'Field type, table and area cannot be changed. Archive and create a new field instead.'},400);
+ if(!Array.isArray(record.options)||record.options.length>30||record.options.some(x=>typeof x!=='string'||!x.trim()||x.length>100)||new Set(record.options).size!==record.options.length||record.type==='dropdown'&&!record.options.length)return reply({error:'Invalid dropdown choices'},400);
+ if(before?.type==='dropdown'&&before.options.some(x=>!record.options.includes(x)))return reply({error:'Keep existing choices to preserve historical values'},400);
+ if(record.type==='formula'){
+  if(!['+','-','*','/'].includes(record.operator)||!nxCustomId(record.left)||!nxCustomId(record.right)||record.left===record.id||record.right===record.id||record.required||record.defaultValue!=='')return reply({error:'Invalid calculated field'},400);
+  for(const key of [record.left,record.right]){const row=await db.prepare("SELECT data_json FROM nx_custom_field_defs WHERE owner_id=? AND record_id=?").bind(owner,key).first();const def=row&&JSON.parse(row.data_json);if(!def||def.kind!==record.kind||!nxCustomNumeric.includes(def.type)||def.areaId!==''&&def.areaId!==record.areaId)return reply({error:'Formula operands must be numeric custom fields in the same table and scope'},400);}
+ }else if(!nxCustomValueValid(record,record.defaultValue))return reply({error:'Invalid default value'},400);
+ const allowed=['id','kind','type','label','areaId','order','required','showTable','archived','options','defaultValue','operator','left','right','createdAt','updatedAt'];
+ if(Object.keys(record).some(k=>!allowed.includes(k)))return reply({error:'Invalid definition property'},400);
+ return null;
+}
+async function nxCustomRecordArea(db,owner,kind,record){
+ if(kind==='staff'&&record.designation==='Area Manager')return record.id;
+ let staff=kind==='staff'?record.manager:record.staff||record.staffId||record.nxScopeStaff;
+ if(!staff&&kind==='transactions'&&record.book){const row=await db.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection='cashbooks' AND record_id=?").bind(owner,record.book).first();const book=row&&JSON.parse(row.data_json);staff=book?.staffId||book?.nxScopeStaff;}
+ if(!staff&&kind==='movements'&&record.file){const row=await db.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection='files' AND record_id=?").bind(owner,record.file).first();const f=row&&JSON.parse(row.data_json);staff=f?.staff||f?.nxScopeStaff;}
+ if(!staff)return typeof record.areaId==='string'?record.areaId:'';
+ const seen=new Set();for(let depth=0;staff&&depth<8&&!seen.has(staff);depth++){seen.add(staff);const row=await db.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection='staff' AND record_id=?").bind(owner,staff).first();const p=row&&JSON.parse(row.data_json);if(!p||p.deletedAt)break;if(p.designation==='Area Manager')return p.id;staff=p.manager;}
+ return '';
+}
+async function nxValidateCustomValues(db,owner,scope,kind,record,before){
+ if(record.deletedAt)return null;
+ const check=async(target,old,k,context)=>{
+  const previous=old?.nxCustomValues;
+  if(target.nxCustomValues===undefined){if(previous!==undefined)target.nxCustomValues=previous;return null;}
+  const values=target.nxCustomValues;if(!nxCustomPlain(values)||Object.keys(values).length>100||Object.keys(values).some(key=>!nxCustomId(key)))return reply({error:'Invalid custom field values'},400);
+  // A legacy device or an archived/hidden field must never erase existing values.
+  const merged={...(previous||{}),...values};
+  if(Object.keys(merged).length>100||encoder.encode(JSON.stringify(merged)).length>(k==='tasks'?4000:10000))return reply({error:'Custom values exceed record limit'},400);
+  let area=scope?.areaId;
+  for(const [key,value] of Object.entries(values)){
+   if(previous&&Object.hasOwn(previous,key)&&previous[key]===value)continue;
+   const row=await db.prepare("SELECT data_json FROM nx_custom_field_defs WHERE owner_id=? AND record_id=?").bind(owner,key).first();
+   const def=row&&JSON.parse(row.data_json);
+   if(!def||def.kind!==k||def.archived||def.type==='formula')return reply({error:'Custom field unavailable or archived'},400);
+   if(def.areaId){if(area===undefined)area=await nxCustomRecordArea(db,owner,k,context);if(def.areaId!==area)return reply({error:'Custom field outside permitted area'},403);}
+   if(!nxCustomValueValid(def,value)||def.required&&value==='')return reply({error:'Invalid value for '+def.label},400);
+  }
+  target.nxCustomValues=merged;return null;
+ };
+ const result=await check(record,before,kind,record);if(result)return result;
+ if(kind==='customers')for(const child of ['proposals','payments'])if(Array.isArray(record[child])){
+  const old=new Map((Array.isArray(before?.[child])?before[child]:[]).map(r=>[r.id,r]));
+  for(const item of record[child])if(nxCustomPlain(item)&&!item.deletedAt){const error=await check(item,old.get(item.id),child,{...record,...item,staff:record.staff});if(error)return error;}
+ }
+ return null;
+}
+
 async function nxTeamRecordAPI(request,env,url,scope,collection){
  const db=env.DB,owner=scope.link.owner_id,guard=nxTeamScopeGuard(scope),valid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v)&&!['constructor','prototype','__proto__'].includes(v);
- const visibility=nxTeamVisibility(collection,scope),table=collection==='taskOccurrences'?'nx_workflow_records':'nx_account_records';
+ const visibility=nxTeamVisibility(collection,scope),table=collection==='customFieldDefs'?'nx_custom_field_defs':collection==='taskOccurrences'?'nx_workflow_records':'nx_account_records';
  if(['attachments','workflowLinks'].includes(collection))return reply({ok:true,records:[],next_cursor:null},request.method==='GET'?200:403);
  if(request.method==='GET'){
   const after=url.searchParams.get('after')||'';
@@ -1011,7 +1085,9 @@ async function nxTeamRecordAPI(request,env,url,scope,collection){
  };
  // Never allow access to another account by attaching its identifiers or
  // changing the existing record's staff, area, policy or book ownership.
- if(collection==='staff'){
+ if(collection==='customFieldDefs'){
+  const error=await nxValidateCustomDef(db,owner,record,before,scope);if(error)return error;
+ }else if(collection==='staff'){
   if(scope.rank<1||record.id===scope.root.id)return denied();
   const rank=nxTeamRanks.indexOf(record.designation),parent=scope.all.get(record.manager);
   if(rank<0||rank>=scope.rank||!member(record.manager)||nxTeamRanks.indexOf(parent?.designation)<=rank)return denied();
@@ -1067,6 +1143,7 @@ async function nxTeamRecordAPI(request,env,url,scope,collection){
  }else if(collection==='customRows'){
   if(!await find('customLists',record.listId)||before&&before.listId!==record.listId)return denied();
  }else return denied();
+ if(collection!=='customFieldDefs'){const error=await nxValidateCustomValues(db,owner,scope,collection,record,before);if(error)return error;}
  // Only the scoped file endpoint may bind or replace an attachment.
  if((record.attachmentId||'')!==(before?.attachmentId||''))return denied();
  if(before?.deletedAt&&!record.deletedAt)return reply({error:'Record was deleted'},409);
@@ -1096,14 +1173,14 @@ async function nxRecordCloud(request,env,url){
  if(!user||user.status!=="active"||!["super_admin","admin","manager","staff"].includes(user.role))return reply({error:"Access denied"},403);
  if(request.headers.get("X-Nexura-User")!==String(user.id))return reply({error:"Account mismatch"},403);
  const collection=url.searchParams.get("collection");
- const allowed=["staff","customers","policies","criteria","targets","cashbooks","transactions","files","movements","renewals","events","attachments","performanceEntries","dispatches","customLists","customRows","taskOccurrences","workflowLinks"];
+ const allowed=["staff","customers","policies","criteria","targets","cashbooks","transactions","files","movements","renewals","events","attachments","performanceEntries","dispatches","customLists","customRows","taskOccurrences","workflowLinks","customFieldDefs"];
  const valid=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(v)&&!["constructor","prototype","__proto__"].includes(v);
  if(!allowed.includes(collection))return reply({error:"Invalid collection"},400);
  const scope=await nxTeamContext(env.DB,user);
  if(scope?.denied)return reply({error:"Staff access not authorized; contact Super Admin"},403);
  if(scope&&collection!=='workflowLinks')return nxTeamRecordAPI(request,env,url,scope,collection);
  if(!scope&&user.role!=='super_admin')return reply({error:"Staff identification must be linked by Super Admin"},403);
- const table=["taskOccurrences","workflowLinks"].includes(collection)?"nx_workflow_records":"nx_account_records";
+ const table=collection==="customFieldDefs"?"nx_custom_field_defs":["taskOccurrences","workflowLinks"].includes(collection)?"nx_workflow_records":"nx_account_records";
  if(request.method==="GET"){
   const after=url.searchParams.get("after")||"";
   if(after&&!valid(after))return reply({error:"Invalid cursor"},400);
@@ -1120,6 +1197,13 @@ async function nxRecordCloud(request,env,url){
  const {record,revision}=input||{};
  const safe=(v,d=0)=>d<=20&&(!v||typeof v!=="object"||Object.keys(v).every(k=>!["__proto__","constructor","prototype"].includes(k)&&safe(v[k],d+1)));
  if(!record||Array.isArray(record)||!valid(record.id)||!safe(record)||!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)return reply({error:"Invalid record"},400);
+ if(collection==='customFieldDefs'){
+  const prior=await env.DB.prepare("SELECT data_json FROM nx_custom_field_defs WHERE owner_id=? AND record_id=?").bind(user.id,record.id).first();
+  const error=await nxValidateCustomDef(env.DB,user.id,record,prior&&JSON.parse(prior.data_json),null);if(error)return error;
+ }else if(record.nxCustomValues!==undefined||nxCustomKinds.includes(collection)&&revision>0||collection==='customers'&&['proposals','payments'].some(k=>Array.isArray(record[k])&&record[k].some(v=>v?.nxCustomValues!==undefined))){
+  const prior=revision>0?await env.DB.prepare("SELECT data_json FROM "+table+" WHERE owner_id=? AND collection=? AND record_id=?").bind(user.id,collection,record.id).first():null;
+  const error=await nxValidateCustomValues(env.DB,user.id,null,collection,record,prior&&JSON.parse(prior.data_json));if(error)return error;
+ }
  if(collection==='transactions'&&record.officeSettlement)return reply({error:'Use the approved settlement workflow'},403);
  let issueNumber=false;
  if(collection==='files'&&!record.deletedAt){

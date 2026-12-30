@@ -38,3 +38,30 @@ To move an existing NEXURA+ owner to a new Google email, sign out and sign in ag
 Both Add Proposal and Premium Calculator use the same ordered form: policy details and installments, basic rate with adjacent official rate confirmation, sum assured / target premium with fee/rebate/riders, calculate buttons and final premium, then quotation and client discussion details. Updates to calculation inputs invalidate stale totals. Existing saving, report and optional client linking are unchanged.
 
 Staff expiry is managed in D1. One task per staff member and expiry date uses the actual expiry as the due date and 09:00 seven days earlier as its reminder. A staff renewal date change archives the previous outstanding task and prepares the next expiry; completing the existing task early suppresses a second reminder. Uncompleted tasks automatically become due and then overdue. Legacy duplicate reminders are consolidated without deleting task records or attachments. D1 creates the migration 0016 schema lazily when task data is first requested; a per-owner dirty marker avoids repeated writes on unchanged reads. Updating an expiry in an offline device takes effect on the next successful D1 synchronization.
+
+### Custom Fields & Form Designer
+
+In Admin Tools, open **Custom Fields & Form Designer**, choose a module/table
+(and area, for Super Admin), then add a field. Area Managers may design fields
+only for their own area; global fields are read-only to them. Other staff can
+enter values in the existing record forms they are already permitted to edit.
+Designer changes require an online, acknowledged D1 write; record values use
+the existing revision-aware synchronization and account-scoped backup.
+
+Supported data-entry tables include tasks, staff, clients, proposals, submissions,
+policies, criteria, targets, prior performance, cashbooks, transactions, files,
+file movements, dispatches, and custom list details. Custom list row layouts
+continue to use their own existing designer. Text, long text, number, PKR currency,
+percentage, date, dropdown, Yes/No and two-operand numeric calculations are
+supported. Required applies to manual entry, not automated system-generated records.
+Table/report visibility can be disabled; original system fields are unaffected.
+Use Field order or drag a row onto another to change the sequence. Archive and restore
+fields without erasing saved values. Existing field type, table and area are immutable.
+Formula results are display-only and never change insurance/financial calculations.
+Multiple custom attachment fields, arbitrary formula expressions, and system-generated
+report-only table schemas are intentionally not supported; existing secure attachments
+remain available. Up to 30 active fields per table and scope, with bounded record payloads.
+
+Migration 0017 adds only the definition table and sync version triggers. Values are
+stored by stable generated IDs in the existing scoped record JSON. Custom definitions
+are included in JSON backup; archived definitions remain available for history.

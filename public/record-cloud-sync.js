@@ -1,6 +1,6 @@
 "use strict";
 (function(){
- const collections=['staff','customers','policies','criteria','targets','cashbooks','transactions','files','movements','renewals','events','attachments','performanceEntries','dispatches','customLists','customRows','taskOccurrences','workflowLinks'];
+ const collections=['staff','customers','policies','criteria','targets','cashbooks','transactions','files','movements','renewals','events','attachments','performanceEntries','dispatches','customLists','customRows','taskOccurrences','workflowLinks','customFieldDefs'];
  const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
  const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
  const clone=v=>JSON.parse(JSON.stringify(v));
@@ -55,7 +55,7 @@
    function persistBases(){if(basesDirty){storage.setItem(key,JSON.stringify(bases));basesDirty=false;}}
    const yieldUI=()=>window.NexuraWorkPerf?.yieldUI()||new Promise(resolve=>setTimeout(resolve,0));
    const pendingFirst=JSON.parse(storage.getItem(pendingKey)||'{}');
-   const ordered=['staff','customers','criteria','targets','cashbooks','policies','files','customLists','transactions','movements','renewals','events','attachments','performanceEntries','dispatches','customRows','taskOccurrences','workflowLinks'];
+   const ordered=['customFieldDefs','staff','customers','criteria','targets','cashbooks','policies','files','customLists','transactions','movements','renewals','events','attachments','performanceEntries','dispatches','customRows','taskOccurrences','workflowLinks'];
    for(const collection of ordered){
     if(!alive())return;
     try{
@@ -205,9 +205,28 @@
  const bases=JSON.parse(storage.getItem(key)||'{}');
  return collections.some(c=>(db[c]||[]).some(r=>!bases[c]?.[r.id]||!equal(bases[c][r.id].record,r)))||Object.keys(nxAccount.read?.('taskQueue',{})||{}).length>0;
  }
+ // Designer edits are acknowledged by D1 before becoming available in forms.
+ async function saveCustomDefinition(record,expected){
+  if(!active()||!['super_admin','admin'].includes(document.body.dataset.nxRole))throw Error('Connect to D1 using an authorized administrator account.');
+  const deadline=Date.now()+18000;while(busy&&Date.now()<deadline)await new Promise(r=>setTimeout(r,150));
+  if(busy||!active())throw Error('Synchronization is busy. Please retry.');
+  busy=true;const ticket=generation;
+  try{
+   const remote=(await read('customFieldDefs')).get(record.id);
+   if(expected?(!remote||!equal(remote.record,expected)):!!remote)throw Error('Field settings changed on another device. Refresh and try again.');
+   if(ticket!==generation||!active())throw Error('Account access changed.');
+   const revision=remote?.revision||0,ack=await call('customFieldDefs','POST',{record,revision});
+   if(ack.id!==record.id||ack.revision!==revision+1)throw Error('Invalid D1 acknowledgement');
+   if(ticket!==generation||!active())throw Error('Saved to D1; sign in again to load the update.');
+   const saved=ack.record||record,previous=db.customFieldDefs,rows=previous.filter(d=>d.id!==record.id);
+   db.customFieldDefs=[...rows,clone(saved)];
+   try{nxAccount.write('records',db);const bases=JSON.parse(storage.getItem(key)||'{}');(bases.customFieldDefs||={})[record.id]={record:clone(saved),revision:ack.revision};storage.setItem(key,JSON.stringify(bases));}catch(e){db.customFieldDefs=previous;throw Error('Field saved to D1. Local cache could not be updated; refresh to load the field.');}
+   return saved;
+  }finally{busy=false;if(requested){requested=false;setTimeout(()=>refresh(),0);}}
+ }
  function clear(){generation++;reviews=[];showConflicts([]);showHeld([]);showErrors([]);const label=document.getElementById('nx-record-sync');if(label)label.textContent='Record sync paused';}
  window.addEventListener('online',()=>refresh());
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
- window.NexuraRecordSync=Object.freeze({refresh,clear,decide,approveNew,hasPending,isBusy:()=>busy||requested});
+ window.NexuraRecordSync=Object.freeze({refresh,clear,decide,approveNew,saveCustomDefinition,hasPending,isBusy:()=>busy||requested});
 
 })();

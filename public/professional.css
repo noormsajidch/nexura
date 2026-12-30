@@ -530,3 +530,16 @@ table[data-nx-expanded] td.nx-record-field {white-space:pre-wrap;min-width:110px
 @media(max-width:325px){
  #app .nx-function-tiles,#modalBody .nx-function-tiles,#app .nx-function-launches{grid-template-columns:minmax(0,1fr)!important}
 }
+
+/* User-designed fields use the same native inputs and responsive workspace surfaces. */
+.nx-custom-form-fields{margin:16px 0;min-width:0;background:#f7faff}
+.nx-custom-form-fields legend{font-weight:750;color:#173756}
+.nx-custom-control{display:flex!important;flex-direction:column;gap:5px;min-width:0}
+.nx-custom-control input,.nx-custom-control select,.nx-custom-control textarea{width:100%;box-sizing:border-box}
+.nx-custom-formula output{display:block;border:1px solid #dce6f2;border-radius:9px;padding:12px;background:#edf4fa;color:#173756;font-weight:700}
+.nx-custom-profile{margin-block:12px}
+.nx-custom-profile dl{display:grid;grid-template-columns:minmax(100px,1fr) minmax(0,2fr);gap:8px}
+.nx-custom-profile dt{font-weight:650}
+.nx-custom-profile dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#nx-custom-field-designer [draggable=true]{cursor:move}
+#nx-custom-field-designer .scroll{margin-top:12px}

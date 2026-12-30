@@ -28,7 +28,7 @@ const nxBusinessColumns=(()=>{
  return Object.freeze({previousCodes:cols([['designation','Designation'],['code','Code Number'],['appointment','Appointment Date'],['expiryDate','Expiry Date']]),tasks:[...task,attachment],staff:[...staffExtra,attachment],customers:[...client,attachment],policies:policy,proposals:proposal,payments:payment,criteria:criterion,performanceEntries:performance,cashbooks:cashbook,transactions:[...tx,attachment],files:[...file,attachment],movements:movement,guests:guest,references:cols([['tags','Search Tags'],['note','Description / Notes']]),dispatches:cols([['note','Note'],...['name','types','reference','amount','details','done'].map((key,i)=>[key,['Dispatch Item Name','Dispatch Item Type','Dispatch Item Reference','Dispatch Item Amount (Rs.)','Dispatch Item Details','Dispatch Item Completed'][i],r=>list(r.entries).map((x,j)=>(j+1)+'. '+(key==='done'?(x.done?'Yes':'No'):key==='types'?list(x.types).join(', '):x[key]??'')).join('\n')])]),customLists:cols([['fields','Configured Fields',r=>list(r.fields).map(f=>[f.label,f.type,f.currency].filter(Boolean).join(' — ')).join('\n')]])});
 })();
 function nxPickColumns(kind,headers=[],omit=[]){
- return (nxBusinessColumns[kind]||[]).filter(c=>!headers.includes(c.label)&&!omit.includes(c.key));
+ return [...(nxBusinessColumns[kind==='targets'?'criteria':kind]||[]),...(window.NexuraCustomFields?.columns(kind)||[])].filter(c=>!headers.includes(c.label)&&!omit.includes(c.key));
 }
 function nxColumnValues(columns,record,context){
  return columns.map(c=>{const v=c.read(record,context);return typeof v==='number'||typeof v==='string'?v:typeof v==='boolean'?(v?'Yes':'No'):'';});
