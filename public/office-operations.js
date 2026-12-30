@@ -7,7 +7,7 @@
  const choices=values=>values.map(([value,label])=>option(value,nxAppText(label))).join('');
  const admin=()=>['admin','super_admin','manager'].includes(document.body.dataset.nxRole);
  function action(label,kind,key=''){
-  return '<button class="secondary small" type="button" data-office-command="'+esc(kind)+'" data-office-item="'+esc(key)+'">'+esc(nxAppText(label))+'</button>';
+  return '<button class="'+(kind==='create'?'primary':'secondary small')+'" type="button" data-office-command="'+esc(kind)+'" data-office-item="'+esc(key)+'">'+esc(nxAppText(label))+'</button>';
  }
  function setStatus(host,message,error=false){
   const status=host.querySelector('[role=status]');

@@ -551,8 +551,18 @@ function bindTabs(){
  $$('[data-todo-view]').forEach(b=>b.onclick=()=>{const next=b.dataset.todoView;subtab=subtab===next?'':next;render();nxFocusFunctionTile('todo-view',next);});
  $$('[data-dashboard-view]').forEach(b=>b.onclick=()=>{const next=b.dataset.dashboardView;subtab=subtab===next?'':next;render();nxFocusFunctionTile('dashboard-view',next);});
 }
+// Keep creation controls with the currently selected function, not the module title.
+function nxPlaceSectionActions(content,actions){
+ if(!actions)return {content,remaining:''};
+ const headings=[...content.matchAll(/<h([34]) class="nx-function-heading[^"]*" data-nx-current-section>[^<]*<\/h\1>/g)];
+ const current=headings.at(-1);
+ if(!current)return {content,remaining:actions};
+ const heading=current[0],start=current.index;
+ return {content:content.slice(0,start)+'<div class="nx-section-toolbar">'+heading+'<div class="nx-section-actions">'+actions+'</div></div>'+content.slice(start+heading.length),remaining:''};
+}
 function main(title,actions='',content=''){
- return `<div class="row"><h2>${esc(nxAppText(title))}</h2><div class="row start">${actions}<details class="nx-module-actions"><summary>Linked Records</summary><div class="panel nx-module-action-list"><div id="nx-workflow-records"></div></div></details></div></div>${content}`;
+ const view=nxPlaceSectionActions(content,actions);
+ return `<div class="row nx-module-header"><h2>${esc(nxAppText(title))}</h2><div class="row start">${view.remaining}<details class="nx-module-actions"><summary>Linked Records</summary><div class="panel nx-module-action-list"><div id="nx-workflow-records"></div></div></details></div></div>${view.content}`;
 }
 function render(){
  window.NexuraWorkPerf?.consumed();

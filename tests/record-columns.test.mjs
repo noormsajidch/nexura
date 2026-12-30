@@ -38,3 +38,42 @@ test('previous performance, proposal, staff, customer, task and policy forms hav
   const got=vm.runInContext('nxPickColumns('+JSON.stringify(kind)+').map(x=>x.key)',c);for(const key of keys)assert.ok(got.includes(key),kind+': '+key);
  }
 });
+
+test('mobile cards retain expanded table fields, selected-column visibility and original controls',async()=>{
+ const {default:cards}=await import('../public/mobile-record-cards.js');
+ function classes(names=[]){
+  const set=new Set(names);
+  return {contains:v=>set.has(v),toggle(v,on){if(on)set.add(v);else set.delete(v);}};
+ }
+ const cell=(text,opts={})=>({textContent:text,colSpan:1,rowSpan:1,style:{display:opts.hidden?'none':''},dataset:{...opts.dataset},classList:classes(opts.classes),querySelector:selector=>opts.action&&selector.includes('button')?opts.action:null,...opts.overrides});
+ const row=(cells,extra={})=>({cells,hidden:false,dataset:{},classList:classes(),...extra});
+ const button={onclick:()=>42};
+ const headers=['Name','Actions','Education','Notes','Row Total'].map((name,i)=>cell(name,{dataset:{nxColumn:name},hidden:i===2}));
+ const values=[cell('Ali'),cell('Profile',{action:button}),cell('Degree',{hidden:true}),cell('Multi-line note'),cell('10')];
+ const visible=row(values);
+ const hidden=row(values.slice(0,4),{hidden:true});
+ const summary=row([cell('Total: 10',{overrides:{colSpan:4}})],{dataset:{nxReportGenerated:'1'}});
+ const table={isConnected:true,tHead:{rows:[row(headers)]},tBodies:[{rows:[visible,hidden,summary]}],dataset:{nxExpanded:'true'},classList:classes()};
+ assert.equal(cards.label(table),true);
+ assert.ok(table.classList.contains('nx-mobile-cards'));
+ assert.deepEqual(values.map(c=>c.dataset.nxLabel),['Name','Actions','Education','Notes','Row Total']);
+ assert.equal(values[2].style.display,'none');assert.equal(hidden.hidden,true);
+ assert.equal(values[1].querySelector('button'),button);assert.equal(values[1].classList.contains('nx-mobile-actions'),true);
+ assert.equal(values[3].classList.contains('nx-mobile-wide'),true);
+ assert.equal(summary.classList.contains('nx-mobile-summary'),true);assert.equal(summary.cells[0].dataset.nxLabel,'');
+ assert.deepEqual(table.tHead.rows[0].cells,headers);assert.deepEqual(visible.cells,values);
+ // Reporting adds a total only for the displayed page. Switching pages
+ // must relabel visible rows, while malformed merged tables stay tables.
+ hidden.hidden=false;hidden.cells.push(cell('22'));visible.hidden=true;
+ assert.equal(cards.label(table),true);assert.equal(hidden.cells[4].dataset.nxLabel,'Row Total');
+ hidden.cells.pop();assert.equal(cards.label(table),false);assert.equal(table.classList.contains('nx-mobile-cards'),false);
+});
+
+test('mobile card CSS uses screen-only layout, preserves filtered rows and keeps card actions balanced',()=>{
+ const css=readFileSync(new URL('../public/professional.css',import.meta.url),'utf8');
+ assert.match(css,/@media screen and \(max-width:767px\)\{\s*table\.nx-mobile-cards/);
+ assert.match(css,/table\.nx-mobile-cards tbody tr\[hidden\]\{display:none!important\}/);
+ assert.match(css,/td\.nx-mobile-actions\{grid-column:1\/-1;order:1;display:flex/);
+ assert.doesNotMatch(css,/table\.nx-mobile-cards td\{display:block!important/);
+ assert.match(css,/\.nx-section-actions\{flex:1 0 100%;display:grid/);
+});
