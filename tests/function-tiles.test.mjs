@@ -118,3 +118,18 @@ test('tile styles provide large tap targets, two mobile columns, wrapping and se
  assert.match(rules,/\.nx-function-tile:focus-visible/);
  assert.match(read('index.html'),/professional\.css\?v=[^"]+/);
 });
+
+test('main positions creation actions with the selected section heading before search or filters',()=>{
+ const ctx=fixture({tile:1,tab:'',subtab:''});
+ vm.runInContext(app.slice(app.indexOf('function nxPlaceSectionActions('),app.indexOf('function render(){')),ctx);
+ const html=vm.runInContext(`main('Staff / Team','<button id="addStaff">Add Staff</button><button id="addPerformance">Add Previous Performance</button>',tabs([['','Staff Listing'],'Hierarchy / Transfers'])+'<input id="staffSearch" type="search">')`,ctx);
+ const header=html.indexOf('nx-module-header'),tiles=html.indexOf('nx-function-tiles'),toolbar=html.indexOf('nx-section-toolbar'),heading=html.indexOf('data-nx-current-section'),add=html.indexOf('id="addStaff"'),search=html.indexOf('id="staffSearch"');
+ assert.ok(header<tiles&&tiles<toolbar&&toolbar<heading&&heading<add&&add<search);
+ assert.equal((html.match(/id="addStaff"/g)||[]).length,1);
+ assert.equal((html.match(/id="nx-workflow-records"/g)||[]).length,1);
+ assert.match(html,/data-nx-current-section>Staff Listing<\/h3>/);
+ ctx.tile=6;ctx.tab="To-Do's";ctx.subtab='today';
+ const nested=vm.runInContext(`main('Dashboard','<button id="addTask">Add Task</button>',nxFunctionTiles(["To-Do's"],tab)+nxFunctionTiles([['today',"Today's To-Do's"]],subtab,'todo-view',true)+'<input type="search">')`,ctx);
+ assert.match(nested,/nx-section-toolbar"><h4[^>]*data-nx-current-section>Today&#39;s To-Do&#39;s<\/h4><div class="nx-section-actions"><button id="addTask"/);
+ assert.match(vm.runInContext(`main('Fallback','<button id="safe">Add</button>','<p>Content</p>')`,ctx),/nx-module-header.*id="safe"/);
+});

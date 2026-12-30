@@ -43,6 +43,8 @@ Staff expiry is managed in D1. One task per staff member and expiry date uses th
 
 Opening a module displays its function tiles without selecting a default view. Select a tile to open it and select it again to collapse it. Staff Listing is a deliberate selection, not an empty/default screen. Dashboard tiles are Dashboard, Premium Calculator, To-Do’s, Office Assignments and (where permitted) Guest Visitors; Reports is inside Dashboard. Today’s and Pending Office To-Do’s are separately selectable. An office-assignment-only viewer retains their dedicated inbox.
 
+Creation controls appear beside the selected function heading, above live search and advanced filters; related action rows wrap with full-size touch targets. Phones show compatible business tables (including expanded and custom columns) as labeled record cards. Hidden/filtered rows and deselected columns stay hidden, and report totals remain summary cards. Desktop tables and selected-column print/export retain their original row and column indexes. Complex multi-row/merged tables remain horizontally scrollable to avoid mislabeling data.
+
 Staff profiles and the representative’s My Performance view show the currently assigned reporting channel with designation, name and code. Missing levels are identified without requiring a full chain or creating fictitious reporting relationships. Linked staff receive only the minimal, verified reporting-chain identities in their authenticated session; the ancestor records themselves remain outside downline data access.
 
 ### Custom Fields & Form Designer

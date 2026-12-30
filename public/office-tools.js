@@ -4,7 +4,7 @@ let showArchivedDispatches=false;
 let showArchivedLists=false;
 let showArchivedRows=false;
 const writable=()=>!document.body.classList.contains('nx-session-locked')&&document.body.dataset.nxRole!=='viewer';
-const button=(label,action,key='')=>'<button type="button" class="secondary small" data-office-action="'+action+'" data-office-key="'+esc(key)+'">'+esc(label)+'</button>';
+const button=(label,action,key='')=>'<button type="button" class="'+(['new-dispatch','new-list','new-row'].includes(action)?'primary':'secondary small')+'" data-office-action="'+action+'" data-office-key="'+esc(key)+'">'+esc(label)+'</button>';
 const row=(values,actions)=>'<tr>'+values.map(v=>'<td>'+esc(v)+'</td>').join('')+'<td>'+actions+'</td></tr>';
 function persist(collection,record,old){if(!writable()||old?.deletedAt)return false;const prev=db[collection];if(!old){
  const fields=({dispatches:['title','date','items'],customLists:['title','staff','customer'],customRows:['listId','values']})[collection];
@@ -268,8 +268,9 @@ window.NexuraNavigation?.checkpoint();
 if(tab==='Head Office Dispatch'){
  const visible=nxRecentRecords(db.dispatches.filter(r=>!r.deletedAt&&Boolean(r.archivedAt)===showArchivedDispatches));
  host.innerHTML='<div class="panel"><div class="row"><h3>'+(showArchivedDispatches?'Archived Dispatches':'Head Office Dispatch')+'</h3>'+
+  (showArchivedDispatches?'':button('+ New Dispatch','new-dispatch'))+
   button(showArchivedDispatches?'Active Dispatches':'Archived Dispatches','toggle-dispatch-archive')+
-  (showArchivedDispatches?'':button('+ New Dispatch','new-dispatch')+button('Print Pending by Date','print-pending-dispatch'))+'</div>'+
+  (showArchivedDispatches?'':button('Print Pending by Date','print-pending-dispatch'))+'</div>'+
   nxExpandedTable(['Date','Title','Work details','Action'],visible,record=>'<tr><td>'+esc(record.date)+'</td><td>'+esc(record.title)+'</td><td>'+
    dispatchOrder(dispatchEntries(record)).map(({entry,index})=>'<div class="task-check-row"><input type="checkbox" aria-label="Toggle dispatch item '+(index+1)+' completion" data-dispatch-grid-key="'+esc(record.id)+'" data-dispatch-grid-index="'+index+'" '+(entry.done?'checked ':'')+(writable()?'':'disabled')+'><span>'+esc((index+1)+'. '+dispatchEntryText(entry))+'</span></div>').join('')+
    '</td><td>'+button('Profile','profile-dispatch',record.id)+
@@ -281,16 +282,17 @@ const list=get('customLists',selected);
 if(!list||list.deletedAt){
  const visible=db.customLists.filter(r=>!r.deletedAt&&Boolean(r.archivedAt)===showArchivedLists);
  host.innerHTML='<div class="panel"><div class="row"><h3>'+(showArchivedLists?'Archived Lists':'Custom Lists')+'</h3>'+
-  button(showArchivedLists?'Active Lists':'Archived Lists','toggle-list-archive')+
-  (showArchivedLists?'':button('+ Create List','new-list'))+'</div>'+
+  (showArchivedLists?'':button('+ Create List','new-list'))+
+  button(showArchivedLists?'Active Lists':'Archived Lists','toggle-list-archive')+'</div>'+
   nxExpandedTable(['List','Staff','Client','Action'],visible,r=>row([r.title,staffName(r.staff),clientName(r.customer)],
    button('Open','open-list',r.id)),nxPickColumns('customLists'))+'</div>';
  return;
 }
 const visible=db.customRows.filter(r=>r.listId===list.id&&!r.deletedAt&&(list.archivedAt||Boolean(r.archivedAt)===showArchivedRows));
 host.innerHTML='<div class="panel"><div class="row"><h3>'+esc(list.title)+(list.archivedAt?' (Archived)':'')+'</h3>'+
+ (list.archivedAt?'':button('+ Add Record','new-row',list.id))+
  button('All Lists','back')+button('Print Blank Register','blank-register',list.id)+button(list.archivedAt?'Restore List':'Archive List','archive-list',list.id)+(writable()?button('Delete List','delete-list',list.id):'')+
- (list.archivedAt?'':button('Edit Fields','edit-list',list.id)+button('+ Add Record','new-row',list.id)+button('Create Task / Reminder','reminder',list.id)+
+ (list.archivedAt?'':button('Edit Fields','edit-list',list.id)+button('Create Task / Reminder','reminder',list.id)+
   button(showArchivedRows?'Active Records':'Archived Records','toggle-row-archive'))+
  '</div><p class="muted">Staff: '+esc(staffName(list.staff))+' | Client: '+esc(clientName(list.customer))+'</p>'+
  table([...list.fields.map(f=>f.label),'Complete','Action'],visible,r=>row([...list.fields.map(f=>customValue(f,r)),r.completed==='Yes'?'Yes':'No'],
