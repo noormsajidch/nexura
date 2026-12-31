@@ -123,13 +123,18 @@ function openPerformance(i){
   return rules.map(rule=>{
    const a=staffAchievements(i,{start:rule.start||'',end:rule.end||''});
    const detailed=!isTarget&&(rule.regularPromotion||rule.fieldPromotion?.route)?window.NexuraPromotionEngine?.evaluate(s,rule,db.performanceEntries||[]):null;
-   const figures=[['fresh','FYP',money],['renewal','Renewal',money],['nop','NOP',String],['persistency','Persistency',v=>v+'%']].filter(([key])=>Number(rule[key])>0).map(([key,label,format])=>label+': '+(a[key]==null?'Not verified':format(a[key]))+' / '+format(rule[key]));
+   const assessment=engine.assess(i,rule,{asOf:now()});
+   const label={fresh:'FYP',renewal:'Renewal',nop:'NOP',persistency:'Persistency %',juniorsPromotion:'Junior promotions',juniorsBasic:'Junior basic quota',juniorsAnnual:'Junior annual quota',affiliationMonths:'Affiliation months'};
+   const format=(k,v)=>v==null?'Not verified':['fresh','renewal'].includes(k)?money(v):String(v);
+   const figures=assessment.checks.map(c=>c.period+' · '+label[c.metric]+': '+format(c.metric,c.actual)+' / '+format(c.metric,c.required)+' — '+c.status);
+   figures.push(...assessment.warnings);
+
    if(detailed){
     figures.push('Verified promotion evidence:',...detailed.checks.map(check=>check.label+': '+check.actual+' / '+check.required+' — '+check.status));
     const preview=window.NexuraPromotionEngine.preview(s,rule,db.performanceEntries||[],now(),year=>engine.calculate(i,{start:year+'-01-01',end:year+'-12-31'}));
     if(preview)figures.push('Live financial preview (not official qualification):',...preview.checks.filter(check=>/FYP|renewal premium/i.test(check.label)).map(check=>check.label+': '+check.actual+' / '+check.required+' — '+check.status));
    }
-   const met=detailed?detailed.complete:requirementMet(rule,a);
+   const met=detailed?detailed.complete:!rule.regularPromotion&&!rule.fieldPromotion&&assessment.complete;
    return [rule.title||'Untitled',[rule.start,rule.end].filter(Boolean).join(' — ')||'All recorded periods',figures.join('\n')||'Review applicable requirements',met?'Met':'Not yet verified / outstanding'];
   });
  }

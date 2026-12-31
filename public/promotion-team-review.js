@@ -26,19 +26,9 @@ function checkRows(rule,staff,engine){
   return [...actual,...financial.map(c=>['Live + historical progress · '+c.label,fmt(c.actual),fmt(c.required),typeof c.actual==='number'&&typeof c.required==='number'?amount(Math.max(0,c.required-c.actual)):'—','Provisional · verify annual evidence'])];
  }
  if(rule.fieldPromotion)return [['Official criteria','Not recorded','—','—','Manual verification required']];
- const rows=[];
- function period(r,label){
-  const actual=engine.calculate(staff.id,{start:r.start||'',end:r.end||''});
-  for(const [k,name] of Object.entries(labels)){
-   const target=Number(r[k]);
-   if(!Number.isFinite(target)||target<=0)continue;
-   const v=actual[k];
-   rows.push([label+name,fmt(v,k),fmt(target,k),v==null?'—':fmt(Math.max(0,target-v),k),v==null?'Needs evidence':v>=target?'Recorded threshold met':'Outstanding']);
-  }
-  if(actual.warnings.length)rows.push([label+'Data review',actual.warnings.join(' · '),'—','—','Review required']);
- }
- period(rule,rule.start||rule.end?(rule.start||'Any start')+' – '+(rule.end||'Any end')+' · ':'');
- for(const r of rule.yearRules||[])period(r,(r.start||'Any start')+' – '+(r.end||'Any end')+' · ');
+ const assessment=engine.assess(staff.id,rule,{asOf:now()});
+ const rows=assessment.checks.map(c=>[(c.period==='All recorded periods'?'':c.period+' · ')+(labels[c.metric]||c.metric),fmt(c.actual,c.metric),fmt(c.required,c.metric),c.actual==null?'—':fmt(Math.max(0,c.required-c.actual),c.metric),c.status==='Met'?'Recorded threshold met':c.status]);
+ if(assessment.warnings.length)rows.push(['Data review',assessment.warnings.join(' · '),'—','—','Review required']);
  return rows.length?rows:[['No numeric requirement','—','—','—','Manual review required']];
 }
 function detail(staff,engine){
@@ -79,5 +69,6 @@ function draw(){
   '<p class="muted">Manager totals include live credit from juniors, but not their previous performance. Do not add hierarchy rows together.</p><h3>Detailed promotion and target requirements</h3><p class="muted">Uses each criterion’s own assessment period. Recorded financial totals are not a substitute for verified annual evidence or official eligibility.</p>'+
   current.map(s=>detail(s,engine)).join('');
 }
+window.NexuraRefreshTeamReview=draw;
 window.NexuraOpenTeamReview=()=>{if(!allowed())return;panel.hidden=!panel.hidden;draw();if(!panel.hidden)panel.scrollIntoView({behavior:'smooth',block:'start'});};
 })();
