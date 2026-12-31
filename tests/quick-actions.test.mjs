@@ -29,7 +29,7 @@ function fixture(){
   option:()=>'',money:n=>'Rs. '+n,now:()=> '2026-12-30',stages:['Expected Client','Submission','Policy Records','Policy Records'],
   id:()=> 'record-'+(++serial),alert:m=>errors.push(m),confirm:()=>true,esc:v=>String(v??''),
   nxDuplicateKey:(collection,r)=>String(r.number??'').trim().toLowerCase().replace(/[\s-]/g,''),
-  save:()=>{saveCount++;return saveOK;}
+  save:()=>{saveCount++;return saveOK;},nxSafeDelete:async()=>true,nxShowSuccess:()=>{},render:()=>{},closeModal:()=>{}
  };
  vm.runInNewContext(source,context);
  return {client,db,errors,form,api:window.NexuraClientProfile,context,submit:d=>submit(d),count:()=>saveCount,fail:()=>saveOK=false};
@@ -88,4 +88,50 @@ test('timed reminders use the same alert identity for due and notice, changing o
  assert.equal(at('09:00').length,1);assert.equal(at('10:00').length,1);assert.equal(at('09:00')[0].key,at('10:00')[0].key);
  const original=at('09:00')[0].key;db.tasks[0].due='2026-12-31';db.tasks[0].reminder='2026-12-31T09:00';
  assert.equal(at('09:00').length,0);assert.notEqual(vm.runInContext('alertKey(db.tasks[0])',ctx),original);
+});
+
+test('expected customer safely removes only after all active proposal and submission records are removed',async()=>{
+ const f=fixture(),c=f.client,api=f.api;
+ assert.equal(api.canDeleteClient(c),true);
+ c.proposals.push({id:'q',premium:10000});
+ c.payments.push({id:'p',proposalId:'q',amount:10000,date:'2026-12-31'});
+ assert.equal(api.journeyStage(c),'Submission');assert.equal(api.canDeleteClient(c),false);
+ assert.equal(await api.removeClientProgress(c,'proposals',c.proposals[0],false),false);
+ assert.equal(await api.removeClientProgress(c,'payments',c.payments[0],false),true);
+ assert.ok(c.payments[0].deletedAt);assert.equal(c.submissionChecked,false);assert.equal(c.submissionAmount,0);
+ assert.equal(c.stage,'Submission');assert.equal(api.canDeleteClient(c),false);
+ assert.equal(await api.removeClientProgress(c,'proposals',c.proposals[0],false),true);
+ assert.ok(c.proposals[0].deletedAt);assert.equal(c.stage,'Expected Client');assert.equal(c.proposalChecked,false);
+ assert.equal(api.canDeleteClient(c),true);assert.equal(await api.removeClient(c),true);
+ assert.ok(c.deletedAt);assert.equal(f.db.customers.length,1);assert.equal(api.canDeleteClient(c),false);
+});
+test('cancelling, stale policy issuance and failed save leave expected client intact',async()=>{
+ const f=fixture();
+ f.context.nxSafeDelete=async()=>false;
+ assert.equal(await f.api.removeClient(f.client),false);assert.equal(f.count(),0);
+ f.context.nxSafeDelete=async()=>{f.db.policies.push({id:'issued',customer:f.client.id});return true;};
+ assert.equal(await f.api.removeClient(f.client),false);assert.equal(f.client.deletedAt,undefined);
+ f.db.policies=[];f.context.nxSafeDelete=async()=>true;f.fail();
+ assert.equal(await f.api.removeClient(f.client),false);assert.equal(f.client.deletedAt,undefined);
+});
+test('posted submission, its proposal and issued or legacy policy profiles cannot be removed',async()=>{
+ const f=fixture(),c=f.client,api=f.api;
+ c.proposals.push({id:'q'});c.payments.push({id:'p',proposalId:'q',policyId:'issued'});
+ assert.equal(api.canDeleteProgress(c,'payments',c.payments[0]),false);
+ assert.equal(api.canDeleteProgress(c,'proposals',c.proposals[0]),false);
+ assert.equal(api.canDeleteClient(c),false);
+ c.payments=[];c.proposals=[];c.stage='Policy Records';assert.equal(api.canDeleteClient(c),false);
+ c.stage='Expected Client';f.db.policies.push({id:'historical',customer:c.id,deletedAt:'old'});
+ assert.equal(api.canDeleteClient(c),false);
+ f.db.policies=[];f.context.document.body.dataset.nxRole='viewer';assert.equal(api.canDeleteClient(c),false);
+});
+test('legacy checkbox-only discussion and submission can be cleared without losing archived history',async()=>{
+ const f=fixture(),c=f.client,api=f.api;
+ Object.assign(c,{stage:'Submission',proposalChecked:true,submissionChecked:true,submissionAmount:1000,submissionDate:'2026-12-31',plan:'03'});
+ assert.equal(api.canDeleteClient(c),false);
+ assert.equal(await api.removeClientProgress(c,'proposals',null,false),true);
+ assert.equal(c.stage,'Submission');assert.equal(c.history[0].legacyDetails.plan,'03');
+ assert.equal(await api.removeClientProgress(c,'payments',null,false),true);
+ assert.equal(c.stage,'Expected Client');assert.equal(c.submissionAmount,0);assert.equal(c.history[1].legacyDetails.submissionAmount,1000);
+ assert.equal(api.canDeleteClient(c),true);
 });
