@@ -1055,6 +1055,40 @@ async function nxValidateCustomValues(db,owner,scope,kind,record,before){
  return null;
 }
 
+// Customer removal is a tombstone, not a physical deletion. Enforce the same
+// rules for the owner and for linked staff, independently of the browser.
+function nxClientRemovalError(record,before){
+ const rows=(client,key)=>Array.isArray(client?.[key])?client[key]:[];
+ const posted=payment=>Boolean(payment?.policyId||payment?.postedAt);
+ const issued=client=>['Policy Records','Policy Issued'].includes(client?.stage)||rows(client,'payments').some(posted);
+ const progress=(client,key)=>rows(client,key).some(x=>!x.deletedAt)||
+  (!rows(client,key).length&&(key==='proposals'?Boolean(client?.proposalChecked):Boolean(client?.submissionChecked||Number(client?.submissionAmount)>0||client?.submissionDate)));
+ const conflict=message=>reply({error:message},409);
+ if(before?.deletedAt&&!record.deletedAt)return conflict('Customer was deleted');
+ for(const key of ['proposals','payments']){
+  for(const old of rows(before,key)){
+   const next=rows(record,key).find(x=>x.id===old.id);
+   if(!next)return conflict('Retain proposal and submission history; use Delete instead');
+   if(old.deletedAt&&!next.deletedAt)return conflict('Proposal or submission was deleted');
+   if(key==='payments'&&posted(old)&&(next.deletedAt||next.policyId!==old.policyId||next.postedAt!==old.postedAt))return conflict('Posted submissions are protected');
+   if(key==='proposals'&&!old.deletedAt&&next.deletedAt&&rows(record,'payments').some(payment=>payment.proposalId===old.id&&(!payment.deletedAt||posted(payment))))return conflict('Remove the unposted submission before removing its proposal');
+  }
+ }
+ if(record.deletedAt&&(issued(record)||issued(before)||progress(record,'proposals')||progress(record,'payments')))return conflict('Only an expected customer without issued policy, discussion or submission may be deleted');
+ return null;
+}
+// Cross-record checks must be part of the actual atomic D1 write: a policy
+// may have been issued by another user after the confirmation countdown.
+function nxClientWriteGuard(collection,record,owner){
+ if(collection==='customers'&&record.deletedAt)return {sql:" AND NOT EXISTS (SELECT 1 FROM nx_account_records p WHERE p.owner_id=? AND p.collection='policies' AND json_extract(p.data_json,'$.customer')=?)",args:[owner,record.id]};
+ if(collection==='customers'){
+  const removed=(Array.isArray(record.payments)?record.payments:[]).filter(payment=>payment.deletedAt).map(payment=>payment.id);
+  if(removed.length)return {sql:" AND NOT EXISTS (SELECT 1 FROM nx_account_records p WHERE p.owner_id=? AND p.collection='policies' AND json_extract(p.data_json,'$.customer')=? AND json_extract(p.data_json,'$.paymentId') IN (SELECT value FROM json_each(?)))",args:[owner,record.id,JSON.stringify(removed)]};
+ }
+ if(collection==='policies'&&record.customer&&!record.deletedAt)return {sql:" AND NOT EXISTS (SELECT 1 FROM nx_account_records c WHERE c.owner_id=? AND c.collection='customers' AND c.record_id=? AND COALESCE(json_extract(c.data_json,'$.deletedAt'),'')<>'')",args:[owner,record.customer]};
+ return {sql:'',args:[]};
+}
+
 async function nxTeamRecordAPI(request,env,url,scope,collection){
  const db=env.DB,owner=scope.link.owner_id,guard=nxTeamScopeGuard(scope),valid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v)&&!['constructor','prototype','__proto__'].includes(v);
  const visibility=nxTeamVisibility(collection,scope),table=collection==='customFieldDefs'?'nx_custom_field_defs':collection==='taskOccurrences'?'nx_workflow_records':'nx_account_records';
@@ -1107,6 +1141,7 @@ async function nxTeamRecordAPI(request,env,url,scope,collection){
  }else if(collection==='customers'){
   if(!member(record.staff)||before&&before.staff!==record.staff)return denied();
   if(Array.isArray(record.pinnedStaffIds)&&record.pinnedStaffIds.some(id=>!member(id)))return denied();
+  const error=nxClientRemovalError(record,before);if(error)return error;
  }else if(collection==='policies'){
   const customer=await find('customers',record.customer);
   if(!customer||!member(record.staff)||customer.staff!==record.staff||scope.all.get(record.staff)?.designation!=='Sales Representative'||before&&(before.staff!==record.staff||before.customer!==record.customer))return denied();
@@ -1158,9 +1193,10 @@ async function nxTeamRecordAPI(request,env,url,scope,collection){
  const duplicateValue=duplicateField&&!record.deletedAt?String(record[duplicateField]??'').trim().toLowerCase().replace(/[ -]/g,''):'';
  const duplicate=duplicateValue?" AND NOT EXISTS(SELECT 1 FROM nx_account_records d WHERE d.owner_id=? AND d.collection=? AND d.record_id<>? AND json_extract(d.data_json,'$.deletedAt') IS NULL AND lower(replace(replace(trim(CAST(json_extract(d.data_json,'$."+duplicateField+"') AS TEXT)),'-',''),' ',''))=?)":"";
  const duplicateArgs=duplicate?[owner,collection,record.id,duplicateValue]:[];
+ const clientGuard=nxClientWriteGuard(collection,record,owner);
  let result;
- if(revision===0)result=await db.prepare("INSERT INTO "+table+"(owner_id,collection,record_id,data_json,revision) SELECT ?,?,?,?,1 WHERE "+guard.sql+duplicate+" ON CONFLICT DO NOTHING").bind(owner,collection,record.id,data,...guard.args,...duplicateArgs).run();
- else result=await db.prepare("UPDATE "+table+" AS r SET data_json=?,revision=revision+1 WHERE r.owner_id=? AND r.collection=? AND r.record_id=? AND r.revision=? AND "+visibility.sql+" AND "+guard.sql+duplicate).bind(data,owner,collection,record.id,revision,...visibility.args,...guard.args,...duplicateArgs).run();
+ if(revision===0)result=await db.prepare("INSERT INTO "+table+"(owner_id,collection,record_id,data_json,revision) SELECT ?,?,?,?,1 WHERE "+guard.sql+duplicate+clientGuard.sql+" ON CONFLICT DO NOTHING").bind(owner,collection,record.id,data,...guard.args,...duplicateArgs,...clientGuard.args).run();
+ else result=await db.prepare("UPDATE "+table+" AS r SET data_json=?,revision=revision+1 WHERE r.owner_id=? AND r.collection=? AND r.record_id=? AND r.revision=? AND "+visibility.sql+" AND "+guard.sql+duplicate+clientGuard.sql).bind(data,owner,collection,record.id,revision,...visibility.args,...guard.args,...duplicateArgs,...clientGuard.args).run();
  if(result.meta?.changes!==1)return reply({error:'Record changed, duplicate identifier, or access changed'},409);
  return reply({ok:true,id:record.id,revision:revision+1,record});
 }
@@ -1197,6 +1233,10 @@ async function nxRecordCloud(request,env,url){
  const {record,revision}=input||{};
  const safe=(v,d=0)=>d<=20&&(!v||typeof v!=="object"||Object.keys(v).every(k=>!["__proto__","constructor","prototype"].includes(k)&&safe(v[k],d+1)));
  if(!record||Array.isArray(record)||!valid(record.id)||!safe(record)||!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)return reply({error:"Invalid record"},400);
+ if(collection==='customers'){
+  const prior=revision>0?await env.DB.prepare("SELECT data_json FROM nx_account_records WHERE owner_id=? AND collection='customers' AND record_id=?").bind(user.id,record.id).first():null;
+  const error=nxClientRemovalError(record,prior&&JSON.parse(prior.data_json));if(error)return error;
+ }
  if(collection==='customFieldDefs'){
   const prior=await env.DB.prepare("SELECT data_json FROM nx_custom_field_defs WHERE owner_id=? AND record_id=?").bind(user.id,record.id).first();
   const error=await nxValidateCustomDef(env.DB,user.id,record,prior&&JSON.parse(prior.data_json),null);if(error)return error;
@@ -1253,17 +1293,18 @@ async function nxRecordCloud(request,env,url){
   WHERE other.owner_id=? AND other.collection=? AND other.record_id<>?
    AND json_extract(other.data_json,'$.deletedAt') IS NULL AND ${identifierExpr}=?)`:'';
  const duplicateArgs=duplicate?[user.id,collection,record.id,normalized]:[];
+ const clientGuard=nxClientWriteGuard(collection,record,user.id);
  const result=revision===0?
   await env.DB.prepare(`INSERT INTO ${table}(owner_id,collection,record_id,data_json,revision)
-   SELECT ?,?,?,?,1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?${duplicate}
-   ON CONFLICT DO NOTHING`).bind(user.id,collection,record.id,data,user.id,nxGenerationHeader(request),...duplicateArgs).run():
+   SELECT ?,?,?,?,1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?${duplicate}${clientGuard.sql}
+   ON CONFLICT DO NOTHING`).bind(user.id,collection,record.id,data,user.id,nxGenerationHeader(request),...duplicateArgs,...clientGuard.args).run():
   await env.DB.prepare(`UPDATE ${table} SET data_json=?,revision=revision+1
    WHERE owner_id=? AND collection=? AND record_id=? AND revision=?
    AND COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?
    AND (collection<>'transactions' OR json_extract(data_json,'$.officeSettlement') IS NULL)
    AND (collection NOT IN ('files','customLists','customRows','dispatches') OR json_extract(data_json,'$.deletedAt') IS NULL OR json_extract(?,'$.deletedAt') IS NOT NULL)
-   ${duplicate?`AND (${identifierExpr}=? OR (1=1${duplicate}))`:''}`)
-    .bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data,...(duplicate?[normalized,...duplicateArgs]:[])).run();
+   ${duplicate?`AND (${identifierExpr}=? OR (1=1${duplicate}))`:''}${clientGuard.sql}`)
+    .bind(data,user.id,collection,record.id,revision,user.id,nxGenerationHeader(request),data,...(duplicate?[normalized,...duplicateArgs]:[]),...clientGuard.args).run();
  if(!result.meta?.changes){
   if(duplicate){
    const match=await env.DB.prepare(`SELECT 1 AS found FROM nx_account_records

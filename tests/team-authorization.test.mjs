@@ -335,3 +335,35 @@ test('numeric formulas are restricted to existing numeric operands; tasks and ne
  client.proposals[0].nxCustomValues.cf_proposal='A';
  assert.equal((await write('sr-a','customers',client,1)).status,200);
 });
+
+test('customer removal enforces nested progress, issued policies, revisions and team scope for both owner and staff',async()=>{
+ for(const actor of ['root','sr-a']){
+  const {write,sql}=await fixture();
+  const stamp='2026-12-31T08:00:00Z',base={id:'expected',staff:'srA',name:'Expected',stage:'Expected Client/ Customer'};
+  const check=async(p,status)=>{const r=await p;assert.equal(r.status,status,await r.clone().text());return r.json();};
+  await check(write(actor,'customers',base),200);
+  const discussion={...base,stage:'Discussion / Submission',proposalChecked:true,submissionChecked:true,proposals:[{id:'q'}],payments:[{id:'p',proposalId:'q',amount:1000}]};
+  await check(write(actor,'customers',discussion,1),200);
+  await check(write(actor,'customers',{...discussion,deletedAt:stamp},2),409);
+  await check(write(actor,'customers',{...base,deletedAt:stamp},2),409);
+  await check(write(actor,'customers',{...discussion,proposals:[{id:'q',deletedAt:stamp}]},2),409);
+  const paymentRemoved={...discussion,submissionChecked:false,payments:[{...discussion.payments[0],deletedAt:stamp}]};
+  await check(write(actor,'customers',paymentRemoved,2),200);
+  const expected={...paymentRemoved,stage:base.stage,proposalChecked:false,proposals:[{id:'q',deletedAt:stamp}]};
+  await check(write(actor,'customers',expected,3),200);
+  await check(write(actor,'customers',{...expected,deletedAt:stamp},3),409); // stale revision
+  await check(write(actor,'customers',{...expected,deletedAt:stamp},4),200);
+  await check(write(actor,'customers',expected,5),409); // no resurrection
+  const stored=JSON.parse(sql.prepare("SELECT data_json FROM nx_account_records WHERE owner_id='root' AND collection='customers' AND record_id='expected'").get().data_json);
+  assert.equal(stored.deletedAt,stamp);assert.equal(stored.proposals[0].deletedAt,stamp);
+  const late=await write(actor,'policies',{id:'latePolicy',customer:'expected',staff:'srA',number:'00123'});
+  assert.ok([403,409].includes(late.status),await late.text());
+  await check(write(actor,'customers',{id:'customerA',staff:'srA',deletedAt:stamp},1),409);
+  const posted={...base,id:'postedClient',stage:'Policy Records',proposals:[{id:'q'}],payments:[{id:'p',proposalId:'q',policyId:'policyA',postedAt:stamp}]};
+  await check(write(actor,'customers',posted),200);
+  await check(write(actor,'customers',{...posted,payments:[{...posted.payments[0],deletedAt:stamp}]},1),409);
+  await check(write(actor,'customers',{...posted,proposals:[{id:'q',deletedAt:stamp}]},1),409);
+  await check(write(actor,'customers',{...posted,stage:base.stage,deletedAt:stamp},1),409);
+  assert.equal((await write('sr-b','customers',{...base,deletedAt:stamp},5)).status,409);
+ }
+});
