@@ -95,3 +95,53 @@ test('team review renders selected member, totals, detailed promotion gaps and b
  assert.match(html,/Combined credited performance/);assert.match(html,/Rs\. 10,000/);assert.match(html,/Rs\. 20,000/);assert.match(html,/Outstanding/);assert.match(html,/3 active reporting team members/);
  elements.get('#nx-team-close').onclick();document.body.dataset.nxRole='staff';window.NexuraOpenTeamReview();assert.equal(el.hidden,true);
 });
+
+test('cutoff is inclusive, subsequent risk dates credit each recorded hierarchy level once',()=>{
+ const db=data();for(const person of ['sr','sm','ssm','am'])db.performanceEntries.push(entry(person,{performanceScope:person==='sr'?'personal':'team',periodStart:'2026-01-01',cutoff:'2026-12-15',fresh:100000,nop:10,renewal:5000}));
+ const early=policy(db,'early','sr',{risk:'2026-12-14'});policy(db,'cutoff','sr',{risk:'2026-12-15'});const next=policy(db,'next','sr',{risk:'2026-12-16',premium:12000});
+ db.events.push({...db.events.at(-1),id:'duplicate-next'});
+ db.renewals.push({id:'old-payment',paymentId:'old-payment',policy:early.id,staff:'sr',amount:900,date:'2026-12-15'},{id:'new-payment',paymentId:'new-payment',policy:next.id,staff:'sr',amount:2000,date:'2026-12-16'},{id:'dup-new-payment',paymentId:'new-payment',policy:next.id,staff:'sr',amount:2000,date:'2026-12-16'});
+ const engine=create(db);
+ for(const person of ['sr','sm','ssm','am']){
+  const total=engine.calculate(person,{start:'2026-01-01',end:'2026-12-31'});
+  assert.deepEqual([total.fresh,total.nop,total.renewal],[112000,11,7000]);
+  const cutoffOnly=engine.calculate(person,{start:'2026-12-16',end:'2026-12-31'});
+  assert.deepEqual([cutoffOnly.fresh,cutoffOnly.nop,cutoffOnly.renewal],[12000,1,2000]);
+ }
+ assert.deepEqual([engine.calculate('other').fresh,engine.calculate('other').nop],[0,0]);
+});
+test('a narrower target never resurrects policy credits covered by a wider historical period',()=>{
+ const db=data();
+ db.performanceEntries.push(entry('sr',{periodStart:'2026-01-01',cutoff:'2026-12-15',fresh:100000,nop:10}));
+ policy(db,'previous','sr',{risk:'2026-12-10'});policy(db,'newer','sr',{risk:'2026-12-16'});
+ const engine=create(db),narrow=engine.calculate('sr',{start:'2026-12-01',end:'2026-12-31'});
+ assert.equal(narrow.fresh,10000);assert.equal(narrow.nop,1);assert.match(narrow.warnings.join(' '),/Covered live business is not counted again/);
+ assert.equal(engine.assess('sr',{start:'2026-12-01',end:'2026-12-31',fresh:10000,nop:1},{asOf:'2026-12-31'}).complete,false);
+ assert.equal(engine.assess('sr',{start:'2026-12-16',end:'2026-12-31',fresh:10000,nop:1},{asOf:'2026-12-31'}).complete,true);
+});
+test('risk-date and premium corrections on issued policy recalculate without duplicate FYP or NOP',()=>{
+ const db=data();db.performanceEntries.push(entry('sr',{periodStart:'2026-01-01',cutoff:'2026-12-15',fresh:100000,nop:10}));
+ const p=policy(db,'corrected','sr',{risk:'2026-12-15',premium:10000});
+ assert.equal(create(db).calculate('sr').fresh,100000);
+ p.risk='2026-12-16';p.premium=15000; // original event remains a dated issuance audit entry
+ const after=create(db).calculate('sr');assert.equal(after.fresh,115000);assert.equal(after.nop,11);
+ p.risk='2026-12-15';assert.equal(create(db).calculate('sr').fresh,100000);assert.equal(create(db).calculate('sr').nop,10);
+});
+test('all dated rules and standard targets dynamically progress, but unknown evidence cannot qualify',()=>{
+ const db=data();
+ db.performanceEntries.push(entry('sr',{periodStart:'2025-01-01',cutoff:'2025-12-31',fresh:80000,nop:8,renewal:1000,persistency:80}),entry('sr',{periodStart:'2026-01-01',cutoff:'2026-12-15',fresh:100000,nop:10,renewal:1000}));
+ const rule={start:'2026-01-01',end:'2026-12-31',fresh:110000,nop:11,renewal:3000,yearRules:[{start:'2025-01-01',end:'2025-12-31',fresh:80000,nop:8,persistency:75}]};
+ let engine=create(db);
+ assert.equal(engine.assess('sr',rule,{asOf:'2026-12-31'}).complete,false);
+ const p=policy(db,'new','sr',{risk:'2026-12-16'});db.renewals.push({id:'renewed',policy:p.id,amount:2000,date:'2026-12-20'});
+ engine=create(db);const review=engine.assess('sr',rule,{asOf:'2026-12-31'});
+ assert.equal(review.complete,true);assert.equal(review.checks.length,6);assert.ok(review.checks.every(c=>c.status==='Met'));
+ assert.equal(engine.assess('sr',{...rule,persistency:75},{asOf:'2026-12-31'}).complete,false);
+ // Expiring the target does not erase a qualification earned inside its period.
+ assert.equal(engine.assess('sr',rule,{asOf:'2027-01-01'}).complete,true);
+});
+test('a recorded cutoff-only legacy opening balance blocks earlier risk dates and leaves later credit',()=>{
+ const db=data();db.performanceEntries.push({staff:'sr',kind:'baseline',cutoff:'2026-12-15',performanceScope:'personal',fresh:50000,nop:5});
+ policy(db,'before','sr',{risk:'2025-02-01'});policy(db,'day','sr',{risk:'2026-12-15'});policy(db,'after','sr',{risk:'2026-12-16'});
+ const total=create(db).calculate('sr');assert.equal(total.fresh,60000);assert.equal(total.nop,6);
+});
