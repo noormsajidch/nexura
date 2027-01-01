@@ -55,7 +55,7 @@ function create(db){
  const credits=[...events.values(),...receipts.values()];
  const overlap=(a,b)=>a.from<=b.to&&b.from<=a.to;
  function calculate(id,{start='',end=''}={}){
-  const direct=zeros(),inherited=zeros(),historical=zeros(),live=zeros(),warnings=new Set(),contributions=new Map(),lives=new Set();
+  const direct=zeros(),inherited=zeros(),historical=zeros(),live=zeros(),warnings=new Set(),contributions=new Map(),lives=new Set(),creditedPolicyIds=new Set();
   const byMetric=Object.fromEntries(keys.map(k=>[k,[]]));
   const scoped=historic.filter(e=>e.staff===id);
   const intersects=e=>(!start||e.to>=start)&&(!end||e.from<=end);
@@ -96,7 +96,7 @@ function create(db){
    if(!e.path.includes(id)||(start&&e.day<start)||(end&&e.day>end))continue;
    for(const k of keys)if(present(e.values[k])&&!byMetric[k].some(a=>covers(a,e)&&a.from<=e.day&&e.day<=a.to)){
     add(e.staff,k,e.values[k],'live');
-    if(k==='nop'&&e.customer)lives.add(e.customer);
+    if(k==='nop'){creditedPolicyIds.add(e.id);if(e.customer)lives.add(e.customer);}
    }
   }
   // Non-additive evidence belongs to the beneficiary only. Never add percentages or inferred qualifications across the hierarchy.
@@ -105,7 +105,74 @@ function create(db){
   const result={};
   for(const k of fields){const found=evidence.find(e=>present(e[k]));result[k]=found?Number(found[k]):null;}
   for(const k of keys){for(const b of [direct,inherited,historical,live])b[k]=round(b[k]);result[k]=round(direct[k]+inherited[k]);}
-  return {...result,direct,inherited,historical,live,liveDistinctCustomers:lives.size,contributions:[...contributions].map(([staff,values])=>({staff,...Object.fromEntries(keys.map(k=>[k,round(values[k])]))})),warnings:[...warnings]};
+  return {...result,direct,inherited,historical,live,liveDistinctCustomers:lives.size,creditedPolicyIds:[...creditedPolicyIds],contributions:[...contributions].map(([staff,values])=>({staff,...Object.fromEntries(keys.map(k=>[k,round(values[k])]))})),warnings:[...warnings]};
+ }
+ // Pending submissions are a pipeline, never credited business. Calculate
+ // by the current customer's reporting path (the path a new issue will use).
+ // Exclude linked/posted payments even when separate D1 record collections
+ // have refreshed at different times. NOP is distinct first-year cases,
+ // not number of receipts or monthly/renewal installments.
+ function buildPending(){
+ const allPolicies=db.policies||[],allRenewals=db.renewals||[];
+ const linkedPayments=new Set([...allPolicies,...allRenewals].map(r=>r?.paymentId).filter(Boolean));
+ const normalized=v=>String(v??'').trim().toLowerCase().replace(/[\s-]/g,'');
+ const policiesByCustomer=new Map();
+ for(const p of allPolicies){if(!p?.customer)continue;const list=policiesByCustomer.get(p.customer)||[];list.push(p);policiesByCustomer.set(p.customer,list);}
+ const pending=[];
+ const seenPayments=new Set();
+ for(const customer of db.customers||[]){
+  const person=staff.get(customer?.staff);
+  if(!active(customer)||!customer.id||person?.designation!=='Sales Representative'||person.archivedAt)continue;
+  const path=ancestry(customer.staff);
+  if(!path.length)continue;
+  const rows=Array.isArray(customer.payments)?customer.payments:[];
+  const existing=policiesByCustomer.get(customer.id)||[];
+  const posted=p=>Boolean(p?.policyId||p?.postedAt||linkedPayments.has(p?.id));
+  const aliases=p=>[p?.proposalId?'proposal:'+p.proposalId:'',normalized(p?.number)?'number:'+(p.numberType||'form')+':'+normalized(p.number):''].filter(Boolean);
+  const settledAliases=new Set(rows.filter(p=>posted(p)&&(p.category==='first'||!p.category)).flatMap(aliases));
+  for(const p of existing)if(normalized(p.number))settledAliases.add('number:policy:'+normalized(p.number));
+  const candidates=rows.length?rows:(!existing.length&&!['Policy Records','Policy Issued'].includes(customer.stage)&&customer.submissionChecked&&present(customer.submissionAmount)&&date(customer.submissionDate)?[{id:'legacy-'+customer.id,amount:customer.submissionAmount,date:customer.submissionDate,category:'first'}]:[]);
+  for(const p of candidates){
+   if(!active(p)||!p.id||posted(p)||!present(p.amount)||Number(p.amount)<=0||!date(p.date)||seenPayments.has(p.id))continue;
+   const category=p.category||'first';
+   if(!['first','second','renewal'].includes(category))continue;
+   const keys=aliases(p);
+   if(category==='first'&&keys.some(k=>settledAliases.has(k)))continue;
+   seenPayments.add(p.id);
+   pending.push({staff:customer.staff,path,customer:customer.id,id:p.id,day:p.date,amount:Number(p.amount),category,keys});
+  }
+ }
+ return pending;
+ }
+ let pendingCache;
+ function pendingTotals(id,start,end){
+  const direct=zeros(),inherited=zeros(),caseGroups=new Map();
+  for(const p of (pendingCache??=buildPending())){
+   if(!p.path.includes(id)||(start&&p.day<start)||(end&&p.day>end))continue;
+   const bucket=p.staff===id?direct:inherited;
+   if(p.category==='first'){
+    bucket.fresh+=p.amount;
+    // Merge matching proposal OR form/policy number within a client. Multiple
+    // legitimate receipts count their amounts but only one prospective NOP.
+    const key=p.customer+'|'+p.staff;
+    const groups=caseGroups.get(key)||[];
+    const aliases=new Set(p.keys.length?p.keys:['payment:'+p.id]);
+    const matches=groups.filter(group=>[...aliases].some(k=>group.has(k)));
+    for(const group of matches)for(const alias of group)aliases.add(alias);
+    caseGroups.set(key,[...groups.filter(group=>!matches.includes(group)),aliases]);
+   }else bucket.renewal+=p.amount;
+  }
+  for(const [key,groups] of caseGroups){const person=key.slice(key.lastIndexOf('|')+1);(person===id?direct:inherited).nop+=groups.length;}
+  for(const bucket of [direct,inherited])for(const k of keys)bucket[k]=round(bucket[k]);
+  return {direct,inherited,...Object.fromEntries(keys.map(k=>[k,round(direct[k]+inherited[k])]))};
+ }
+ function currentYear(id,asOf){
+  if(!date(asOf))throw Error('A valid report date is required');
+  const year=asOf.slice(0,4),start=year+'-01-01',end=asOf;
+  const credited=calculate(id,{start,end}),submission=pendingTotals(id,start,end);
+  const combined=Object.fromEntries(keys.map(k=>[k,round(credited[k]+submission[k])]));
+  const policyNumbers=credited.creditedPolicyIds.map(key=>policies.get(key)?.number).filter(v=>v!==undefined&&v!==null&&String(v).trim()).map(String);
+  return {year,start,end,credited,submission,combined,policyNumbers};
  }
  // All standard criteria and targets use the same date-scoped totals.
  function assess(id,rule,{asOf=''}={}){
@@ -126,7 +193,7 @@ function create(db){
   }
   return {checks,warnings:[...warnings],complete:checks.length>0&&!warnings.size&&checks.every(c=>c.status==='Met')};
  }
- return {calculate,assess,members,snapshot,ancestry};
+ return {calculate,assess,currentYear,members,snapshot,ancestry};
 }
 const api={create};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.NexuraTeamPerformance=api;
 })(typeof window!=='undefined'?window:globalThis);
