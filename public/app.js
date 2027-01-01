@@ -337,18 +337,26 @@ const nxCloseMarkup='<button type="button" class="secondary small nx-modal-close
 function nxProfileAdd(host,groups){
  const entries=groups.filter(([,actions])=>actions.length);
  if(!entries.length)return;
- const menu=document.createElement('details');menu.className='nx-profile-add-menu';
- const summary=document.createElement('summary');summary.innerHTML='<span class="nx-add-detail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></span> Add Details';menu.append(summary);
+ const trigger=document.createElement('button');trigger.type='button';trigger.className='secondary nx-profile-add-trigger';
+ trigger.innerHTML='<span class="nx-add-detail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></span> Add Details';
+ trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-expanded','false');
+ const menu=document.createElement('dialog');menu.className='nx-profile-add-dialog';menu.setAttribute('aria-label','Add Details');
+ const header=document.createElement('div');header.className='nx-profile-add-heading';
+ const title=document.createElement('h2');title.textContent='Add Details';
+ const close=document.createElement('button');close.type='button';close.className='secondary small';close.setAttribute('aria-label','Close Add Details');close.textContent='×';
+ close.onclick=()=>menu.close();header.append(title,close);menu.append(header);
  for(const [name,actions] of entries){
-  const module=document.createElement('details');
-  const title=document.createElement('summary');title.textContent=name;module.append(title);
+  const module=document.createElement('details');module.className='nx-profile-add-group';
+  const heading=document.createElement('summary');heading.textContent=name;module.append(heading);
   for(const [label,action] of actions){
-   const button=document.createElement('button');button.type='button';button.className='secondary small';
-   button.textContent=label;button.onclick=()=>{menu.open=false;action();};module.append(button);
+   const button=document.createElement('button');button.type='button';button.className='secondary';
+   button.textContent=label;button.onclick=()=>{menu.close();if(!document.body.classList.contains('nx-session-locked'))action();};module.append(button);
   }
   menu.append(module);
  }
- host.append(menu);
+ menu.addEventListener('close',()=>trigger.setAttribute('aria-expanded','false'));
+ trigger.onclick=()=>{if(document.body.classList.contains('nx-session-locked')||menu.open)return;menu.showModal();trigger.setAttribute('aria-expanded','true');close.focus({preventScroll:true});};
+ host.append(trigger,menu);
 }
 function nxProfileRecords(section,count){
  const host=document.createElement('div');
@@ -635,9 +643,9 @@ function nxMyPerformance(){
  const staff=get('staff',window.NexuraTeamAccess?.staffId);
  if(!staff){alert('Your profile is loading from D1. Please retry after synchronization.');return;}
  if(document.body.dataset.nxRole!=='staff'){staffProfile(staff.id);return;}
- const qualification=staffQualification(staff),q=qualification.ach;
- $('#modalBody').innerHTML=nxCloseMarkup+'<h2>My Performance / Code Expiry</h2><p>'+esc(staff.name)+' · '+esc(staff.code)+'</p>'+table(['Metric','Value'],[['Code expiry',staff.expiryDate||'Not recorded'],['Fresh / FYP',money(q.fresh)],['Renewal',money(q.renewal)],['Number of Policies',q.nop],['Promotion criteria met',qualification.promotion.map(c=>c.title).join(' · ')||'None yet'],['Targets met',qualification.targets.map(t=>t.title).join(' · ')||'None yet']],row=>'<tr><td>'+esc(row[0])+'</td><td>'+esc(row[1])+'</td></tr>');
- const engine=window.NexuraTeamPerformance.create(db),ruleRows=[];
+ const qualification=staffQualification(staff),q=qualification.ach,engine=window.NexuraTeamPerformance.create(db);
+ $('#modalBody').innerHTML=nxCloseMarkup+'<h2>My Performance / Code Expiry</h2><p>'+esc(staff.name)+' · '+esc(staff.code)+'</p>'+window.NexuraStaffProfile.currentYearMarkup(staff,engine)+'<h3>All Recorded Performance (all years)</h3>'+table(['Metric','Value'],[['Code expiry',staff.expiryDate||'Not recorded'],['Fresh / FYP',money(q.fresh)],['Renewal',money(q.renewal)],['Number of Policies',q.nop],['Promotion criteria met',qualification.promotion.map(c=>c.title).join(' · ')||'None yet'],['Targets met',qualification.targets.map(t=>t.title).join(' · ')||'None yet']],row=>'<tr><td>'+esc(row[0])+'</td><td>'+esc(row[1])+'</td></tr>');
+ const ruleRows=[];
  const rules=[...(db.criteria||[]).filter(r=>nxCriterionApplies(r,staff)&&r.designation===staff.designation).map(r=>[r,'Promotion']),...(db.targets||[]).filter(r=>nxCriterionApplies(r,staff)&&(r.staff===staff.id||!r.staff&&r.designation===staff.designation)).map(r=>[r,'Target'])];
  for(const [rule,type] of rules){
   const assessment=engine.assess(staff.id,rule,{asOf:now()});

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
 <title>NEXURA+</title>
 <meta name="theme-color" content="#0B162B">
 <link rel="icon" type="image/svg+xml" href="/brand-mark.svg?v=fusion-1">
@@ -98,7 +98,7 @@ body.nx-session-locked #modal {
   display: none !important;
 }
 </style>
-<link rel="stylesheet" href="professional.css?v=live-workspace-1">
+<link rel="stylesheet" href="professional.css?v=ytd-overlays-1">
 <!-- NEXURA_ACCOUNT_CONTEXT -->
 </head>
 <body class="nx-session-locked">
@@ -159,14 +159,15 @@ body.nx-session-locked #modal {
 <script src="promotion-engine.js?v=team-performance-1"></script>
 <script src="display-format.js?v=fusion-performance-1"></script>
 <script src="workspace-language.js?v=custom-fields-1"></script>
-<script src="team-performance.js?v=credit-cutoff-2"></script>
+<script src="team-performance.js?v=ytd-overlays-1"></script>
 <script src="hierarchy-check.js?v=1"></script>
 <script src="workspace-performance.js?v=fusion-performance-1"></script>
 <script src="workspace-guard.js?v=tile-toggle-channel-1"></script>
+<script src="workspace-overlays.js?v=1"></script>
 <script src="custom-fields.js?v=1"></script>
 <script src="record-columns.js?v=quick-actions-1"></script>
 <script src="premium-reminders.js?v=quick-actions-1"></script>
-<script src="app.js?v=client-journey-1"></script>
+<script src="app.js?v=ytd-overlays-1"></script>
 <script src="workspace-ui.js?v=credit-cutoff-2"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=credit-cutoff-2"></script>
@@ -193,7 +194,7 @@ body.nx-session-locked #modal {
 <script src="report-identity.js?v=fusion-performance-1"></script>
 <script src="office-tools.js?v=live-workspace-1"></script>
 <script src="global-search.js?v=live-workspace-1"></script>
-<script src="staff-profile.js?v=credit-cutoff-2"></script>
+<script src="staff-profile.js?v=ytd-overlays-1"></script>
 <script src="ratebook-engine.js?v=workspace-refinements-1"></script>
 <script src="client-profile.js?v=client-journey-1"></script>
 <script src="navigation-history.js?v=tile-toggle-channel-1"></script>
@@ -251,6 +252,7 @@ body.nx-session-locked #modal {
   function lock(message) {
     window.NexuraManual?.lock();
     document.body.classList.add("nx-session-locked");
+    document.querySelector("dialog.nx-profile-add-dialog[open]")?.close();
     delete document.body.dataset.nxRole;
     document.querySelectorAll('[data-dashboard-admin]').forEach(b=>b.hidden=true);
     try{window.NexuraBusinessReset?.updateVisibility();}catch(error){console.error("Reset visibility:",error);}

@@ -145,3 +145,67 @@ test('a recorded cutoff-only legacy opening balance blocks earlier risk dates an
  policy(db,'before','sr',{risk:'2025-02-01'});policy(db,'day','sr',{risk:'2026-12-15'});policy(db,'after','sr',{risk:'2026-12-16'});
  const total=create(db).calculate('sr');assert.equal(total.fresh,60000);assert.equal(total.nop,6);
 });
+
+test('current-year credit, unposted submission pipeline and combined NOP stay distinct at every level',()=>{
+ const db=data();
+ db.performanceEntries.push(entry('sr',{periodStart:'2026-01-01',cutoff:'2026-06-30',fresh:20000,renewal:1000,nop:2}));
+ policy(db,'covered','sr',{risk:'2026-06-30',number:'COVERED'});
+ const p=policy(db,'current','sr',{number:'P-2026',paymentId:'posted-policy',premium:12000});
+ policy(db,'old','sr',{risk:'2025-12-31'});
+ policy(db,'future','sr',{risk:'2026-12-31'});
+ policy(db,'unrelated','other');
+ db.renewals.push({id:'r',paymentId:'posted-renewal',policy:p.id,staff:'sr',amount:500,date:'2026-09-20'});
+ const pay=(id,extra={})=>({id,number:'FORM-'+id,numberType:'form',category:'first',date:'2026-10-01',amount:1000,...extra});
+ db.customers=[
+  {id:'c1',staff:'sr',payments:[
+   pay('part1',{number:'123',proposalId:'proposal-a',amount:3000}),
+   pay('part2',{number:' 1-23 ',amount:2000}),
+   pay('new-case',{number:'456',amount:4000}),
+   pay('renew',{category:'renewal',numberType:'policy',amount:600}),
+   pay('second',{category:'second',numberType:'policy',amount:400}),
+   pay('posted-policy'),pay('posted-renewal',{category:'renewal'}),
+   pay('saved-post',{policyId:p.id,proposalId:'settled-proposal'}),
+   pay('same-posted-proposal',{proposalId:'settled-proposal'}),
+   pay('posted-time',{postedAt:'2026-10-01T10:00:00Z'}),
+   pay('past',{date:'2025-12-31'}),pay('future',{date:'2026-12-31'}),
+   pay('deleted',{deletedAt:'2026-10-02'}),pay('zero',{amount:0}),
+   pay('new-case',{number:'456',amount:4000})
+  ]},
+  {id:p.customer,staff:'sr',payments:[pay('linked-by-number',{number:'p2026',numberType:'policy'})]},
+  {id:'legacy',staff:'sr',submissionChecked:true,submissionAmount:500,submissionDate:'2026-08-01'},
+  {id:'deleted',staff:'sr',deletedAt:'2026-10-02',payments:[pay('gone')]},
+  {id:'other',staff:'other',payments:[pay('other')]},
+ ];
+ const original=JSON.stringify(db),engine=create(db);
+ const sr=engine.currentYear('sr','2026-10-15');
+ assert.deepEqual([sr.credited.fresh,sr.credited.renewal,sr.credited.nop],[32000,1500,3]);
+ assert.deepEqual([sr.submission.fresh,sr.submission.renewal,sr.submission.nop],[9500,1000,3]);
+ assert.deepEqual(sr.combined,{fresh:41500,renewal:2500,nop:6});
+ assert.deepEqual(sr.policyNumbers,['P-2026']);
+ for(const id of ['sm','ssm','am']){
+  const a=engine.currentYear(id,'2026-10-15');
+  assert.deepEqual([a.credited.fresh,a.credited.renewal,a.credited.nop],[22000,500,2]);
+  assert.deepEqual(a.submission.inherited,{fresh:9500,renewal:1000,nop:3});
+  assert.deepEqual(a.combined,{fresh:31500,renewal:1500,nop:5});
+ }
+ assert.equal(engine.currentYear('other','2026-10-15').submission.nop,1);
+ assert.equal(engine.assess('sr',{start:'2026-01-01',end:'2026-10-15',fresh:40000,nop:6},{asOf:'2026-10-15'}).complete,false);
+ assert.equal(JSON.stringify(db),original);
+});
+test('a new submission follows the current reporting channel while existing issued credit retains recorded channel',()=>{
+ const db=data();policy(db,'old');
+ db.staff.push({id:'sm2',designation:'Sales Manager',manager:'am'});
+ db.staff.find(s=>s.id==='sr').manager='sm2';
+ db.customers=[{id:'c',staff:'sr',payments:[{id:'p',category:'first',date:'2026-10-05',amount:5000,number:'1',numberType:'form'}]}];
+ let engine=create(db);
+ assert.equal(engine.currentYear('sm','2026-11-01').credited.nop,1);
+ assert.equal(engine.currentYear('sm','2026-11-01').submission.nop,0);
+ assert.equal(engine.currentYear('sm2','2026-11-01').submission.nop,1);
+ assert.equal(engine.currentYear('sm2','2026-11-01').credited.nop,0);
+ assert.equal(engine.currentYear('am','2026-11-01').combined.nop,2);
+ policy(db,'posted','sr',{customer:'c',paymentId:'p',risk:'2026-10-05',number:'001',premium:5000});
+ engine=create(db);
+ assert.deepEqual(engine.currentYear('sm2','2026-11-01').combined,{fresh:5000,renewal:0,nop:1});
+ assert.equal(engine.currentYear('sm2','2026-11-01').submission.nop,0);
+ assert.throws(()=>engine.currentYear('sr','2026-02-30'),/valid report date/);
+});

@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {visibleDelta}=require('../public/workspace-overlays.js');
+const rect=(top,bottom)=>({top,bottom,height:bottom-top});
+test('focus correction keeps fields above the mobile keyboard and handles long textareas',()=>{
+ assert.equal(visibleDelta(rect(80,120),0,400),0);
+ assert.equal(visibleDelta(rect(390,430),0,400),46);
+ assert.equal(visibleDelta(rect(10,50),0,400),-6);
+ assert.equal(visibleDelta(rect(260,300),100,280),36);
+ assert.equal(visibleDelta(rect(90,480),0,400),74);
+ assert.equal(visibleDelta(rect(10,50),0,20),0);
+});
+test('profile actions use a top-layer dialog and shared current-year view; modal scroll and visible viewport are isolated',async()=>{
+ const read=p=>readFile(new URL('../public/'+p,import.meta.url),'utf8');
+ const [app,profile,html,css,overlay]=await Promise.all(['app.js','staff-profile.js','index.html','professional.css','workspace-overlays.js'].map(read));
+ assert.match(app,/menu\.showModal\(\)/);
+ assert.match(app,/menu\.close\(\);if\(!document\.body\.classList\.contains\('nx-session-locked'\)\)action\(\)/);
+ assert.match(app,/NexuraStaffProfile\.currentYearMarkup\(staff,engine\)/);
+ assert.match(profile,/currentYearMarkup\(s,performanceEngine\)\+currentYearTeamMarkup/);
+ assert.match(profile,/currentYearMarkup\(s,engine\)\+currentYearTeamMarkup/);
+ assert.match(html,/interactive-widget=resizes-content/);
+ assert.match(html,/workspace-overlays\.js\?v=/);
+ assert.match(css,/html:has\(body:not\(\.nx-session-locked\) #modal:not\(\.hidden\)\)/);
+ assert.match(css,/#modal>\.inside\{[^}]*overscroll-behavior:contain/s);
+ assert.match(css,/height:var\(--nx-visible-height,100dvh\)/);
+ assert.match(overlay,/visualViewport/);
+ assert.match(overlay,/field\.closest\('dialog\[open\],#modalBody'\)/);
+ assert.match(overlay,/if\(node===panel\)break/);
+});
