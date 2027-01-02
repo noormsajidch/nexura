@@ -1055,6 +1055,30 @@ async function nxValidateCustomValues(db,owner,scope,kind,record,before){
  return null;
 }
 
+// Validate new payment metadata in both scoped-staff and super-admin writes.
+// Older clients/records without a mode remain valid; do not invent a mode.
+function nxClientPaymentDetailsError(record,before){
+ const oldPayments=Array.isArray(before?.payments)?before.payments:[];
+ const payments=Array.isArray(record?.payments)?record.payments:[];
+ const keys=['paymentMode','accountNumber','chequeNumber'];
+ const validNumber=value=>typeof value==='string'&&value.trim()===value&&value.length>0&&value.length<=64&&!/[\x00-\x1f\x7f]/.test(value);
+ const oldById=new Map(oldPayments.map(p=>[p.id,p]));
+ for(const p of payments){
+  if(!p||typeof p!=='object')continue;
+  const old=oldById.get(p.id);
+  if(keys.every(k=>old?.[k]===p[k]))continue;
+  // A previously posted payment may not change its banking metadata.
+  if(old&&(old.policyId||old.postedAt))return reply({error:'Posted payment details are protected'},409);
+  if(p.deletedAt)continue;
+  if(p.paymentMode==='cash'){
+   if((p.accountNumber??'')!==''||(p.chequeNumber??'')!=='')return reply({error:'Cash payments must not contain cheque details'},400);
+  }else if(p.paymentMode==='cheque'){
+   if(!validNumber(p.accountNumber)||!validNumber(p.chequeNumber))return reply({error:'Cheque requires a valid account number and cheque number'},400);
+  }else return reply({error:'Invalid payment mode'},400);
+ }
+ return null;
+}
+
 // Customer removal is a tombstone, not a physical deletion. Enforce the same
 // rules for the owner and for linked staff, independently of the browser.
 function nxClientRemovalError(record,before){
@@ -1075,7 +1099,7 @@ function nxClientRemovalError(record,before){
   }
  }
  if(record.deletedAt&&(issued(record)||issued(before)||progress(record,'proposals')||progress(record,'payments')))return conflict('Only an expected customer without issued policy, discussion or submission may be deleted');
- return null;
+ return nxClientPaymentDetailsError(record,before);
 }
 // Cross-record checks must be part of the actual atomic D1 write: a policy
 // may have been issued by another user after the confirmation countdown.
