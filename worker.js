@@ -1062,19 +1062,43 @@ function nxClientPaymentDetailsError(record,before){
  const payments=Array.isArray(record?.payments)?record.payments:[];
  const keys=['paymentMode','accountNumber','chequeNumber'];
  const validNumber=value=>typeof value==='string'&&value.trim()===value&&value.length>0&&value.length<=64&&!/[\x00-\x1f\x7f]/.test(value);
+ const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+ const today=new Date(Date.now()+5*60*60*1000).toISOString().slice(0,10);
  const oldById=new Map(oldPayments.map(p=>[p.id,p]));
+ const posted=p=>Boolean(p?.policyId||p?.postedAt);
+ const conflict=error=>reply({error},409),invalid=error=>reply({error},400);
  for(const p of payments){
   if(!p||typeof p!=='object')continue;
-  const old=oldById.get(p.id);
-  if(keys.every(k=>old?.[k]===p[k]))continue;
-  // A previously posted payment may not change its banking metadata.
-  if(old&&(old.policyId||old.postedAt))return reply({error:'Posted payment details are protected'},409);
+  const old=oldById.get(p.id),bankChanged=keys.some(k=>old?.[k]!==p[k]),wasPosted=posted(old),isPosted=posted(p);
+  const clearance=p.chequeClearanceDate??'',previous=old?.chequeClearanceDate??'';
+  const bypass=p.chequeClearanceBypassAt??'',previousBypass=old?.chequeClearanceBypassAt??'';
+  const clearedAt=p.chequeClearedAt??'',previousClearedAt=old?.chequeClearedAt??'';
+  if(bankChanged&&wasPosted)return conflict('Posted payment details are protected');
   if(p.deletedAt)continue;
-  if(p.paymentMode==='cash'){
-   if((p.accountNumber??'')!==''||(p.chequeNumber??'')!=='')return reply({error:'Cash payments must not contain cheque details'},400);
-  }else if(p.paymentMode==='cheque'){
-   if(!validNumber(p.accountNumber)||!validNumber(p.chequeNumber))return reply({error:'Cheque requires a valid account number and cheque number'},400);
-  }else return reply({error:'Invalid payment mode'},400);
+  if(bankChanged){
+   if(p.paymentMode==='cash'){
+    if((p.accountNumber??'')!==''||(p.chequeNumber??'')!=='')return invalid('Cash payments must not contain cheque details');
+   }else if(p.paymentMode==='cheque'){
+    if(!validNumber(p.accountNumber)||!validNumber(p.chequeNumber))return invalid('Cheque requires a valid account number and cheque number');
+   }else return invalid('Invalid payment mode');
+  }
+  if(p.paymentMode!=='cheque'){
+   if(clearance!==''||bypass!==''||clearedAt!=='')return invalid('Only a cheque can have clearance details');
+   continue;
+  }
+  const identityChanged=bankChanged||String(old?.amount??'')!==String(p.amount??'')||String(old?.date??'')!==String(p.date??'');
+  if(wasPosted&&identityChanged)return conflict('Posted cheque details are protected');
+  // If an unposted cheque was edited then cleared again while offline, a new
+  // clearance action timestamp distinguishes that from stale carried evidence.
+  if(previous&&identityChanged&&clearance&&(!clearedAt||clearedAt===previousClearedAt))return conflict('Clearance must be reset when cheque details change');
+  if(previous&&!identityChanged&&(clearance!==previous||clearedAt!==previousClearedAt))return conflict('Recorded cheque clearance date is protected');
+  if(clearedAt!==''&&(!clearance||typeof clearedAt!=='string'||!Number.isFinite(Date.parse(clearedAt))))return invalid('Invalid cheque clearance evidence');
+  if(clearance!==''&&(!validDate(clearance)||(validDate(p.date)&&clearance<p.date)||clearance>today))return invalid('Invalid cheque clearance date');
+  if(previousBypass&&bypass!==previousBypass)return conflict('Issuance without clearance audit is protected');
+  // Only the actual posting can create bypass evidence. A late clearance
+  // may be recorded after posting, without changing policy/credit data.
+  if(bypass!==''&&(!isPosted||bypass!==p.postedAt||typeof bypass!=='string'||!Number.isFinite(Date.parse(bypass))||wasPosted&&bypass!==previousBypass))return invalid('Invalid proceed-without-clearance record');
+  if(isPosted&&!wasPosted&&!clearance&&!bypass)return invalid('Record cheque clearance or explicitly proceed without clearance');
  }
  return null;
 }
@@ -1103,14 +1127,30 @@ function nxClientRemovalError(record,before){
 }
 // Cross-record checks must be part of the actual atomic D1 write: a policy
 // may have been issued by another user after the confirmation countdown.
-function nxClientWriteGuard(collection,record,owner){
+function nxClientWriteGuard(collection,record,owner,revision=1){
  if(collection==='customers'&&record.deletedAt)return {sql:" AND NOT EXISTS (SELECT 1 FROM nx_account_records p WHERE p.owner_id=? AND p.collection='policies' AND json_extract(p.data_json,'$.customer')=?)",args:[owner,record.id]};
  if(collection==='customers'){
   const removed=(Array.isArray(record.payments)?record.payments:[]).filter(payment=>payment.deletedAt).map(payment=>payment.id);
   if(removed.length)return {sql:" AND NOT EXISTS (SELECT 1 FROM nx_account_records p WHERE p.owner_id=? AND p.collection='policies' AND json_extract(p.data_json,'$.customer')=? AND json_extract(p.data_json,'$.paymentId') IN (SELECT value FROM json_each(?)))",args:[owner,record.id,JSON.stringify(removed)]};
  }
- if(collection==='policies'&&record.customer&&!record.deletedAt)return {sql:" AND NOT EXISTS (SELECT 1 FROM nx_account_records c WHERE c.owner_id=? AND c.collection='customers' AND c.record_id=? AND COALESCE(json_extract(c.data_json,'$.deletedAt'),'')<>'')",args:[owner,record.customer]};
- return {sql:'',args:[]};
+ const checks=[],args=[];
+ if(collection==='policies'&&record.customer&&!record.deletedAt){
+  checks.push(" AND NOT EXISTS (SELECT 1 FROM nx_account_records c WHERE c.owner_id=? AND c.collection='customers' AND c.record_id=? AND COALESCE(json_extract(c.data_json,'$.deletedAt'),'')<>'')");args.push(owner,record.customer);
+ }
+ // Customer records sync before policies/renewals. Enforce the decision at the
+ // D1 insertion too, so a rejected/stale customer write cannot post its cheque.
+ // Existing policy edits and unlinked direct/cash/legacy entries are unchanged.
+ if(revision===0&&record.paymentId&&!record.deletedAt&&['policies','renewals'].includes(collection)){
+  const policy=collection==='policies',customer=policy?"c.record_id=?":"c.record_id=(SELECT json_extract(pr.data_json,'$.customer') FROM nx_account_records pr WHERE pr.owner_id=? AND pr.collection='policies' AND pr.record_id=?)";
+  const match="SELECT 1 FROM nx_account_records c, json_each(c.data_json,'$.payments') pay WHERE c.owner_id=? AND c.collection='customers' AND "+customer+" AND json_extract(pay.value,'$.id')=? AND json_extract(pay.value,'$.paymentMode')='cheque'";
+  const ready="COALESCE(json_extract(c.data_json,'$.deletedAt'),'')='' AND COALESCE(json_extract(pay.value,'$.deletedAt'),'')='' AND COALESCE(json_extract(pay.value,'$.policyId'),'')=? AND COALESCE(json_extract(pay.value,'$.postedAt'),'')<>'' AND (COALESCE(json_extract(pay.value,'$.chequeClearanceDate'),'')<>'' OR json_extract(pay.value,'$.chequeClearanceBypassAt')=json_extract(pay.value,'$.postedAt'))";
+  // New clients identify the linked cheque explicitly, so its committed
+  // customer evidence must exist. For older clients block known uncleared
+  // cheque links while preserving unrelated legacy imports.
+  checks.push(record.sourcePaymentMode==='cheque'?" AND EXISTS ("+match+" AND ("+ready+"))":" AND NOT EXISTS ("+match+" AND NOT COALESCE(("+ready+"),0))");
+  args.push(owner,...(policy?[record.customer]:[owner,record.policy]),record.paymentId,policy?record.id:record.policy);
+ }
+ return {sql:checks.join(''),args};
 }
 
 async function nxTeamRecordAPI(request,env,url,scope,collection){
@@ -1217,7 +1257,7 @@ async function nxTeamRecordAPI(request,env,url,scope,collection){
  const duplicateValue=duplicateField&&!record.deletedAt?String(record[duplicateField]??'').trim().toLowerCase().replace(/[ -]/g,''):'';
  const duplicate=duplicateValue?" AND NOT EXISTS(SELECT 1 FROM nx_account_records d WHERE d.owner_id=? AND d.collection=? AND d.record_id<>? AND json_extract(d.data_json,'$.deletedAt') IS NULL AND lower(replace(replace(trim(CAST(json_extract(d.data_json,'$."+duplicateField+"') AS TEXT)),'-',''),' ',''))=?)":"";
  const duplicateArgs=duplicate?[owner,collection,record.id,duplicateValue]:[];
- const clientGuard=nxClientWriteGuard(collection,record,owner);
+ const clientGuard=nxClientWriteGuard(collection,record,owner,revision);
  let result;
  if(revision===0)result=await db.prepare("INSERT INTO "+table+"(owner_id,collection,record_id,data_json,revision) SELECT ?,?,?,?,1 WHERE "+guard.sql+duplicate+clientGuard.sql+" ON CONFLICT DO NOTHING").bind(owner,collection,record.id,data,...guard.args,...duplicateArgs,...clientGuard.args).run();
  else result=await db.prepare("UPDATE "+table+" AS r SET data_json=?,revision=revision+1 WHERE r.owner_id=? AND r.collection=? AND r.record_id=? AND r.revision=? AND "+visibility.sql+" AND "+guard.sql+duplicate+clientGuard.sql).bind(data,owner,collection,record.id,revision,...visibility.args,...guard.args,...duplicateArgs,...clientGuard.args).run();
@@ -1317,7 +1357,7 @@ async function nxRecordCloud(request,env,url){
   WHERE other.owner_id=? AND other.collection=? AND other.record_id<>?
    AND json_extract(other.data_json,'$.deletedAt') IS NULL AND ${identifierExpr}=?)`:'';
  const duplicateArgs=duplicate?[user.id,collection,record.id,normalized]:[];
- const clientGuard=nxClientWriteGuard(collection,record,user.id);
+ const clientGuard=nxClientWriteGuard(collection,record,user.id,revision);
  const result=revision===0?
   await env.DB.prepare(`INSERT INTO ${table}(owner_id,collection,record_id,data_json,revision)
    SELECT ?,?,?,?,1 WHERE COALESCE((SELECT generation FROM nx_business_reset WHERE owner_id=?),0)=?${duplicate}${clientGuard.sql}

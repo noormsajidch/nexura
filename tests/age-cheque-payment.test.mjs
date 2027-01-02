@@ -107,7 +107,8 @@ test('server rejects malformed banking data and changes to posted banking detail
  assert.equal(guard(record({...cheque,accountNumber:123}),null).status,400);
  assert.equal(guard(record({...cheque,paymentMode:'cash'}),null).status,400);
  assert.equal(guard(record({...cheque,paymentMode:'transfer'}),null).status,400);
- assert.equal(guard(record({...cheque,postedAt:'stamp'}),record(cheque)),null);
+ assert.equal(guard(record({...cheque,postedAt:'stamp'}),record(cheque)).status,400);
+ assert.equal(guard(record({...cheque,postedAt:'stamp',chequeClearanceDate:'2026-12-30'}),record(cheque)),null);
  assert.equal(guard(record({...cheque,postedAt:'stamp',accountNumber:'new'}),record({...cheque,postedAt:'stamp'})).status,409);
  const columns=new Function(read('public/record-columns.js')+'return nxBusinessColumns;')().payments;
  const view=Object.fromEntries(columns.filter(c=>['accountNumber','chequeNumber','paymentMode'].includes(c.key)).map(c=>[c.key,c.read(cheque)]));
