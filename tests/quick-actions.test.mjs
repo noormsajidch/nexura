@@ -17,22 +17,23 @@ const staff=[
 function fixture(){
  const client={id:'c',name:'Test client',staff:'sr',stage:'Expected Client',payments:[],proposals:[]};
  const db={staff:structuredClone(staff),customers:[client],policies:[],events:[],renewals:[],performanceEntries:[]};
- const errors=[],form={elements:{},querySelector:()=>({textContent:''})};
+ const errors=[],form={elements:{},querySelector:()=>({textContent:''})},nodes=new Map();
  let submit,saveCount=0,saveOK=true,serial=0;
  const get=(coll,id)=>db[coll]?.find(r=>r.id===id);
  const window={NexuraRateBook:{modes:{Yearly:1,'Half yearly':.52,Quarterly:.27,Monthly:.09}},NexuraTeamPerformance:team,NexuraPremiumReminders:reminders};
  const ensure=name=>form.elements[name]??=( {value:'',parentElement:{hidden:false}} );
  const context={
   db,get,window,document:{body:{dataset:{nxRole:'super_admin'},classList:{contains:()=>false}}},
-  nxCustomModal:(kind,record,title,html,fn)=>{submit=fn;},
-  $:()=>form,field:name=>{ensure(name);return '';},select:name=>{ensure(name);return '';},
-  option:()=>'',money:n=>'Rs. '+n,now:()=> '2026-12-30',stages:['Expected Client','Submission','Policy Records','Policy Records'],
+  nxCustomModal:(kind,record,title,html,fn)=>{submit=fn;if(html.includes('name="proceedWithoutClearance"'))ensure('proceedWithoutClearance');},
+  modal:(title,html,fn)=>{submit=fn;},
+  $:selector=>{if(selector==='#editForm')return form;if(!nodes.has(selector))nodes.set(selector,{});return nodes.get(selector);},field:name=>{ensure(name);return '';},select:name=>{ensure(name);return '';},
+  option:()=>'',money:n=>'Rs. '+n,nxDateDisplay:v=>v,now:()=> '2026-12-30',stages:['Expected Client','Submission','Policy Records','Policy Records'],
   id:()=> 'record-'+(++serial),alert:m=>errors.push(m),confirm:()=>true,esc:v=>String(v??''),
   nxDuplicateKey:(collection,r)=>String(r.number??'').trim().toLowerCase().replace(/[\s-]/g,''),
   save:()=>{saveCount++;return saveOK;},nxSafeDelete:async()=>true,nxShowSuccess:()=>{},render:()=>{},closeModal:()=>{}
  };
  vm.runInNewContext(source,context);
- return {client,db,errors,form,api:window.NexuraClientProfile,context,submit:d=>submit(d),count:()=>saveCount,fail:()=>saveOK=false};
+ return {client,db,errors,form,api:window.NexuraClientProfile,context,nodes,submit:d=>submit(d),count:()=>saveCount,fail:()=>saveOK=false};
 }
 const draft=(fields={})=>({paymentId:'',number:'00123',risk:'2026-12-30',due:'2027-12-30',plan:'03',mode:'Yearly',term:'20',sumAssured:'100000',premium:'10000',premiumCategory:'first',receiptDate:'2026-12-30',...fields});
 test('direct issuance stores one policy and one business event, credits every actual senior once, and rejects duplicate numbers',()=>{
@@ -134,4 +135,66 @@ test('legacy checkbox-only discussion and submission can be cleared without losi
  assert.equal(await api.removeClientProgress(c,'payments',null,false),true);
  assert.equal(c.stage,'Expected Client');assert.equal(c.submissionAmount,0);assert.equal(c.history[1].legacyDetails.submissionAmount,1000);
  assert.equal(api.canDeleteClient(c),true);
+});
+
+const chequePayment=(extra={})=>({id:'cheque-1',paymentMode:'cheque',accountNumber:'000123456',chequeNumber:'000034',number:'FORM-01',numberType:'form',category:'first',date:'2026-12-28',amount:'10000',...extra});
+test('clearance action validates the actual date and saves only the payment status before normal issuance',()=>{
+ const f=fixture(),c=f.client,api=f.api;const payment=chequePayment();c.payments.push(payment);
+ assert.match(api.paymentRowActions(c,payment),/Clearance/);
+ assert.equal(api.paymentStatusLabel(payment),'Pending clearance');
+ assert.equal(api.chequeClearanceForm(c,payment.id),true);
+ assert.equal(f.form.elements.chequeClearanceDate.value,'2026-12-30');
+ for(const day of ['2026-12-27','2026-12-31','', '2026-02-30'])assert.equal(f.submit({chequeClearanceDate:day}),false);
+ assert.equal(f.submit({chequeClearanceDate:'2026-12-29'}),true);
+ assert.equal(f.count(),1);assert.equal(f.db.policies.length,0);assert.equal(f.db.events.length,0);assert.equal(f.db.renewals.length,0);
+ assert.equal(api.paymentStatusLabel(c.payments[0]),'Cleared');assert.equal(c.payments[0].chequeClearanceDate,'2026-12-29');
+ assert.doesNotMatch(api.paymentRowActions(c,c.payments[0]),/>Clearance</);
+ api.issue(c,payment.id);assert.equal(f.form.elements.chequeClearanceDate.disabled,true);
+ assert.equal(f.submit(draft({paymentId:payment.id})),true);
+ assert.equal(f.db.policies[0].sourcePaymentMode,'cheque');assert.equal(f.db.events.length,1);assert.equal(c.payments[0].chequeClearanceDate,'2026-12-29');
+ assert.equal(c.payments[0].chequeClearanceBypassAt,undefined);
+ assert.equal(team.create(f.db).calculate('am').fresh,10000);
+});
+test('uncleared issue requires a date or deliberate bypass; explicit date saves clearance and one business event together',()=>{
+ const f=fixture(),c=f.client,api=f.api;const p=chequePayment();c.payments.push(p);
+ api.issue(c,p.id);let e=f.form.elements;
+ assert.equal(e.chequeClearanceDate.required,true);assert.equal(e.proceedWithoutClearance.checked,false);
+ const input=draft({paymentId:p.id});
+ assert.equal(f.submit({...input}),false);
+ assert.equal(f.submit({...input,chequeClearanceDate:'2026-12-31'}),false);
+ assert.equal(f.submit({...input,chequeClearanceDate:'2026-12-29',proceedWithoutClearance:'yes'}),false);
+ assert.equal(f.count(),0);assert.equal(f.db.policies.length,0);
+ e.proceedWithoutClearance.checked=true;e.proceedWithoutClearance.onchange();assert.equal(e.chequeClearanceDate.disabled,true);assert.equal(e.chequeClearanceDate.required,false);
+ e.proceedWithoutClearance.checked=false;e.proceedWithoutClearance.onchange();assert.equal(e.chequeClearanceDate.required,true);
+ assert.equal(f.submit({...input,chequeClearanceDate:'2026-12-29'}),true);
+ assert.equal(f.count(),1);assert.equal(c.payments[0].chequeClearanceDate,'2026-12-29');assert.equal(f.db.events.length,1);
+ assert.equal(f.db.policies[0].chequeClearanceDate,undefined);
+});
+test('bypass posting leaves cheque pending; late clearance preserves audit and never credits a policy a second time',()=>{
+ const f=fixture(),c=f.client,api=f.api,p=chequePayment();c.payments.push(p);
+ api.issue(c,p.id);
+ assert.equal(f.submit(draft({paymentId:p.id,proceedWithoutClearance:'yes'})),true);
+ assert.match(api.paymentStatusLabel(c.payments[0]),/Pending clearance.*issued without clearance/);
+ const bypass=c.payments[0].chequeClearanceBypassAt;
+ assert.equal(bypass,c.payments[0].postedAt);assert.match(api.paymentRowActions(c,c.payments[0]),/>Clearance</);
+ assert.doesNotMatch(api.paymentRowActions(c,c.payments[0]),/>Proceed Next</);
+ const before=JSON.stringify([f.db.policies,f.db.events,f.db.renewals]);
+ assert.equal(api.recordChequeClearance(c,p.id,'2026-12-30'),true);
+ assert.equal(api.paymentStatusLabel(c.payments[0]),'Cleared');assert.equal(c.payments[0].chequeClearanceBypassAt,bypass);
+ assert.equal(api.recordChequeClearance(c,p.id,'2026-12-30'),false);
+ assert.equal(api.issue(c,p.id),false);assert.equal(JSON.stringify([f.db.policies,f.db.events,f.db.renewals]),before);
+ assert.equal(team.create(f.db).calculate('sr').nop,1);
+});
+test('changing selected payments resets the clearance override; unauthorized and failed saves leave records unchanged',()=>{
+ const f=fixture(),c=f.client,api=f.api;
+ c.payments.push(chequePayment(),{id:'cash',paymentMode:'cash',number:'2',numberType:'form',category:'first',amount:5000,date:'2026-12-30'});
+ api.issue(c,'cheque-1');const e=f.form.elements;
+ e.proceedWithoutClearance.checked=true;e.proceedWithoutClearance.onchange();
+ e.paymentId.value='cash';e.paymentId.onchange();assert.equal(e.proceedWithoutClearance.checked,false);assert.equal(e.chequeClearanceDate.disabled,true);
+ e.paymentId.value='cheque-1';e.paymentId.onchange();assert.equal(e.chequeClearanceDate.required,true);assert.equal(e.proceedWithoutClearance.checked,false);
+ f.context.document.body.dataset.nxRole='viewer';assert.equal(api.recordChequeClearance(c,'cheque-1','2026-12-30'),false);
+ f.context.document.body.dataset.nxRole='super_admin';f.fail();
+ const before=JSON.stringify(c);assert.equal(api.recordChequeClearance(c,'cheque-1','2026-12-30'),false);
+ assert.equal(f.submit(draft({paymentId:'cheque-1',proceedWithoutClearance:'yes'})),false);
+ assert.equal(JSON.stringify(c),before);assert.equal(f.db.policies.length,0);assert.equal(f.db.events.length,0);
 });

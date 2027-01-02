@@ -397,6 +397,8 @@ function rowActions(c){
 function bindRowActions(host){
  host.querySelectorAll('[data-client-proposal]').forEach(b=>b.onclick=()=>{const c=get('customers',b.dataset.clientProposal);if(c&&!c.deletedAt&&can())proposalForm(c);});
  host.querySelectorAll('[data-client-submission]').forEach(b=>b.onclick=()=>{const c=get('customers',b.dataset.clientSubmission);if(!c||c.deletedAt||!can())return;const pending=pendingPayments(c);if(pending.length)issue(c,pending[0].id);else paymentForm(c,'',true);});
+ host.querySelectorAll('[data-client-payment-clearance]').forEach(b=>b.onclick=()=>{const c=get('customers',b.dataset.paymentClient);if(c)chequeClearanceForm(c,b.dataset.clientPaymentClearance);});
+ host.querySelectorAll('[data-client-payment-proceed]').forEach(b=>b.onclick=()=>{const c=get('customers',b.dataset.paymentClient);if(c)issue(c,b.dataset.clientPaymentProceed);});
 }
 function choosePolicyCustomer(customerId=''){
  if(!can())return false;
@@ -418,6 +420,51 @@ function choosePolicyCustomer(customerId=''){
  return true;
 }
 function paymentModeLabel(p){return p?.paymentMode==='cash'?'Cash':p?.paymentMode==='cheque'?'Cheque':'Not recorded';}
+// Clearance is evidence about the cheque, not a second payment or business event.
+const needsChequeClearance=p=>Boolean(p&&!p.deletedAt&&p.paymentMode==='cheque'&&!p.chequeClearanceDate);
+function paymentStatusLabel(p){
+ if(p?.paymentMode==='cash')return 'Cash received';
+ if(p?.paymentMode!=='cheque')return 'Not recorded';
+ if(p.chequeClearanceDate)return 'Cleared';
+ return p.chequeClearanceBypassAt?'Pending clearance — issued without clearance':'Pending clearance';
+}
+function validClearanceDate(p,value){
+ const valid=window.NexuraPremiumReminders.validDate;
+ return valid(value)&&(!valid(p.date)||value>=p.date)&&value<=now();
+}
+const chequeIdentity=['paymentMode','accountNumber','chequeNumber','amount','date'];
+const sameCheque=(a,b)=>chequeIdentity.every(k=>String(a?.[k]??'')===String(b?.[k]??''));
+function recordChequeClearance(c,paymentId,day,expected=null){
+ if(!can()||!c||c.deletedAt||get('customers',c.id)!==c)return false;
+ const p=payments(c).find(x=>x.id===paymentId);
+ if(!needsChequeClearance(p)){alert('This cheque is already cleared or unavailable.');return false;}
+ if(expected&&!sameCheque(expected,p)){alert('Cheque details changed. Reopen the latest payment before marking clearance.');return false;}
+ if(!validClearanceDate(p,day)){alert('Enter a valid cheque clearance date from payment date through today.');return false;}
+ const stamp=new Date().toISOString();
+ return persist(c,{payments:rows(c,'payments').map(x=>x.id===p.id?{...x,chequeClearanceDate:day,chequeClearedAt:stamp}:x),
+  history:[...(c.history||[]),{date:stamp,event:'Cheque cleared — '+p.number+' · '+day}]});
+}
+function chequeClearanceForm(c,paymentId){
+ const p=c&&payments(c).find(x=>x.id===paymentId);
+ if(!can()||!c||c.deletedAt||!needsChequeClearance(p))return false;
+ const expected={...p};
+ modal('Cheque Clearance', '<p>'+esc(c.name)+' · '+esc(p.number)+' · '+esc(money(p.amount))+'</p>'+
+  field('chequeClearanceDate','Cheque Clearance Date','date','required max="'+esc(now())+'"'+(p.date?' min="'+esc(p.date)+'"':'') )+
+  '<p class="muted">Confirm the date the bank actually cleared this cheque. This updates payment status only; it does not issue or credit a policy again.</p>',d=>{
+   const latest=get('customers',c.id);
+   return recordChequeClearance(latest,paymentId,d.chequeClearanceDate,expected);
+  });
+ const form=$('#editForm');form.elements.chequeClearanceDate.value=now();form.querySelector('[type=submit]').textContent='Mark Cleared';
+ return true;
+}
+function paymentRowActions(c,p){
+ if(!can())return '';
+ const attrs=' data-payment-client="'+esc(c.id)+'"';
+ return '<div class="nx-row-actions">'+
+  (needsChequeClearance(p)?'<button type="button" class="primary small" data-client-payment-clearance="'+esc(p.id)+'"'+attrs+'>Clearance</button>':'')+
+  (!posted(p)&&canIssue(c)?'<button type="button" class="secondary small" data-client-payment-proceed="'+esc(p.id)+'"'+attrs+'>Proceed Next</button>':'')+
+  (canDeleteProgress(c,'payments',p)?'<button type="button" class="secondary small" data-remove-client-payment="'+esc(p.id)+'"'+attrs+'>Delete</button>':'')+'</div>';
+}
 function paymentModeDetails(data){
  const mode=data.paymentMode;
  if(!['cash','cheque'].includes(mode))throw Error('Select Cash or Cheque payment mode');
@@ -431,7 +478,7 @@ function paymentModeDetails(data){
  }
  return result;
 }
-function paymentText(c,p){const ch=p.channel||chain(c),sr=ch.find(x=>x.designation==='Sales Representative'),am=ch.find(x=>x.designation==='Area Manager');return ['Amount: '+p.amount,'Payment mode: '+paymentModeLabel(p),(p.numberType==='policy'?'Policy no : ':'Form no : ')+p.number,'Isr : '+(sr?.code||'—'),'Name: '+c.name,'A '+(am?.code||'—')].join('\n');}
+function paymentText(c,p){const ch=p.channel||chain(c),sr=ch.find(x=>x.designation==='Sales Representative'),am=ch.find(x=>x.designation==='Area Manager');return ['Amount: '+p.amount,'Payment mode: '+paymentModeLabel(p),'Payment status: '+paymentStatusLabel(p),...(p.chequeClearanceDate?['Cheque clearance date: '+p.chequeClearanceDate]:[]),(p.numberType==='policy'?'Policy no : ':'Form no : ')+p.number,'Isr : '+(sr?.code||'—'),'Name: '+c.name,'A '+(am?.code||'—')].join('\n');}
 function paymentForm(c,key='',proceed=false){
  if(!can()||!c||c.deletedAt)return;
  const old=payments(c).find(x=>x.id===key)||{},ch=old.channel||chain(c);
@@ -449,7 +496,12 @@ function paymentForm(c,key='',proceed=false){
    if(d.proposalId)d.category='first';
    if(d.category!=='first'&&d.numberType!=='policy'){alert('Renewal requires policy number');return false;}
    const p={...old,...d,...details,id:old.id||id(),channel:ch,createdAt:old.createdAt||new Date().toISOString()};
-   const saved=saveClientProgress(c,{payments:old.id?rows(c,'payments').map(item=>item.id===p.id?p:item):[...rows(c,'payments'),p]});
+   // Editing the cheque identity/amount/date invalidates clearance evidence.
+   const resetClearance=old.chequeClearanceDate&&!sameCheque(old,p);
+   p.chequeClearanceDate=p.paymentMode==='cheque'&&!resetClearance?old.chequeClearanceDate||'':'';
+   p.chequeClearedAt=p.chequeClearanceDate?old.chequeClearedAt||'':'';
+   const saved=saveClientProgress(c,{payments:old.id?rows(c,'payments').map(item=>item.id===p.id?p:item):[...rows(c,'payments'),p],
+    ...(resetClearance?{history:[...(c.history||[]),{date:new Date().toISOString(),event:'Cheque clearance reset after payment details changed — '+p.number}]}:{})});
    if(saved&&proceed)setTimeout(()=>issue(get('customers',c.id),p.id),0);return saved;
   });
  const f=$('#editForm');
@@ -473,7 +525,11 @@ function issue(c,paymentId='',onIssued=null,direct=false){
  const pending=pendingPayments(c).filter(p=>!direct||p.category==='first'),pay=pending.find(x=>x.id===paymentId);
  if(paymentId&&!pay){alert('Submission has already been posted or is unavailable.');return false;}
  nxCustomModal('policies',{staff:c.staff},'Policy Records — '+(direct?'Direct Policy Issue':'Issue / Post Payment'),
-  '<div class="grid">'+select('paymentId','Submission',option('','Direct issue')+pending.map(p=>option(p.id,p.number+' — '+money(p.amount))).join(''))+
+  '<div class="grid">'+select('paymentId','Submission',option('','Direct issue')+pending.map(p=>option(p.id,p.number+' — '+money(p.amount)+' · '+paymentStatusLabel(p))).join(''))+
+  '<fieldset class="wide" id="nx-issue-cheque-clearance" hidden><legend>Cheque Clearance</legend><p id="nx-issue-cheque-status" role="status"></p>'+
+  field('chequeClearanceDate','Cheque Clearance Date','date','max="'+esc(now())+'"')+
+  '<label><input type="checkbox" name="proceedWithoutClearance" value="yes"> Proceed without clearance</label>'+
+  '<p id="nx-issue-cheque-warning" class="muted">Only choose this option if you intend to issue/post the policy without confirmed cheque clearance. The cheque will remain pending.</p></fieldset>'+
   field('risk','Risk Date','date','required')+field('number','Policy Number','text','required')+
   field('plan','Plan / Table','text','required')+field('sumAssured','Sum Insured / SA','number','required min="1" step="any"')+
   field('premium','Premium (Rs.)','number','required min="0.01" step="any"')+field('term','Policy Term (years)','number','required min="1" max="85"')+
@@ -488,27 +544,46 @@ function issue(c,paymentId='',onIssued=null,direct=false){
  if(!d.number||!Number.isFinite(+d.premium)||+d.premium<=0||!['first','second','renewal'].includes(d.premiumCategory)||!date(d.receiptDate)){alert('Enter valid policy number, premium and payment date.');return false;}
  const p=payments(c).find(x=>x.id===d.paymentId);
  if(d.paymentId&&(!p||posted(p))){alert('Submission already posted or unavailable');return false;}
+ // Validate the deliberate decision before touching the policy, renewal or ledger.
+ let clearancePatch={},clearanceActivity='';
+ const override=d.proceedWithoutClearance==='yes', clearanceDay=d.chequeClearanceDate;
+ if(needsChequeClearance(p)){
+  if(override){
+   if(clearanceDay){alert('Choose either a clearance date or proceed without clearance.');return false;}
+   clearanceActivity='Issued / posted without cheque clearance — '+p.number;
+  }else{
+   if(!validClearanceDate(p,clearanceDay)){alert('Enter the cheque clearance date or select Proceed without clearance.');return false;}
+   clearancePatch={chequeClearanceDate:clearanceDay};
+   clearanceActivity='Cheque cleared — '+p.number+' · '+clearanceDay;
+  }
+ }
+ // These are submission-specific fields, not policy form fields.
+ delete d.proceedWithoutClearance;delete d.chequeClearanceDate;
  if((onIssued||direct)&&!isFirst){alert('Choose First Year to issue a new policy.');return false;}
  if(p&&p.category!==d.premiumCategory){alert('Category must match submission');return false;}
  const existing=db.policies.find(x=>nxDuplicateKey('policies',x)===nxDuplicateKey('policies',{number:d.number}));
  if(isFirst){
   const maxDue=date(d.risk)&&Number.isInteger(+d.term)&&+d.term>=1&&+d.term<=85?anniversary(d.risk,+d.term):'';
   if(existing||!maxDue||!String(d.plan||'').trim()||!Number.isFinite(+d.sumAssured)||+d.sumAssured<=0||!Object.hasOwn(window.NexuraRateBook.modes,d.mode)||!date(d.due)||d.due<=d.risk||d.due>maxDue){alert('Enter a unique policy number, plan, risk date, term, sum assured, valid premium mode and next due date within the term.');return false;}
-  if(!p&&pendingPayments(c).some(item=>item.category==='first')&&!confirm('This customer has an unposted submission. Issue independently without linking it?'))return false;
+  if(!p&&pendingPayments(c).some(item=>item.category==='first')&&!confirm('This customer has an unposted submission. Issue a separate policy independently, without using or clearing any existing payment? To use a cheque submission, select it above.'))return false;
  }else if(!existing||existing.deletedAt||existing.customer!==c.id){alert('Select existing policy number belonging to this customer');return false;}
  const before={...c},oldPolicies=db.policies,oldEvents=db.events,oldRenewals=db.renewals;
  let policy=existing;const stamp=new Date().toISOString(),channel=window.NexuraTeamPerformance.create(db).snapshot(c.staff);
  // One canonical new-policy write, including its business event; the same
  // in-memory snapshot is saved once before D1 synchronization.
- if(!policy){policy={...d,id:id(),number:d.number.trim(),customer:c.id,staff:c.staff,source:'issued',plan:String(d.plan).trim(),name:c.name,guardianName:c.guardianName,phone:c.phone,address:c.address,hierarchySnapshot:channel.map(x=>x.name+' ('+x.code+')').join(' / '),channel,createdAt:stamp};db.policies=[...oldPolicies,policy];db.events=[...oldEvents,{id:'business-'+policy.id,kind:'business',policy:policy.id,staff:c.staff,amount:d.premium,risk:d.risk,createdAt:stamp,channel}];}
+ if(!policy){policy={...d,id:id(),number:d.number.trim(),customer:c.id,staff:c.staff,source:'issued',...(p?.paymentMode?{sourcePaymentMode:p.paymentMode}:{}),plan:String(d.plan).trim(),name:c.name,guardianName:c.guardianName,phone:c.phone,address:c.address,hierarchySnapshot:channel.map(x=>x.name+' ('+x.code+')').join(' / '),channel,createdAt:stamp};db.policies=[...oldPolicies,policy];db.events=[...oldEvents,{id:'business-'+policy.id,kind:'business',policy:policy.id,staff:c.staff,amount:d.premium,risk:d.risk,createdAt:stamp,channel}];}
  else{if(!p){alert('Create a submission first for renewal tracking');return false;}if(db.renewals.some(x=>x.paymentId===p.id)){alert('Payment already credited; reconcile the submission before retrying');return false;}
  const reminder=window.NexuraPremiumReminders,expected=reminder?.currentDue(policy);
  // Posting and advancing the reminder are distinct: partial/unallocated payments
  // must not accidentally mark the next installment as paid.
  if(expected){const patch=reminder.confirmCompletion(policy,expected,true);if(patch){policy={...policy,...patch};db.policies=oldPolicies.map(item=>item.id===policy.id?policy:item);}}
- db.renewals=[...oldRenewals,{id:id(),policy:policy.id,staff:policy.staff,amount:d.premium,date:d.receiptDate,category:d.premiumCategory,paymentId:p.id,createdAt:stamp,channel:policy.channel}];}
- if(p)c.payments=rows(c,'payments').map(x=>x.id===p.id?{...x,policyId:policy.id,postedAt:stamp}:x);
- c.stage=stages[3];c.submissionAmount=payments(c).filter(x=>!x.policyId).reduce((n,x)=>n+Number(x.amount),0);c.submissionChecked=payments(c).some(x=>!x.policyId);c.history=[...(c.history||[]),{date:stamp,event:'Posted '+d.premiumCategory+' — '+policy.number}];
+ db.renewals=[...oldRenewals,{id:id(),policy:policy.id,staff:policy.staff,amount:d.premium,date:d.receiptDate,category:d.premiumCategory,paymentId:p.id,...(p.paymentMode?{sourcePaymentMode:p.paymentMode}:{}),createdAt:stamp,channel:policy.channel}];}
+ if(p){
+  if(needsChequeClearance(p)&&override)clearancePatch={chequeClearanceBypassAt:stamp};
+  else if(clearancePatch.chequeClearanceDate)clearancePatch.chequeClearedAt=stamp;
+  c.payments=rows(c,'payments').map(x=>x.id===p.id?{...x,...clearancePatch,policyId:policy.id,postedAt:stamp}:x);
+ }
+ c.stage=stages[3];c.submissionAmount=payments(c).filter(x=>!x.policyId).reduce((n,x)=>n+Number(x.amount),0);c.submissionChecked=payments(c).some(x=>!x.policyId);c.history=[...(c.history||[]),...(clearanceActivity?[{date:stamp,event:clearanceActivity}]:[]),{date:stamp,event:'Posted '+d.premiumCategory+' — '+policy.number}];
  if(!save()){db.policies=oldPolicies;db.events=oldEvents;db.renewals=oldRenewals;for(const key of Object.keys(c))delete c[key];Object.assign(c,before);return false;}
  if(onIssued){
   try{
@@ -531,13 +606,25 @@ function issue(c,paymentId='',onIssued=null,direct=false){
   }
   f.querySelector('[type=submit]').textContent=first?'Issue Policy':'Post Payment';
  }
+ function clearanceFields(p,reset=true){
+  const panel=$('#nx-issue-cheque-clearance'),status=$('#nx-issue-cheque-status'),day=f.elements.chequeClearanceDate,override=f.elements.proceedWithoutClearance;
+  const ask=needsChequeClearance(p),cheque=p?.paymentMode==='cheque';
+  panel.hidden=!cheque;$('#nx-issue-cheque-warning').hidden=!ask;
+  if(reset){day.value='';override.checked=false;}
+  day.min=p?.date||'';day.max=now();
+  day.parentElement.hidden=!ask;override.parentElement.hidden=!ask;
+  override.disabled=!ask;
+  day.disabled=!ask||override.checked;day.required=ask&&!override.checked;
+  status.textContent=!cheque?'':p.chequeClearanceDate?'Cleared on '+nxDateDisplay(p.chequeClearanceDate):override.checked?'Proceeding without clearance: cheque remains pending.':'Cheque is not cleared. Record clearance date or select Proceed without clearance.';
+ }
+ f.elements.proceedWithoutClearance.onchange=()=>clearanceFields(payments(c).find(x=>x.id===f.elements.paymentId.value),false);
  function fill(){
   const p=pending.find(x=>x.id===f.elements.paymentId.value),q=proposals(c).find(x=>x.id===p?.proposalId);
   if(p){f.elements.premiumCategory.value=p.category;f.elements.premium.value=q?.premium||p.amount;f.elements.receiptDate.value=p.date;f.elements.number.value=p.numberType==='policy'?p.number:'';}
   else f.elements.premiumCategory.value='first';
   if(q){f.elements.plan.value=q.plan;f.elements.sumAssured.value=q.sumAssured||'';f.elements.term.value=q.term||'';f.elements.mode.value=q.mode||'Yearly';}
   else if(!p){f.elements.plan.value=c.plan||'';f.elements.mode.value=Object.hasOwn(intervals,c.mode)?c.mode:'Yearly';}
-  categoryFields();nextDue();
+  clearanceFields(p);categoryFields();nextDue();
  }
  f.elements.paymentId.onchange=fill;f.elements.premiumCategory.onchange=categoryFields;
  f.elements.mode.onchange=nextDue;f.elements.risk.onchange=nextDue;
@@ -568,7 +655,7 @@ function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return
  const pinned=db.staff.filter(s=>!s.deletedAt&&pinnedStaffIds(c).includes(s.id));
  const groups=[['Pinned Staff',pinned,s=>[s.name,s.code,s.designation].filter(Boolean).join(' · '),s=>staffProfile(s.id),[
   ['+ Pin Staff',()=>modal('Pin Customer to Staff',select('staff','Staff member',staffOptions(s=>!pinnedStaffIds(c).includes(s.id)),'required'),d=>setCustomerPin(c.id,d.staff,true))]
- ]],['Proposals',proposals(c),p=>[plans[p.plan]||p.plan,p.term+' years',money(p.premium)].join(' · '),p=>proposalForm(c,p.id),[['+ Add Proposal',()=>proposalForm(c)],['Compare Proposals',()=>proposalReview(c)]]],['Submissions / Payments',payments(c),p=>p.number+' · '+money(p.amount)+' · '+paymentModeLabel(p)+(posted(p)?' · Posted':' · Pending'),p=>paymentForm(c,p.id),[['+ Add Submission',()=>paymentForm(c,'',true)],['Policy Issued',()=>issue(c)]]],['Policy Records',db.policies.filter(p=>p.customer===i),p=>p.number+' · '+money(p.premium),p=>window.NexuraGlobalSearch.viewRecord('policies',p.id),[['+ Direct Policy Entry',()=>issue(c,'',null,true)]]],['Tasks / Diary',db.tasks.filter(t=>t.customer===i),t=>t.title+' · '+t.status,t=>taskView(t.id),[['+ Add Task',()=>{taskForm();const f=$('#editForm');f.elements.customer.value=i;if(f.elements.staff)f.elements.staff.value=c.staff;}]]],['Finance',db.transactions.filter(t=>t.personType==='Customer'&&t.personId===i),t=>t.type+' · '+money(t.amount),t=>window.NexuraGlobalSearch.viewRecord('transactions',t.id),[['+ Credit',()=>transactionForm('Credit','',i)],['− Debit',()=>transactionForm('Debit','',i)]]],['File Records',db.files.filter(f=>f.customer===i&&!f.deletedAt),f=>f.title,f=>fileForm(f.id),[['Issue File Number',()=>issueClientFile(c)],['Add File with Details',()=>fileForm('',{customer:i,staff:c.staff,name:c.name,phone:c.phone,title:c.name+' — Client File'})]]],['Custom Lists',db.customLists.filter(l=>l.customer===i&&!l.deletedAt&&!l.archivedAt),l=>l.title,l=>window.NexuraOfficeTools.openListInProfile(l.id),[]]];
+ ]],['Proposals',proposals(c),p=>[plans[p.plan]||p.plan,p.term+' years',money(p.premium)].join(' · '),p=>proposalForm(c,p.id),[['+ Add Proposal',()=>proposalForm(c)],['Compare Proposals',()=>proposalReview(c)]]],['Submissions / Payments',payments(c),p=>p.number+' · '+money(p.amount)+' · '+paymentModeLabel(p)+' · '+paymentStatusLabel(p)+(p.chequeClearanceDate?' · '+p.chequeClearanceDate:'')+(posted(p)?' · Posted':' · Pending'),p=>paymentForm(c,p.id),[['+ Add Submission',()=>paymentForm(c,'',true)],['Policy Issued',()=>issue(c)]]],['Policy Records',db.policies.filter(p=>p.customer===i),p=>p.number+' · '+money(p.premium),p=>window.NexuraGlobalSearch.viewRecord('policies',p.id),[['+ Direct Policy Entry',()=>issue(c,'',null,true)]]],['Tasks / Diary',db.tasks.filter(t=>t.customer===i),t=>t.title+' · '+t.status,t=>taskView(t.id),[['+ Add Task',()=>{taskForm();const f=$('#editForm');f.elements.customer.value=i;if(f.elements.staff)f.elements.staff.value=c.staff;}]]],['Finance',db.transactions.filter(t=>t.personType==='Customer'&&t.personId===i),t=>t.type+' · '+money(t.amount),t=>window.NexuraGlobalSearch.viewRecord('transactions',t.id),[['+ Credit',()=>transactionForm('Credit','',i)],['− Debit',()=>transactionForm('Debit','',i)]]],['File Records',db.files.filter(f=>f.customer===i&&!f.deletedAt),f=>f.title,f=>fileForm(f.id),[['Issue File Number',()=>issueClientFile(c)],['Add File with Details',()=>fileForm('',{customer:i,staff:c.staff,name:c.name,phone:c.phone,title:c.name+' — Client File'})]]],['Custom Lists',db.customLists.filter(l=>l.customer===i&&!l.deletedAt&&!l.archivedAt),l=>l.title,l=>window.NexuraOfficeTools.openListInProfile(l.id),[]]];
  if(can())nxProfileAdd(top,groups.map(([title,,, ,actions])=>[title,actions.map(([label,fn])=>[label,()=>child(c,title,fn)])]));
  body.insertAdjacentHTML('beforeend',window.NexuraCustomFields?.display('customers',c)||'');const host=document.createElement('div');body.append(host);
  for(const [title,records,desc,edit] of groups){
@@ -578,8 +665,8 @@ function open(i,section=''){const c=get('customers',i);if(!c||c.deletedAt)return
   if(title==='Proposals'||title==='Submissions / Payments'){const detailed=document.createElement('div');detailed.innerHTML=nxFullRecordTable(title==='Proposals'?'proposals':'payments',nxRecentRecords(records),()=>c);d.append(detailed);}
   const list=nxProfileRecords(d,records.length);
   if(title==='Proposals'&&records.length>=2)btn('Compare Proposals',()=>child(c,title,()=>proposalReview(c)),d);
-  for(const p of nxRecentRecords(records)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('Status',()=>child(c,title,()=>proposalStatusHistory(c,p)),line);btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&canDeleteProgress(c,'proposals',p))btn('Delete',()=>removeClientProgress(c,'proposals',p),line);if(title==='Submissions / Payments'){btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!posted(p)&&can()){btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);if(canDeleteProgress(c,'payments',p))btn('Delete',()=>removeClientProgress(c,'payments',p),line);}}list.append(line);}host.append(d);
+  for(const p of nxRecentRecords(records)){const line=document.createElement('div');line.className='nx-staff-linked-row';const t=document.createElement('span');t.textContent=desc(p);line.append(t);if(title==='Proposals'){btn('Status',()=>child(c,title,()=>proposalStatusHistory(c,p)),line);btn('View / Share / Print',()=>child(c,title,()=>proposalReview(c,p.id)),line);if(can())btn('Edit',()=>child(c,title,()=>edit(p)),line);}else btn('View / Edit',()=>child(c,title,()=>edit(p)),line);if(title==='Pinned Staff'&&can())btn('Unpin',()=>{if(setCustomerPin(c.id,p.id,false))open(i,title);},line);if(title==='Proposals'&&canDeleteProgress(c,'proposals',p))btn('Delete',()=>removeClientProgress(c,'proposals',p),line);if(title==='Submissions / Payments'){if(can()&&needsChequeClearance(p))btn('Clearance',()=>child(c,title,()=>chequeClearanceForm(c,p.id)),line);btn('WhatsApp',()=>{if(confirm('Share payment details in WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(paymentText(c,p)),'_blank','noopener,noreferrer');},line);btn('PDF / Print',()=>pdf('Submission',[ 'Payment details'],paymentText(c,p).split('\n').map(x=>[x])),line);if(!posted(p)&&can()){btn('Policy Issued',()=>child(c,title,()=>issue(c,p.id)),line);if(canDeleteProgress(c,'payments',p))btn('Delete',()=>removeClientProgress(c,'payments',p),line);}}list.append(line);}host.append(d);
  }
  const attachment=document.createElement('details');attachment.className='nx-staff-section';attachment.innerHTML='<summary>Attachments & Activity History</summary><p>'+esc(c.attachmentName||'No attachment')+'</p>'+(c.attachmentId?'<div class="row start">'+['preview','download','share','delete'].map(a=>'<button class="secondary small" data-file-action="'+a+'">'+a+'</button>').join('')+'</div>':'')+table(['Date','Activity'],c.history||[],x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.event)+'</td></tr>');if(c.attachmentId||c.attachmentName||c.history?.length)body.append(attachment);attachFileButtons('customers',i);$('#modal').classList.remove('hidden');}
-window.NexuraClientProfile=Object.freeze({premiumCalculator:()=>proposalForm({proposals:[]},'',true),proposalName:proposal=>plans[proposal.plan]||proposal.plan,open,renderProposalWorkspace,chooseRepresentative,choosePolicyCustomer,rowActions,bindRowActions,journeyStage,canDeleteClient,canDeleteProgress,removeClient,removeClientProgress,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,paymentModeLabel,anniversary});
+window.NexuraClientProfile=Object.freeze({premiumCalculator:()=>proposalForm({proposals:[]},'',true),proposalName:proposal=>plans[proposal.plan]||proposal.plan,open,renderProposalWorkspace,chooseRepresentative,choosePolicyCustomer,rowActions,bindRowActions,journeyStage,canDeleteClient,canDeleteProgress,removeClient,removeClientProgress,proposalForm,paymentForm,issue,returnToClient,clearReturn:()=>{returning='';active='';},hasReturn:()=>!!returning,paymentText,paymentModeLabel,paymentStatusLabel,needsChequeClearance,chequeClearanceForm,recordChequeClearance,paymentRowActions,anniversary});
 })();
