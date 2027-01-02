@@ -44,3 +44,9 @@ test('Add Details already has an icon; shared icon decorator does not duplicate 
  assert.match(js,/class="nx-add-detail-icon"/);
  assert.match(icons,/:scope > \.nx-add-detail-icon/);
 });
+
+test('Find Record opens without an existing record key',async()=>{
+ const js=await read('workflow-links.js');
+ assert.match(js,/\(target\.dataset\.key\|\|''\)\.split\(':'\)/);
+ assert.match(js,/target\.dataset\.workflow==='choose'\)showRecords\(\)/);
+});

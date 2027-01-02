@@ -38,6 +38,9 @@ try{
     assert.ok(metrics.scroll<=metrics.width+2,width+' '+label+' overflow '+JSON.stringify(metrics));
    };
    await pageRoute(6,'Dashboard');await fit('dashboard');
+   for(const [t,b] of [[0,'Diary / Tasks'],[2,'Expected Client/ Customer'],[3,'Cashbooks'],[4,'File Records'],[5,null]]){
+    await pageRoute(t,b);await fit('module '+t);
+   }
    await pageRoute(1,'');await fit('staff listing');
    const table=page.locator('#staffListing table').first();
    await table.waitFor({state:'visible'});assert.ok(await table.locator('tbody tr').count()>0);
@@ -83,7 +86,7 @@ try{
    await pageRoute(1,'');const moduleMenu=page.locator('.nx-module-actions').first();await moduleMenu.locator('summary').click();
    const moduleDialog=moduleMenu.locator('dialog');await moduleDialog.waitFor({state:'visible'});
    await moduleDialog.locator('[data-workflow=choose]').click();
-   await moduleDialog.waitFor({state:'hidden'});await modal.locator('#editForm').waitFor({state:'visible'});
+   await moduleDialog.waitFor({state:'hidden'});await modal.locator('#editForm').waitFor({state:'visible'});assert.match(await modal.locator('h2').first().innerText(),/Find Record/);
    await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});
    assert.deepEqual(errors,[],'Unhandled frontend errors at '+width);
    console.log('UI smoke passed at '+width+' × '+height);

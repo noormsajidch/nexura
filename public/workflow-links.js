@@ -153,7 +153,7 @@
  document.addEventListener('click',event=>{
   const target=event.target.closest('[data-workflow]');
   if(!target)return;
-  const [collection,key]=target.dataset.key.split(':');
+  const [collection,key]=(target.dataset.key||'').split(':');
   if(target.dataset.workflow==='open')openRecord(collection,key);
   if(!canEditWorkflow())return;
   if(target.dataset.workflow==='actions')showActions(collection,key);
