@@ -1,0 +1,390 @@
+/* NEXURA+ workspace design. This final, scoped layer normalizes the legacy
+   module styles without changing record visibility, data or report exports. */
+:root {
+ --nx-ink:#142438;
+ --nx-muted:#526477;
+ --nx-blue:#2457d6;
+ --nx-blue-dark:#1845b2;
+ --nx-teal:#0f766e;
+ --nx-canvas:#f1f5f9;
+ --nx-line:#dce4ed;
+ --nx-surface:#fff;
+ --nx-round:12px;
+ --nx-space:clamp(15px,2vw,24px);
+ --nx-sidebar-width:248px;
+ font-family:Inter,'Segoe UI',system-ui,-apple-system,sans-serif!important;
+ font-size:14px;
+ color:var(--nx-ink)!important;
+ background:var(--nx-canvas)!important;
+}
+html{scrollbar-gutter:stable}
+body{background:var(--nx-canvas)!important;line-height:1.5;min-height:100dvh}
+:where(#app,#modalBody,dialog) :is(p,li,dd){overflow-wrap:break-word}
+:where(#app,#modalBody,dialog) :is(h2,h3,h4){line-height:1.25;overflow-wrap:anywhere}
+body>header{
+ position:sticky;top:0;z-index:7;
+ display:flex;justify-content:space-between!important;align-items:center!important;
+ gap:14px!important;min-height:72px;
+ padding:12px max(20px,calc((100vw - 1580px)/2))!important;
+ background:#fff!important;border-bottom:1px solid var(--nx-line)!important;
+ box-shadow:0 1px 3px #14243808!important;
+}
+body>header .nx-brand{flex:1 1 360px;flex-wrap:nowrap;gap:12px!important;width:auto;min-width:0}
+body>header .nx-brand-lockup{max-width:none;min-width:0}
+body>header #nx-office-title{font-size:clamp(18px,2.2vw,25px)!important;line-height:1.25!important;font-weight:750!important;letter-spacing:-.025em!important}
+body>header .nx-account{flex:0 1 auto;justify-content:flex-end!important;gap:8px!important;min-width:0}
+body>header #nx-auth-email{
+ background:#f2f5fa!important;border:1px solid #e1e8f0!important;border-radius:9px!important;
+ padding:8px 12px!important;max-width:230px;font-size:13px!important;line-height:1.25;
+ text-align:start;color:var(--nx-ink)!important;overflow-wrap:anywhere
+}
+body>header #nx-logout,body>header #nx-menu-toggle{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ border-radius:9px!important;padding:8px 12px!important;font-weight:650;
+}
+body>header #nx-menu-toggle{flex:none;white-space:nowrap}
+body>header .nx-live-status{font-size:11px!important;min-width:0}
+.layout{max-width:1620px!important;padding:var(--nx-space)!important;gap:var(--nx-space)!important}
+body.nx-workspace-mode .layout{align-items:start}
+body.nx-workspace-mode #nav{
+ top:94px!important;padding:12px!important;border-radius:14px!important;
+ max-height:calc(100dvh - 114px);overflow:auto;overscroll-behavior:contain;align-content:start;
+ background:#11253e!important;box-shadow:0 4px 16px #122b4814;
+}
+body.nx-workspace-mode #nav button{
+ display:flex;align-items:center;text-align:start;gap:11px;
+ min-height:46px!important;padding:11px 13px!important;border-radius:8px!important;
+ line-height:1.3;font-size:13px!important;white-space:normal;overflow-wrap:break-word;
+ transition:background .12s ease,color .12s ease;
+}
+body.nx-workspace-mode #nav button .nx-nav-icon{width:19px;height:19px;min-width:19px;margin:0;color:#b6cbe2}
+body.nx-workspace-mode #nav button.active{background:#2457d6!important;color:white!important}
+body.nx-workspace-mode #nav button.active .nx-nav-icon{color:white}
+body.nx-workspace-mode #nav #nx-menu-toggle{
+ background:#1a334f!important;border:1px solid #38506b!important;
+ margin-bottom:12px;justify-content:flex-start;min-height:44px!important
+}
+@media(hover:hover){
+ body.nx-workspace-mode #nav button:not(.active):hover{background:#203b57!important;color:#fff!important}
+}
+#app,#modalBody,.panel,.stat,.nx-report,.nx-section-toolbar{min-inline-size:0}
+#app{min-height:calc(100dvh - 220px)}
+#app>.row:first-child,#app>.nx-module-header{padding:1px 0 10px!important;margin:0 0 8px;border-bottom:1px solid var(--nx-line)}
+#app>.row:first-child h2,#app>.nx-module-header h2{font-size:clamp(24px,3vw,32px)!important;font-weight:750!important;line-height:1.15!important;margin:0!important}
+#app .panel,#modalBody .panel,.layout>.panel{
+ padding:clamp(16px,2vw,25px)!important;margin:0 0 16px!important;
+ border-radius:var(--nx-round)!important;background:#fff!important;
+ border:1px solid var(--nx-line)!important;box-shadow:0 2px 5px #182c4a07!important;
+}
+#app .panel>h3:first-child,#modalBody .panel>h3:first-child{margin-top:0!important}
+#app h3,#modalBody h3,dialog h3{font-size:18px!important;font-weight:700!important;letter-spacing:-.015em!important;margin:6px 0 12px!important}
+#app h4,#modalBody h4,dialog h4{font-size:15px!important;font-weight:700!important;margin:12px 0 8px}
+#app .muted,#modalBody .muted,dialog .muted{color:var(--nx-muted)!important;font-size:13px!important}
+#app .stats{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:12px!important;margin:16px 0}
+#app .stats .stat{
+ position:relative;margin:0!important;padding:18px!important;border-radius:var(--nx-round)!important;
+ border:1px solid var(--nx-line)!important;box-shadow:0 1px 4px #14243806!important;background:#fff!important;
+}
+#app .stats .stat>span{font-size:13px;font-weight:600;color:var(--nx-muted);display:block}
+#app .stats .stat>strong{font-size:30px!important;letter-spacing:-.04em;line-height:1.2;margin-top:8px;color:var(--nx-ink)!important}
+#app #nx-dashboard-sync .nx-sync-panel{padding:18px!important;border-radius:var(--nx-round)!important;margin-bottom:16px}
+.nx-sync-heading{margin-bottom:12px!important}
+#app .nx-metrics{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))!important;gap:8px!important}
+#app .nx-metric{padding:12px 5px!important;border-radius:8px}
+#app .nx-metric strong{font-size:23px;line-height:1.15}
+#app .nx-metric span{font-size:11px!important}
+#app .nx-function-tiles,#modalBody .nx-function-tiles{
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,154px),1fr))!important;
+ gap:10px!important;margin:12px 0 20px!important;
+}
+#app .nx-function-tiles>.nx-function-tile,#modalBody .nx-function-tiles>.nx-function-tile{
+ min-height:80px!important;min-block-size:80px!important; padding:13px 12px!important;
+ align-items:center;gap:7px;justify-content:center;
+ background:#fff!important;color:#26425f!important;border:1px solid #d7e2ed!important;
+ border-radius:11px!important;font-size:13px!important;font-weight:650!important;line-height:1.3!important;
+ box-shadow:0 1px 4px #14243806;
+}
+#app .nx-function-tile>.nx-nav-icon,#modalBody .nx-function-tile>.nx-nav-icon{
+ width:23px;height:23px;min-width:23px;color:var(--nx-teal)
+}
+#app .nx-function-tiles>.nx-function-tile.active,#modalBody .nx-function-tiles>.nx-function-tile.active{
+ background:var(--nx-blue)!important;border-color:var(--nx-blue)!important;color:#fff!important;
+ box-shadow:0 3px 8px #2457d626
+}
+#app .nx-function-tile.active>.nx-nav-icon,#modalBody .nx-function-tile.active>.nx-nav-icon{color:inherit}
+#app .nx-function-heading,#app .nx-section-toolbar{
+ border:1px solid #d9e4ee;border-inline-start:3px solid var(--nx-teal);
+ background:#fff;border-radius:10px;color:var(--nx-ink)!important;
+ padding:12px 15px!important;line-height:1.3;box-shadow:0 1px 3px #14243806
+}
+#app .nx-section-toolbar>.nx-function-heading{padding:0!important;border:0;box-shadow:none}
+#app .nx-section-toolbar>.nx-function-heading,#app .nx-function-heading{font-size:18px!important;font-weight:700!important}
+#app .nx-section-actions{align-items:center;gap:8px}
+#app .tabs:not(.nx-function-tiles){gap:8px!important}
+#app .tabs:not(.nx-function-tiles)>button{min-height:42px!important;padding:9px 12px!important}
+
+/* A single control vocabulary: compact, legible buttons with consistent icons
+   and state feedback; no movement on hover that shifts touch targets. */
+:where(#app,#modalBody,dialog,.layout,body>header) button:not(.link):not(.nx-function-tile),
+:where(#app,#modalBody,dialog) .nx-report-menu>summary,
+:where(#app,#modalBody,dialog) .nx-module-actions>summary{
+ box-sizing:border-box;min-height:42px!important;max-width:100%;
+ font-family:inherit;font-size:13px!important;font-weight:650!important;line-height:1.3;
+ border-radius:8px!important;padding:9px 13px!important;
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ white-space:normal;overflow-wrap:normal;word-break:normal;
+ text-align:center;transition:background-color .12s,border-color .12s,box-shadow .12s;
+ transform:none!important;-webkit-tap-highlight-color:transparent;
+}
+:where(#app,#modalBody,dialog,.layout) button.primary{
+ background:var(--nx-blue)!important;color:#fff!important;border:1px solid var(--nx-blue)!important;
+ box-shadow:0 1px 2px #14243810
+}
+:where(#app,#modalBody,dialog,.layout) button.secondary{
+ background:#f4f7fb!important;color:#27425e!important;border:1px solid #d7e1ec!important
+}
+:where(#app,#modalBody,dialog,.layout) button.danger{
+ background:#fff5f4!important;color:#a52626!important;border:1px solid #efc6c2!important
+}
+:where(#app,#modalBody,dialog) button>.nx-nav-icon{width:17px;height:17px;min-width:17px;flex:0 0 17px;margin:0;color:currentColor}
+button:disabled{opacity:.5!important;cursor:not-allowed!important;box-shadow:none!important}
+@media(hover:hover){
+ :where(#app,#modalBody,dialog,.layout) button.primary:not(:disabled):hover{background:var(--nx-blue-dark)!important}
+ :where(#app,#modalBody,dialog,.layout) button.secondary:not(:disabled):hover{background:#e8f0fa!important;border-color:#b9cde1!important}
+ :where(#app,#modalBody,dialog,.layout) button.danger:not(:disabled):hover{background:#fee7e5!important}
+}
+:where(#app,#modalBody,dialog) :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=hidden]){
+ max-width:100%;min-width:0;border:1px solid #cbd6e2!important;border-radius:8px!important;
+ background:#fff!important;font-family:inherit;font-size:14px!important;line-height:1.4;color:var(--nx-ink)!important;
+ padding:10px 12px!important;min-height:44px!important;box-shadow:none!important;
+}
+:where(#app,#modalBody,dialog) :is(input,select,textarea):focus{
+ border-color:#6389e4!important;box-shadow:0 0 0 3px #2457d618!important;
+}
+:where(#app,#modalBody,dialog) input[readonly]{background:#f3f6f9!important;color:#475569!important}
+:where(#app,#modalBody,dialog) input[type=file]{padding:8px!important;max-inline-size:100%;overflow:hidden}
+:where(#app,#modalBody,dialog) textarea{min-height:92px!important;resize:vertical}
+:where(#app,#modalBody,dialog) label{font-size:13px!important;line-height:1.45;font-weight:650!important;color:#3e5269!important;margin:8px 0 5px!important;letter-spacing:0!important}
+:where(#app,#modalBody,dialog) .grid{gap:13px 18px!important;min-width:0;align-items:start}
+:where(#app,#modalBody,dialog) .grid>*{min-width:0}
+:where(#app,#modalBody,dialog) fieldset{min-width:0;margin:16px 0!important;padding:14px!important;border:1px solid #d9e4ee!important;border-radius:10px!important;background:#f8fafc!important}
+:where(#app,#modalBody,dialog) legend{font-size:14px;font-weight:700;padding:0 6px;color:#203c59}
+:where(#app,#modalBody,dialog) .row{gap:9px!important;min-width:0;align-items:center}
+:where(#app,#modalBody,dialog) .row>*{min-width:0}
+:where(#app,#modalBody,dialog) .row:has(>label,>input,>select){align-items:flex-end}
+:where(#app,#modalBody,dialog) .row>label{flex:1 1 145px;min-width:0}
+:where(#app,#modalBody,dialog) .row>input:not([type=checkbox]),:where(#app,#modalBody,dialog) .row>select{flex:1 1 150px;min-width:0;width:auto}
+:where(#app,#modalBody,dialog) .hint{border-inline-start:3px solid #5682d4!important;border-radius:8px!important;background:#eef4fd!important;color:#314c6a;line-height:1.55}
+:where(#app,#modalBody,dialog) details:not(.nx-report-menu):not(.nx-module-actions){
+ min-width:0;border-radius:10px!important;border:1px solid #dce5ee!important;background:#fff!important;
+ padding:11px 13px!important;margin:10px 0!important;box-shadow:none!important;
+}
+:where(#app,#modalBody,dialog) details>summary{
+ font-weight:650!important;font-size:14px!important;line-height:1.4;
+ color:#254360!important;overflow-wrap:break-word;cursor:pointer
+}
+:where(#app,#modalBody,dialog) details[open]:not(.nx-report-menu):not(.nx-module-actions)>summary{margin-bottom:10px}
+:where(#app,#modalBody,dialog) summary>.nx-nav-icon{width:17px;height:17px;min-width:17px;vertical-align:-3px;color:var(--nx-teal)}
+:where(#app,#modalBody,dialog) .nx-profile-primary-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));align-items:stretch;gap:9px;margin:16px 0}
+:where(#app,#modalBody,dialog) .nx-profile-primary-actions>button,
+:where(#app,#modalBody,dialog) .nx-profile-primary-actions>#nx-staff-add>.nx-profile-add-trigger{width:100%;height:100%;min-height:44px!important}
+#nx-staff-add:empty{display:none}
+.nx-staff-hero{padding:16px!important;background:#f4f8fd;border:1px solid #e0e9f2;border-radius:12px}
+.nx-staff-hero h2{margin:9px 0 5px!important;font-size:22px!important}
+.nx-staff-identifiers{gap:10px!important}
+.nx-staff-identifiers>div{background:#f8fafc;border:1px solid #e0e8f0;border-radius:8px;padding:11px}
+.nx-staff-identifiers>div strong{font-weight:650}
+.nx-staff-linked-row{align-items:center;gap:9px!important}
+.nx-staff-linked-row>span{flex:1 1 180px;min-width:0}
+.nx-profile-history,.scroll,.nx-record-results,.nx-column-values,.nx-report-output{overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#b9c8d9 transparent}
+.nx-profile-history{max-height:24rem;overflow:auto}
+.nx-record-results{border-radius:9px;box-shadow:0 10px 28px #1b334d1b}
+.nx-ytd-card{padding:13px!important;border-radius:10px}
+.nx-ytd-card h4{margin:0 0 10px!important}
+
+/* Tables retain existing column/report controls. Non-card tables scroll
+   inside the data surface, not the document. */
+:is(#app,#modalBody,dialog) .scroll{
+ max-inline-size:100%;min-width:0;margin:10px 0 14px;overflow-x:auto;
+ border:1px solid #dce5ee!important;border-radius:10px!important;background:#fff!important;
+}
+:is(#app,#modalBody,dialog) .scroll>table{border-spacing:0;border-collapse:separate!important;min-width:100%;width:100%;table-layout:auto}
+:is(#app,#modalBody,dialog) .scroll th{
+ text-transform:none!important;letter-spacing:0!important;font-size:12px!important;
+ font-weight:700!important;background:#edf2f8!important;color:#334d69!important;
+ padding:11px 12px!important;white-space:nowrap;border-bottom:1px solid #d5e0ec;
+ text-align:start!important;
+}
+:is(#app,#modalBody,dialog) .scroll td{
+ background:transparent;vertical-align:middle!important;padding:11px 12px!important;
+ font-size:13px!important;line-height:1.5;color:#22374f!important;
+ border-bottom:1px solid #e6edf4!important;overflow-wrap:break-word;word-break:normal;
+ text-align:start!important
+}
+:is(#app,#modalBody,dialog) .scroll tbody tr:nth-child(even){background:#f8fafc}
+:is(#app,#modalBody,dialog) .scroll tbody tr:last-child td{border-bottom:0!important}
+:is(#app,#modalBody,dialog) .scroll td.empty{text-align:center!important;padding:24px!important;color:#64748b!important}
+:is(#app,#modalBody,dialog) .scroll .nx-column-trigger{
+ font-size:12px!important;min-height:34px!important;min-width:0!important;white-space:nowrap!important;
+ border:0!important;background:transparent!important;padding:3px 0!important;color:inherit!important;
+}
+:is(#app,#modalBody,dialog) .scroll td[data-nx-action-cell] .nx-row-actions{gap:6px;align-items:center}
+:is(#app,#modalBody,dialog) .scroll td button{min-height:36px!important;padding:7px 10px!important;font-size:12px!important;margin:2px 0!important}
+@media screen and (min-width:768px){
+ :is(#app,#modalBody,dialog) .scroll>table[data-nx-expanded]{width:max-content;min-width:100%;table-layout:auto}
+ :is(#app,#modalBody,dialog) .scroll td:is([data-nx-action-cell],:has(>button),:has(>.nx-row-actions)){white-space:nowrap;min-width:max-content;width:max-content;vertical-align:middle!important}
+ :is(#app,#modalBody,dialog) .scroll td button{min-width:max-content;white-space:nowrap!important;word-break:normal!important;overflow-wrap:normal!important}
+ :is(#app,#modalBody,dialog) .scroll>table:not([data-nx-expanded]){min-width:560px}
+}
+/* The existing report menus keep their original controls, but open a separate
+   native dialog; neither the toolbar nor the underlying table grows. */
+:is(#app,#modalBody,dialog) .nx-report{
+ padding:12px!important;border-color:#dce5ee!important;border-radius:10px!important;
+ margin:12px 0 10px!important;box-shadow:none;background:#fff;
+}
+:is(#app,#modalBody,dialog) .nx-report-toolbar{gap:8px!important;align-items:center!important}
+:is(#app,#modalBody,dialog) .nx-report-toolbar>.nx-report-search-field{
+ flex:1 1 240px!important;min-width:0!important;width:auto!important
+}
+:is(#app,#modalBody,dialog) .nx-report-menu,
+:is(#app,#modalBody,dialog) .nx-module-actions,
+:is(#app,#modalBody,dialog) .nx-report-toolbar>.nx-report-menu[open][data-nx-overlay-menu],
+:is(#app,#modalBody,dialog) .nx-global-search-controls>.nx-report-menu[open][data-nx-overlay-menu]{
+ flex:0 1 auto!important;grid-column:auto!important;padding:0!important;margin:0!important;
+ min-width:0!important;max-width:100%;border:0!important;background:transparent!important;box-shadow:none!important
+}
+:is(#app,#modalBody,dialog) .nx-report-menu>summary,
+:is(#app,#modalBody,dialog) .nx-module-actions>summary{
+ list-style:none;background:#edf2f8!important;color:#2b4663!important;border:1px solid #d9e3ee!important;
+ box-shadow:none!important;min-width:0!important;width:auto!important;max-width:100%;padding:9px 12px!important;
+}
+:is(#app,#modalBody,dialog) .nx-report-menu>summary::-webkit-details-marker,
+:is(#app,#modalBody,dialog) .nx-module-actions>summary::-webkit-details-marker{display:none}
+:is(#app,#modalBody,dialog) .nx-module-actions>summary::after{content:'›';font-size:17px;margin-inline-start:4px}
+:is(#app,#modalBody,dialog) .nx-report-menu[open]>summary,
+:is(#app,#modalBody,dialog) .nx-module-actions[open]>summary{width:auto!important}
+:is(#app,#modalBody,dialog) .nx-report-menu>summary>.nx-nav-icon{color:currentColor}
+:is(#app,#modalBody,dialog) dialog.nx-action-dialog .nx-report-actions,:is(#app,#modalBody,dialog) dialog.nx-action-dialog .nx-module-action-list{
+ position:static!important;inset:auto!important;width:100%!important;min-width:0!important;max-width:none!important;
+ max-height:none!important;height:auto!important;overflow:visible!important;
+ padding:0!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;
+}
+:is(#app,#modalBody,dialog) dialog.nx-action-dialog .nx-report-actions>details{padding:10px 12px!important;margin:8px 0!important;border:1px solid #dce5ee!important;background:#fff!important}
+.nx-action-dialog .nx-report-actions>details>summary{padding:3px!important;font-size:14px!important;min-height:30px}
+.nx-action-dialog .nx-report-actions details[open]{background:#f8fafc!important}
+.nx-action-dialog .nx-report-actions button{white-space:normal!important;margin:3px 3px 3px 0!important;max-width:100%!important;min-height:40px!important}
+.nx-action-dialog .nx-report-actions label:not(:has(input[type=checkbox])){display:block!important;padding:0!important}
+.nx-action-dialog .nx-report-actions label:has(input[type=checkbox]){display:flex!important;align-items:center;gap:9px;padding:4px!important}
+.nx-action-dialog .nx-report-actions input,.nx-action-dialog .nx-report-actions select{max-width:100%!important}
+.nx-action-dialog .nx-report-actions .nx-report-order button{min-width:38px}
+.nx-action-dialog .nx-module-action-list button{text-align:start;justify-content:flex-start;margin:6px 0!important;width:100%}
+
+/* Independent screen scrolling and keyboard-safe dialog surfaces. */
+html.nx-overlay-open{overflow:hidden!important;overscroll-behavior:none!important}
+html.nx-overlay-open body{overflow:hidden!important;overscroll-behavior:none!important}
+#modal{z-index:1000;background:#0b162b91!important;backdrop-filter:none!important;padding:14px;isolation:isolate}
+#modal>.inside{
+ --nx-dialog-padding:clamp(16px,2.5vw,26px);
+ padding:var(--nx-dialog-padding)!important;
+ width:min(880px,100%)!important;max-height:100%!important;
+ border:1px solid #dce5ee!important;border-radius:16px!important;
+ box-shadow:0 20px 65px #0b162b40!important;
+ overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;
+}
+dialog[open]{--nx-dialog-padding:20px;box-sizing:border-box;padding:var(--nx-dialog-padding)!important;
+ border:1px solid #dce5ee!important;border-radius:15px!important;background:#fff!important;
+ color:var(--nx-ink);box-shadow:0 18px 52px #0b162b36!important;overscroll-behavior:contain;scrollbar-gutter:stable;
+}
+dialog[open]::backdrop{background:#0b162b91}
+dialog.nx-action-dialog{width:min(580px,calc(100vw - 28px))}
+dialog.nx-profile-add-dialog{width:min(560px,calc(100vw - 28px))}
+#modalBody>.nx-dialog-heading,dialog>.nx-dialog-heading,.nx-profile-add-dialog>.nx-profile-add-heading{
+ display:flex;align-items:center!important;justify-content:space-between!important;gap:10px!important;
+ position:sticky;top:calc(-1 * var(--nx-dialog-padding,20px));z-index:9;
+ margin:calc(-1 * var(--nx-dialog-padding,20px)) calc(-1 * var(--nx-dialog-padding,20px)) 16px!important;
+ padding:13px var(--nx-dialog-padding,20px)!important;
+ background:#fff!important;border-bottom:1px solid #dce5ee;
+}
+#modalBody>.nx-dialog-heading>h2,dialog>.nx-dialog-heading>h2,.nx-profile-add-heading>h2{
+ min-width:0;flex:1 1 auto;font-size:20px!important;font-weight:750!important;margin:0!important;line-height:1.25!important;
+}
+#modalBody .nx-dialog-heading>#closeModal,dialog .nx-overlay-close,.nx-profile-add-heading>button{
+ display:inline-flex!important;align-items:center;justify-content:center;position:static!important;
+ flex:0 0 40px;width:40px!important;height:40px!important;min-height:40px!important;min-width:40px!important;
+ padding:0!important;float:none;color:#344e68!important;font-size:23px!important;font-weight:500!important;
+ background:#f0f4f8!important;border:1px solid #dce4ed!important;border-radius:8px!important;
+}
+.nx-profile-add-dialog .nx-profile-add-group{background:#f8fafc!important;padding:10px 12px!important}
+.nx-profile-add-dialog .nx-profile-add-group>summary{min-height:30px}
+.nx-profile-add-dialog .nx-profile-add-group>button{
+ display:flex!important;justify-content:flex-start!important;width:100%!important;height:auto!important;
+ background:#fff!important;text-align:start;min-height:44px!important;
+}
+#modalBody form>.row:last-child:has(>button[type=submit]){
+ border-top:1px solid #dce4ed;margin:18px 0 0;padding-top:14px;
+ justify-content:flex-end;align-items:center;
+}
+#modalBody form>.row:last-child>button[type=submit]{min-width:112px}
+#nx-brand-footer{margin-top:16px!important;padding:20px 12px!important;border-top:1px solid #dce5ee!important;opacity:.95}
+
+@media(max-width:800px){
+ body>header{padding:10px 12px!important;gap:8px!important;flex-wrap:wrap!important;min-height:0}
+ body>header .nx-brand{flex:1 1 100%;width:100%;gap:9px!important}
+ body>header .nx-account{flex:1 1 100%;justify-content:flex-start!important;flex-wrap:wrap;gap:7px!important}
+ body>header #nx-auth-email{max-width:100%;flex:1 1 115px;min-height:38px!important;padding:7px 9px!important}
+ body>header #nx-logout{min-height:38px!important;padding:7px 10px!important}
+ body>header #nx-menu-toggle{min-height:40px!important;padding:7px 10px!important}
+ body.nx-workspace-mode #nav{top:0!important;bottom:0;max-height:100dvh;z-index:1001;max-width:85vw;border-radius:0 14px 14px 0!important}
+ body.nx-workspace-mode.nx-sidebar-open .nx-sidebar-shade{z-index:1000}
+ body.nx-workspace-mode .layout{padding:14px!important;gap:14px!important}
+ #app{min-height:calc(100dvh - 235px)}
+ #app>.row:first-child h2,#app>.nx-module-header h2{font-size:25px!important}
+ #app .stats{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important}
+ #app .stats .stat{padding:13px!important}
+ #app .stats .stat>strong{font-size:26px!important}
+ #app .nx-metrics{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+ #app .nx-function-tiles,#modalBody .nx-function-tiles{
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;margin:10px 0 15px!important
+ }
+ #app .nx-function-tiles>.nx-function-tile,#modalBody .nx-function-tiles>.nx-function-tile{min-block-size:76px!important;min-height:76px!important;padding:10px 8px!important;font-size:13px!important}
+ #app .nx-module-header>.row{flex:0 1 auto;justify-content:flex-end}
+ #app .nx-section-toolbar{padding:12px!important}
+ :is(#app,#modalBody,dialog) .nx-report-toolbar>.nx-report-search-field{grid-column:1/-1;width:100%!important}
+ :is(#app,#modalBody,dialog) .nx-report-toolbar>.nx-report-menu{align-self:stretch}
+ :is(#app,#modalBody,dialog) .nx-report-toolbar>.nx-report-menu>summary{display:flex!important;width:100%!important;height:100%}
+ :where(#app,#modalBody,dialog) :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=hidden]){font-size:16px!important}
+ #modal{padding:8px}
+ #modal>.inside{--nx-dialog-padding:15px;border-radius:12px!important;padding:var(--nx-dialog-padding)!important}
+ dialog[open]{--nx-dialog-padding:15px;border-radius:12px!important;padding:var(--nx-dialog-padding)!important}
+ #modalBody>.nx-dialog-heading,dialog>.nx-dialog-heading,.nx-profile-add-dialog>.nx-profile-add-heading{padding:10px var(--nx-dialog-padding)!important;margin-bottom:13px!important}
+ #modalBody>.nx-dialog-heading>h2,dialog>.nx-dialog-heading>h2,.nx-profile-add-heading>h2{font-size:18px!important}
+ #modalBody form>.row:last-child:has(>button[type=submit])>button{flex:1 1 130px}
+ .nx-staff-identifiers>div{padding:9px}
+}
+@media screen and (max-width:767px){
+ :is(#app,#modalBody,dialog) .scroll:has(>table.nx-mobile-cards){border:0!important;background:transparent!important;overflow:visible!important}
+ :is(#app,#modalBody,dialog) table.nx-mobile-cards>tbody>tr:not([hidden]){
+  background:#fff;border:1px solid #dce4ed;border-radius:11px;
+  padding:10px 12px;gap:0 12px;margin-bottom:9px;box-shadow:0 1px 3px #14243808;
+ }
+ :is(#app,#modalBody,dialog) table.nx-mobile-cards>tbody>tr>td{
+  padding:7px 0!important;border-bottom:1px solid #eef2f6!important;font-size:13px!important;
+  line-height:1.45;min-width:0!important;overflow-wrap:anywhere;white-space:normal!important;
+ }
+ :is(#app,#modalBody,dialog) table.nx-mobile-cards td[data-nx-label]::before{color:#506477;font-size:11px;font-weight:650;line-height:1.35;text-transform:none;margin-bottom:4px}
+ :is(#app,#modalBody,dialog) table.nx-mobile-cards td.nx-mobile-actions{
+  padding-top:9px!important;border:0!important;gap:7px;align-items:stretch;justify-content:flex-start;
+ }
+ :is(#app,#modalBody,dialog) table.nx-mobile-cards td.nx-mobile-actions button{flex:1 1 115px;min-height:42px!important;white-space:normal!important;min-width:0!important}
+ :is(#app,#modalBody,dialog) .scroll>table:not(.nx-mobile-cards){min-width:560px}
+ #modalBody .nx-ytd-team .scroll{overflow-x:auto}
+ #modalBody .nx-profile-primary-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:360px){
+ body.nx-workspace-mode .layout{padding:10px!important}
+ #app .nx-function-tiles,#modalBody .nx-function-tiles{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #app .nx-function-tiles>.nx-function-tile{font-size:12px!important}
+ #modalBody .nx-profile-primary-actions{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation-duration:.01ms!important}}
+@media print{body>header,#nav,.nx-sidebar-shade,.nx-action-dialog,.nx-profile-add-dialog,#nx-brand-footer{display:none!important}html.nx-overlay-open,html.nx-overlay-open body{overflow:visible!important}}

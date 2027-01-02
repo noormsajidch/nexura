@@ -10,8 +10,8 @@
 
   const installed = new WeakSet();
   function collapseMenu(menu){menu.querySelectorAll("details[open]").forEach(d=>d.open=false);menu.open=false;}
-  document.addEventListener("pointerdown",e=>{for(const menu of app.querySelectorAll(".nx-report-menu[open]"))if(!menu.contains(e.target))collapseMenu(menu);},true);
-  document.addEventListener("keydown",e=>{if(e.key==="Escape")for(const menu of app.querySelectorAll(".nx-report-menu[open]"))collapseMenu(menu);});
+  document.addEventListener("pointerdown",e=>{for(const menu of app.querySelectorAll(".nx-report-menu[open]"))if(!menu.dataset.nxOverlayMenu&&!menu.contains(e.target))collapseMenu(menu);},true);
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!document.querySelector("dialog[open]"))for(const menu of app.querySelectorAll(".nx-report-menu[open]"))collapseMenu(menu);});
   document.addEventListener("toggle",e=>{if(e.target.matches?.(".nx-report-menu")&&!e.target.open)e.target.querySelectorAll("details[open]").forEach(d=>d.open=false);},true);
   const STORE = nxAccount.key('reportSettings');
 

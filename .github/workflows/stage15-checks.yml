@@ -20,3 +20,17 @@ jobs:
         run: find public -name '*.js' -print0 | xargs -0 -n 1 node --check
       - name: Run session regression tests
         run: node --test tests/*.test.mjs
+  ui-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser test dependency
+        run: npm install --no-save --no-package-lock playwright@1.62.1
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Test responsive layouts and isolated overlay scrolling
+        run: node tests/ui-browser.mjs
