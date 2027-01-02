@@ -50,3 +50,8 @@ test('Find Record opens without an existing record key',async()=>{
  assert.match(js,/\(target\.dataset\.key\|\|''\)\.split\(':'\)/);
  assert.match(js,/target\.dataset\.workflow==='choose'\)showRecords\(\)/);
 });
+
+test('sidebar module buttons align icons and text to the start of each row',async()=>{
+ const css=await read('workspace-design.css');
+ assert.match(css,/body\.nx-workspace-mode #nav button\{[^}]*justify-content:flex-start[^}]*text-align:start/s);
+});

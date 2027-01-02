@@ -38,6 +38,24 @@ try{
     assert.ok(metrics.scroll<=metrics.width+2,width+' '+label+' overflow '+JSON.stringify(metrics));
    };
    await pageRoute(6,'Dashboard');await fit('dashboard');
+   await page.waitForFunction(()=>document.body.classList.contains('nx-workspace-mode'));
+   const navToggle=page.locator('#nx-menu-toggle');
+   if(await navToggle.getAttribute('aria-expanded')!=='true')await navToggle.click();
+   const navIcons=page.locator('#nav [data-tile]:visible > .nx-nav-icon');
+   await navIcons.first().waitFor({state:'visible'});
+   const iconPositions=await navIcons.evaluateAll(icons=>icons.map(icon=>({
+    iconLeft:icon.getBoundingClientRect().left,
+    buttonLeft:icon.parentElement.getBoundingClientRect().left,
+    justification:getComputedStyle(icon.parentElement).justifyContent
+   })));
+   assert.ok(iconPositions.length>=6,'Expected sidebar module icons');
+   for(const item of iconPositions){
+    assert.equal(item.justification,'flex-start','Sidebar buttons must be start-aligned');
+    assert.ok(Math.abs(item.iconLeft-iconPositions[0].iconLeft)<=1,'Sidebar icons must share the same left edge');
+    assert.ok(Math.abs((item.iconLeft-item.buttonLeft)-(iconPositions[0].iconLeft-iconPositions[0].buttonLeft))<=1,'Sidebar padding must be consistent');
+   }
+   if(width<=800)await navToggle.click();
+
    for(const [t,b] of [[0,'Diary / Tasks'],[2,'Expected Client/ Customer'],[3,'Cashbooks'],[4,'File Records'],[5,null]]){
     await pageRoute(t,b);await fit('module '+t);
    }
