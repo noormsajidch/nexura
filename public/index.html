@@ -165,10 +165,10 @@ body.nx-session-locked #modal {
 <script src="workspace-performance.js?v=fusion-performance-1"></script>
 <script src="workspace-guard.js?v=tile-toggle-channel-1"></script>
 <script src="workspace-overlays.js?v=design-1"></script>
-<script src="custom-fields.js?v=1"></script>
+<script src="custom-fields.js?v=direct-workflow-1"></script>
 <script src="record-columns.js?v=cheque-clearance-1"></script>
 <script src="premium-reminders.js?v=quick-actions-1"></script>
-<script src="app.js?v=cheque-clearance-1"></script>
+<script src="app.js?v=direct-workflow-1"></script>
 <script src="workspace-ui.js?v=credit-cutoff-2"></script>
 <script src="task-sync.js?v=nx-19-conflict"></script>
 <script src="policy-records-stage2.js?v=credit-cutoff-2"></script>
@@ -184,29 +184,29 @@ body.nx-session-locked #modal {
 <!-- NEXURA_STAGE16_REVIEW -->
 <script src="task-sync-v2.js?v=16"></script>
 <script src="task-upload-engine.js?v=nx-17"></script>
-<script src="cloud-files.js?v=team-scope-2"></script>
-<script src="record-cloud-sync.js?v=live-workspace-1"></script>
-<script src="task-sync-review.js?v=live-workspace-1"></script>
+<script src="cloud-files.js?v=direct-workflow-1"></script>
+<script src="record-cloud-sync.js?v=direct-workflow-1"></script>
+<script src="task-sync-review.js?v=direct-workflow-1"></script>
 <script src="sync-panel.js?v=team-scope-1"></script>
 <script src="dashboard-ui.js?v=fusion-performance-1"></script>
 <script src="business-reset.js?v=nexura-plus-1"></script>
 <script src="mobile-record-cards.js?v=balanced-action-cards-1"></script>
-<script src="account-management.js?v=login-transfer-2"></script>
-<script src="report-identity.js?v=fusion-performance-1"></script>
-<script src="office-tools.js?v=live-workspace-1"></script>
-<script src="global-search.js?v=live-workspace-1"></script>
+<script src="account-management.js?v=direct-workflow-1"></script>
+<script src="report-identity.js?v=direct-workflow-1"></script>
+<script src="office-tools.js?v=direct-workflow-1"></script>
+<script src="global-search.js?v=direct-workflow-1"></script>
 <script src="staff-profile.js?v=ytd-overlays-1"></script>
 <script src="ratebook-engine.js?v=direct-age-cheque-1"></script>
-<script src="client-profile.js?v=cheque-clearance-1"></script>
+<script src="client-profile.js?v=direct-workflow-1"></script>
 <script src="navigation-history.js?v=tile-toggle-channel-1"></script>
-<script src="reference-library.js?v=all-fields-1"></script>
+<script src="reference-library.js?v=direct-workflow-1"></script>
 <script src="guest-inbox.js?v=all-fields-1"></script>
 <script src="navigation-icons.js?v=design-1"></script>
 <script src="office-operations.js?v=balanced-action-cards-1"></script>
 <script src="finance-overview.js?v=1"></script>
 <script src="daily-todo-reminder.js?v=quick-actions-1"></script>
 <dialog id="nx-manual-dialog" aria-labelledby="nx-manual-title"></dialog>
-<script src="user-manual.js?v=live-workspace-1"></script>
+<script src="user-manual.js?v=direct-workflow-1"></script>
 <script>
 // NEXURA+ Security Patch 05
 (function () {
@@ -382,11 +382,12 @@ body.nx-session-locked #modal {
 
       if (!document.hidden &&
           navigator.onLine && pageActive) {
+        const reconnecting=document.body.classList.contains("nx-session-locked");
         document.body.classList.remove(
           "nx-session-locked"
         );
         if(roleChanged)render();
-        if(!["viewer","unlinked"].includes(role)&&(firstVerified||scopeChanged||data.syncVersion!==lastSyncVersion||window.NexuraRecordSync?.retryDue()||window.NexuraTaskReview?.retryDue?.()||Date.now()-lastBackgroundSync>=(data.syncVersion?300000:120000))){
+        if(!["viewer","unlinked"].includes(role)&&(firstVerified||scopeChanged||reconnecting||data.syncVersion!==lastSyncVersion||window.NexuraRecordSync?.retryDue()||window.NexuraTaskReview?.retryDue?.()||Date.now()-lastBackgroundSync>=(data.syncVersion?300000:120000))){
           lastBackgroundSync=Date.now();lastSyncVersion=data.syncVersion;
           setTimeout(()=>{if(document.body.classList.contains("nx-session-locked"))return;
             for(const engine of [window.NexuraTaskReview,window.NexuraRecordSync])Promise.resolve().then(()=>engine?.refresh()).catch(error=>console.error("Sync check:",error));
@@ -529,7 +530,6 @@ body.nx-session-locked #modal {
 </script>
 
 
-<script src="workflow-links.js?v=action-dialog-1"></script>
 <script src="workspace-shortcuts.js?v=nexura-plus-1"></script>
 <script src="record-picker.js?v=fusion-performance-1"></script>
 </body>

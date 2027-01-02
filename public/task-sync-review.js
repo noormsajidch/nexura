@@ -276,8 +276,22 @@
     finally{busy=false;const recover=recoveryRequested;recoveryRequested=false;refresh(recover);}
   }
 
+  function isConfirmed(collection,id){const task=db.tasks.find(t=>t.id===id),base=nxAccount.read('taskRevisions',{})[id];return Boolean(collection==='tasks'&&task&&base&&equal(task,base.task)&&!nxAccount.read('taskQueue',{})[id]);}
+  async function waitForRecord(collection,id){
+    if(collection!=='tasks'||!active())return false;
+    const confirmed=()=>isConfirmed(collection,id);
+    if(confirmed())return true;
+    void refresh();
+    const deadline=Date.now()+30000;
+    while(active()&&Date.now()<deadline){
+      if(confirmed())return true;
+      if(!busy&&!refreshRequested)return false;
+      await new Promise(resolve=>setTimeout(resolve,150));
+    }
+    return false;
+  }
   window.NexuraTaskReview=
-    Object.freeze({compare,refresh,clear,syncResult:()=>lastResult,retryDue:()=>!busy&&retryAt>0&&Date.now()>=retryAt,isBusy:()=>busy||recoveryRequested});
+    Object.freeze({compare,refresh,clear,isConfirmed,waitForRecord,syncResult:()=>lastResult,retryDue:()=>!busy&&retryAt>0&&Date.now()>=retryAt,isBusy:()=>busy||recoveryRequested});
 
 
 })();
