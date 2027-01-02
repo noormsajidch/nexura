@@ -155,7 +155,7 @@ function editor(old){
 }
 async function changeDef(d,patch){
  if(!canManage(d))return;
- try{await window.NexuraRecordSync.saveCustomDefinition({...d,...patch,updatedAt:new Date().toISOString()},d);nxShowSuccess('Custom field settings saved to D1.');render();}catch(e){alert(e.message);}
+ try{await window.NexuraRecordSync.saveCustomDefinition({...d,...patch,updatedAt:new Date().toISOString()},d);nxShowSuccess('Saved');render();}catch(e){alert(e.message);}
 }
 function renderDesigner(){
  const host=$('#nx-custom-field-designer');if(!host)return;

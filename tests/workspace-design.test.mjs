@@ -45,10 +45,11 @@ test('Add Details already has an icon; shared icon decorator does not duplicate 
  assert.match(icons,/:scope > \.nx-add-detail-icon/);
 });
 
-test('Find Record opens without an existing record key',async()=>{
- const js=await read('workflow-links.js');
- assert.match(js,/\(target\.dataset\.key\|\|''\)\.split\(':'\)/);
- assert.match(js,/target\.dataset\.workflow==='choose'\)showRecords\(\)/);
+test('Dashboard search is the only global record finder; legacy manual connections are retained as data',async()=>{
+ const [js,html]=await Promise.all(['app.js','index.html'].map(read));
+ assert.doesNotMatch(js,/Find \/ Related Records|data-workflow="actions"/);
+ assert.doesNotMatch(html,/src="workflow-links\.js/);
+ assert.match(js,/workflowLinks:\[\]/);
 });
 
 test('sidebar module buttons align icons and text to the start of each row',async()=>{

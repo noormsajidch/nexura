@@ -13,8 +13,9 @@ async function request(body,path='/api/admin/accounts'){
  const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Account request failed');return d;
 }
 async function load(){
- const host=document.getElementById('nx-account-management');if(!host)return;
+ const host=document.getElementById('nx-account-management');if(!host||host.dataset.loading==='true')return;
  if(document.body.dataset.nxRole!=='super_admin'){host.textContent='Super Admin access required.';return;}
+ host.dataset.loading='true';
  try{
  const result=await request();const linked=await request(null,delegation);if(!host.isConnected)return;
  const archived=host.dataset.archived==='true';
@@ -42,7 +43,7 @@ async function load(){
  if(status==='active'&&u.office_role&&u.role!=='viewer')row.append(button('Assign Office Work',()=>assign(u)));
  }host.append(row);
  }
- }catch(e){host.textContent=e.message;}
+ }catch(e){host.textContent=e.message;host.append(button('Retry',load));}finally{delete host.dataset.loading;}
 }
 const officeRoles={'':'No office assignments',assistant:'Office Assistant',representative:'Office Representative'};
 const kinds={dispatch:'Head Office Dispatch',task:'Task',policy:'Policy Issue'};
@@ -152,6 +153,6 @@ async function loadAssignments(){
   }
  }catch(error){host.textContent=error.message;}
 }
-window.NexuraOfficeAccounts=Object.freeze({loadAssignments});
+window.NexuraOfficeAccounts=Object.freeze({loadAssignments,loadAccounts:load});
 app.addEventListener('click',e=>{if(e.target.closest('#nx-load-accounts'))load();});
 })();

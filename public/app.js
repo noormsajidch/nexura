@@ -88,7 +88,8 @@ function nxStoreTaskHistory(task,history){
  }
 }
 function nxTaskUpcoming(t){if(!t.repeatUnit||t.repeatUnit==='none'||!t.due)return true;return t.due<=nxRepeatNext(nxLocalDate(),'months',1);}
-let nxSaveSyncTimer;
+let nxSaveSyncTimer,nxAttachmentUploading=0;
+const nxSaveNotice=new Map();
 function save(createdTaskId=null) {
   cleanupCompletedTasks();
   if(window.NexuraTeamAccess)for(const t of db.tasks)if(!t.staff)t.staff=get('customers',t.customer)?.staff||get('policies',t.policy)?.staff||window.NexuraTeamAccess.staffId;
@@ -97,12 +98,19 @@ function save(createdTaskId=null) {
     const previous=JSON.parse((nxAccount.cache||localStorage).getItem(KEY)||'{}');
     (nxAccount.cache||localStorage).setItem(KEY,JSON.stringify(db));
     try{window.NexuraRecordSync?.approveNew(previous,db);}catch(e){console.error('Sync approval:',e);}
+    if(nxAccount.teamVersion){
+     for(const [collection,records] of Object.entries(db)){
+      if(!Array.isArray(records))continue;
+      const prior=new Map((previous[collection]||[]).map(r=>[r.id,JSON.stringify(r)]));
+      for(const r of records)if(prior.get(r.id)!==JSON.stringify(r))nxSaveNotice.set(collection+':'+r.id,{collection,id:r.id});
+     }
+    }
   }catch(error){
     alert('Local storage full. Export your backup.');
     return false;
   }
 
-  window.NexuraLiveStatus?.pending();clearTimeout(nxSaveSyncTimer);nxSaveSyncTimer=setTimeout(()=>window.NexuraRecordSync?.refresh(),350);
+  window.NexuraLiveStatus?.pending();clearTimeout(nxSaveSyncTimer);nxSaveSyncTimer=setTimeout(()=>{const engine=window.NexuraRecordSync;if(engine?.hasDirtyRecords?.())engine.refresh();},120);
   if(!window.NexuraTasksSync?.queueTask)
     return true;
 
@@ -131,9 +139,9 @@ function save(createdTaskId=null) {
   for(const id of nxTaskBefore.keys())
     if(!seen.has(id)) nxTaskBefore.delete(id);
 
-  setTimeout(()=>window.NexuraTaskReview?.refresh(),0);
+  if(Object.keys(nxAccount.read('taskQueue',{})||{}).length)setTimeout(()=>window.NexuraTaskReview?.refresh(),0);
   if(failures)
-    alert('Task saved locally. Sync queue needs review. Export a backup.');
+    alert('Task synchronization needs review. Your entries are retained; check Records Sync.');
 
   return true;
 }
@@ -175,7 +183,7 @@ function add(collection, fields) {
   db[collection].push(r);
   if(!save(collection === 'tasks' ? r.id : null)){db[collection]=db[collection].filter(x=>x!==r);throw Error('Record was not saved. Free local storage and retry.');}
 
-  nxShowSuccess(nxAccount.teamVersion?'Record queued for D1 synchronization.':'Record added on this device.');
+  nxShowSuccess('Saved');
   return r;
 }
 function update(collection, recordId, fields) {
@@ -202,7 +210,7 @@ function update(collection, recordId, fields) {
     }
 
     if(!save()){db.taskOccurrences.length=occurrenceCount;for(const k of Object.keys(r))delete r[k];Object.assign(r,snapshot);throw Error('Changes were not saved. Retry after freeing storage.');}
-    nxShowSuccess(nxAccount.teamVersion?'Record queued for D1 synchronization.':'Record saved on this device.');
+    nxShowSuccess('Saved');
   }
 
   return r;
@@ -221,8 +229,7 @@ function formData(f){return Object.fromEntries(new FormData(f).entries())}
 // Binary attachments are stored in this browser's IndexedDB, not localStorage.
 const fileDB=()=>new Promise((resolve,reject)=>{const req=indexedDB.open(nxAccount.attachmentDBName,1);req.onupgradeneeded=()=>req.result.createObjectStore('blobs',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
 async function fileOperation(mode,id,record){const dbx=await fileDB();return new Promise((resolve,reject)=>{const tx=dbx.transaction('blobs',mode);const store=tx.objectStore('blobs');const req=mode==='readonly'?store.get(id):record===null?store.delete(id):store.put(record);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);tx.oncomplete=()=>dbx.close()})}
-async function storeAttachment(file){if(!file)return null;const fid=id();await fileOperation('readwrite',fid,{id:fid,name:file.name,type:file.type||'application/octet-stream',blob:file,createdAt:new Date().toISOString()});return fid}
-async function readAttachment(fid){if(!fid)return null;if(nxAccount.teamVersion)return await window.NexuraCloudFiles?.download(fid)||null;return (await fileOperation('readonly',fid))||await window.NexuraCloudFiles?.download(fid)||null}
+async function readAttachment(fid){if(!fid)return null;const remote=await window.NexuraCloudFiles?.download(fid);if(remote||nxAccount.teamVersion)return remote||null;return (await fileOperation('readonly',fid))||null}
 async function removeAttachment(fid){if(fid)await fileOperation('readwrite',fid,null)}
 
 // NEXURA+ Security Patch 02
@@ -262,6 +269,7 @@ async function attachmentType(file) {
 
 async function attachmentAllowed(file, collection) {
   if (!file) return true;
+  if(!navigator.onLine){alert('Connect to the internet to upload the attachment to the database.');return false;}
   if(nxAccount.teamVersion&&file.size>20*1024*1024){alert('Shared attachments must be 20 MB or smaller.');return false;}
   const type = await attachmentType(file);
   if (!type || (collection === 'staff' &&
@@ -272,7 +280,7 @@ async function attachmentAllowed(file, collection) {
   return true;
 }
 
-function attachmentControls(record,kind){const name=record.attachmentName||record.attachment||'';return `<div class="wide"><label>Attachment ${kind==='staff'?'(PDF only)':'(PDF or image)'}</label><input type="file" id="recordFile" accept="${kind==='staff'?'.pdf,application/pdf':'.pdf,application/pdf,image/jpeg,image/png,image/gif,image/webp'}"><div class="muted" style="margin:7px 0">Existing: ${esc(name||'None')} · ${nxAccount.teamVersion?'Files are saved privately to D1 while online.':'Files are cached locally and synchronized to your private cloud account when connected.'}</div>${record.attachmentId?`<div class="row start"><button type="button" class="secondary small" data-file-action="preview">Preview</button><button type="button" class="secondary small" data-file-action="download">Download</button><button type="button" class="secondary small" data-file-action="share">Share</button>${nxAccount.teamVersion?'':'<button type="button" class="secondary small" data-file-action="delete">Delete</button>'}</div>`:''}<small class="muted">To replace, browse for a new file and save the record. The previous attachment stays unchanged if the upload fails.</small></div>`}
+function attachmentControls(record,kind){const name=record.attachmentName||record.attachment||'';return `<div class="wide"><label>Attachment ${kind==='staff'?'(PDF only)':'(PDF or image)'}</label><input type="file" id="recordFile" accept="${kind==='staff'?'.pdf,application/pdf':'.pdf,application/pdf,image/jpeg,image/png,image/gif,image/webp'}"><div class="muted" style="margin:7px 0">Existing: ${esc(name||'None')} · Files are uploaded privately to D1 while online.</div>${record.attachmentId?`<div class="row start"><button type="button" class="secondary small" data-file-action="preview">Preview</button><button type="button" class="secondary small" data-file-action="download">Download</button><button type="button" class="secondary small" data-file-action="share">Share</button>${nxAccount.teamVersion?'':'<button type="button" class="secondary small" data-file-action="delete">Delete</button>'}</div>`:''}<small class="muted">To replace, browse for a new file and save the record. The previous attachment stays unchanged if the upload fails.</small></div>`}
 function attachFileButtons(collection,recordId){document.querySelectorAll('[data-file-action]').forEach(b=>b.onclick=async()=>{const record=get(collection,recordId);if(!record?.attachmentId){alert('Save the record first.');return}const action=b.dataset.fileAction;const printWindow=action==='print'?window.open('','_blank'):null;try{if(action==='print'&&!printWindow)throw Error('Allow popups to print this attachment.');if(action==='delete'){if(nxAccount.teamVersion){alert('Shared attachment removal requires Super Admin.');return;}if(['customers','transactions','policies','performanceEntries','renewals','events'].includes(collection)){alert('Attachments on business records are protected.');return;}if(!await nxSafeDelete(collection,record,'Detach this attachment from the record? Its cloud copy will be retained.'))return;update(collection,recordId,{attachmentId:'',attachmentName:'',attachment:''});if(collection==='tasks')taskView(recordId);else if(collection==='customers')clientProfile(recordId);else if(collection==='files')fileForm(recordId);else if(collection==='transactions')transactionDetails(recordId);else staffProfile(recordId);return}const data=await readAttachment(record.attachmentId);if(!data?.blob){printWindow?.close();alert('Attachment not available locally or in the cloud. Open the original device or upload the file again.');return}const type=await attachmentType(data.blob);
 if(!type){printWindow?.close();alert('Unsafe or unsupported attachment. Replace it with a supported file.');return}
 const blob=data.blob.slice(0,data.blob.size,type);
@@ -295,23 +303,40 @@ a.href=url;
 a.target='_blank';
 a.rel='noopener noreferrer';
 a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}else{const a=document.createElement('a');a.href=url;a.download=data.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}}catch(e){printWindow?.close();if(e.name!=='AbortError')alert('Attachment error: '+e.message)}})}
-async function saveRecordAttachment(collection,recordId,file){if(!file)return true;const old=get(collection,recordId);if(!old)return false;if(collection==='staff'&&file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf')){alert('Staff attachments must be PDF files.');return false}if((collection==='tasks'||collection==='customers')&&file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf')&&!file.type.startsWith('image/')){alert('Choose a PDF or image.');return false}if(!(await attachmentAllowed(file,collection)))return false;
-try{const type=await attachmentType(file);
-const safeFile=new File([file],file.name,{type});
-if(nxAccount.teamVersion){
- if(!navigator.onLine)throw Error('Connect to the internet to upload this attachment.');
- const engine=collection==='tasks'?window.NexuraTaskReview:window.NexuraRecordSync;
- if(!engine)throw Error('Record synchronization unavailable.');
- // Sync the parent record first, including records just created by this form.
- await engine.refresh();const deadline=Date.now()+20000;
- while(engine.isBusy()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,200));
- if(engine.isBusy())throw Error('Record is still synchronizing. Reopen it and retry the attachment.');
- await window.NexuraCloudFiles.uploadToRecord(safeFile,collection,recordId);
- await engine.refresh();
- nxShowSuccess('Attachment saved successfully in D1.');
- return true;
+// Parent metadata is saved once. Attachments are uploaded directly to D1 and
+// only confirmed after the cloud acknowledges the complete file and its link.
+async function saveRecordAttachment(collection,recordId,file){
+ if(!file)return true;
+ const old=get(collection,recordId),form=$('#editForm');
+ if(!old)return false;
+ if(form)form.nxAttachmentRetry={collection,recordId};
+ if(!await attachmentAllowed(file,collection))return false;
+ const status=$('#nx-save-status'),button=form?.querySelector('[type=submit]');
+ const previousLabel=button?.textContent;
+ nxAttachmentUploading++;
+ const progress=message=>{clearTimeout(nxSuccessTimer);if(status){status.textContent=message;status.hidden=false;}if(button)button.textContent=message;};
+ try{
+  const engine=collection==='tasks'?window.NexuraTaskReview:window.NexuraRecordSync;
+  if(!engine||!window.NexuraCloudFiles)throw Error('Database connection unavailable.');
+  progress('Uploading to database…');
+  if(nxAccount.teamVersion&&!await engine.waitForRecord(collection,recordId))throw Error('Record is not yet confirmed in D1. Retry the attachment when connected.');
+  const safeFile=new File([file],file.name,{type:await attachmentType(file)});
+  const prior=form?.nxUploadAttempt;const uploadId=prior?.file===file?prior.id:id();if(form)form.nxUploadAttempt={file,id:uploadId};
+  const fid=await window.NexuraCloudFiles.uploadToRecord(safeFile,collection,recordId,(done,total)=>progress('Uploading to database… '+Math.round(done/total*100)+'%'),uploadId);
+  if(!nxAccount.teamVersion){
+   if(get(collection,recordId)?.attachmentId!==fid)update(collection,recordId,{attachmentId:fid,attachmentName:file.name,attachment:file.name});
+   if(!await engine.waitForRecord(collection,recordId))throw Error('File uploaded, but its record link is pending. Retry to confirm.');
+  }else{
+   // Scoped upload endpoint atomically links the file to the saved record.
+   void engine.refresh();
+  }
+  if(form)delete form.nxAttachmentRetry;
+  nxSaveNotice.delete(collection+':'+recordId);
+  if(status){status.textContent='✓ Saved';status.hidden=false;nxSuccessTimer=setTimeout(()=>{status.hidden=true;status.textContent='';},5500);}
+  return true;
+ }catch(e){if(status){status.hidden=true;status.textContent='';}alert('Attachment not confirmed: '+e.message+' The record details already saved are retained. Retry the attachment without creating another record.');return false;}
+ finally{nxAttachmentUploading--;if(button)button.textContent=previousLabel;}
 }
-const fid=await storeAttachment(safeFile);const previous=old.attachmentId;update(collection,recordId,{attachmentId:fid,attachmentName:file.name,attachment:file.name});if(previous){try{await removeAttachment(previous)}catch(e){console.warn('Old attachment cleanup failed',e)}}return true}catch(e){alert('File could not be stored: '+e.message);return false}}
 
 // Deliberate confirmation; never automatically deletes when the timer finishes.
 async function nxSafeDelete(collection,record,message){
@@ -367,14 +392,39 @@ function nxProfileRecords(section,count){
 function nxRecentRecords(rows){
  return [...rows].reverse().sort((a,b)=>String(b.createdAt||b.date||b.cutoff||b.due||b.appointment||'').localeCompare(String(a.createdAt||a.date||a.cutoff||a.due||a.appointment||'')));
 }
-let nxSuccessTimer;
-function nxShowSuccess(message){
- const status=document.getElementById('nx-save-status');
- if(!status)return;
- clearTimeout(nxSuccessTimer);
- status.textContent='✓ '+message;status.hidden=false;
- nxSuccessTimer=setTimeout(()=>{status.hidden=true;status.textContent='';},5500);
+let nxSuccessTimer, nxNoticeJob=false, nxNoticeMessage='';
+function nxToast(message,success=true,timeout=5500){
+ if(nxAttachmentUploading)return;
+ const status=document.getElementById('nx-save-status');if(!status)return;
+ clearTimeout(nxSuccessTimer);status.textContent=(success?'✓ ':'')+message;status.hidden=false;
+ if(timeout)nxSuccessTimer=setTimeout(()=>{status.hidden=true;status.textContent='';},timeout);
 }
+function nxShowSuccess(message){
+ if($('#modal:not(.hidden) #editForm')?.querySelector('#recordFile')?.files?.length&&window.NexuraWorkspaceGuard?.busy($('#editForm')))return;
+ // Team records use a volatile cache. Confirm their D1 revisions before
+ // showing a success message; ordinary owner records remain durable locally.
+ if(nxAccount.teamVersion&&(nxSaveNotice.size||nxNoticeJob)&&/saved|submitted|assigned|updated|detached|removed|issued/i.test(message)){
+  nxNoticeMessage=message;if(!nxNoticeJob)void nxConfirmSaveNotice();return;
+ }
+ nxToast(message);
+}
+async function nxConfirmSaveNotice(){
+ nxNoticeJob=true;nxToast('Saving…',false,0);
+ const deadline=Date.now()+30000;
+ try{
+  while(Date.now()<deadline&&navigator.onLine&&!document.body.classList.contains('nx-session-locked')){
+   for(const [key,{collection,id}] of nxSaveNotice){
+    const engine=collection==='tasks'?window.NexuraTaskReview:window.NexuraRecordSync;
+    if(engine?.isConfirmed?.(collection,id))nxSaveNotice.delete(key);
+   }
+   if(!nxSaveNotice.size){nxToast(nxNoticeMessage);return;}
+   await new Promise(resolve=>setTimeout(resolve,150));
+  }
+  nxSaveNotice.clear();nxToast('Save pending — check Records Sync',false);
+ }catch{nxSaveNotice.clear();nxToast('Save pending — check Records Sync',false);}
+ finally{nxNoticeJob=false;}
+}
+
 function nxFileNumberScreen(fileId){
  const body=$('#modalBody');
  body.innerHTML=nxCloseMarkup+'<h2>File Number</h2><p id="nx-issued-file" role="status"></p>'+
@@ -394,7 +444,7 @@ function nxFileNumberScreen(fileId){
    numberField.value=file.number;$('#nx-file-number-actions').hidden=false;retry.hidden=true;return;
   }
   retry.hidden=Date.now()<deadline;
-  status.textContent=retry.hidden?'Record saved. Waiting for the official file number…':'Record saved on this device. Sync to receive the official file number.';
+  status.textContent=retry.hidden?'Record saved. Waiting for the official file number…':'Saved. Official file number pending.';
   if(!retry.hidden)return;
   timer=setTimeout(show,500);
  }
@@ -417,9 +467,9 @@ function modal(title,html,onSubmit,customContext){
   e.preventDefault();const button=form.querySelector('[type=submit]');
   if(!button||button.disabled)return;
   button.disabled=true;window.NexuraWorkspaceGuard?.saving(form,true);
-  try{if(baseline!=null&&JSON.stringify(get(customContext.kind,customContext.record.id))!==baseline){alert('This record was updated by another user. Your entries are still in this form. Copy any unsaved changes, then reopen the latest record.');return;}const data=formData(form);window.NexuraCustomFields?.collect(form,data);if(await onSubmit(data,form)!==false){
+  try{if(form.nxAttachmentRetry){const {collection,recordId}=form.nxAttachmentRetry;const file=form.querySelector('#recordFile')?.files?.[0];if(!file){alert('Choose the attachment again. The record already exists.');return;}if(await saveRecordAttachment(collection,recordId,file)){window.NexuraWorkspaceGuard?.clean(form);closeModal();render();nxShowSuccess('Saved');}return;}if(baseline!=null&&JSON.stringify(get(customContext.kind,customContext.record.id))!==baseline){alert('This record was updated by another user. Your entries are still in this form. Copy any unsaved changes, then reopen the latest record.');return;}const data=formData(form);window.NexuraCustomFields?.collect(form,data);if(await onSubmit(data,form)!==false){
    window.NexuraWorkspaceGuard?.clean(form);closeModal();render();
-   if(!form.hasAttribute('data-no-save-shortcut'))nxShowSuccess(form.dataset.nxCloudConfirmed==='true'?'Custom field saved to D1.':navigator.onLine?'Saved locally. Synchronizing with D1…':'Saved on this device. Sync pending (offline).');
+   if(!form.hasAttribute('data-no-save-shortcut')&&!/^(proceed next|open record|print|view quotation)/i.test(button.textContent.trim()))nxShowSuccess(/^submit/i.test(button.textContent.trim())||data.status==='Submitted'||title.startsWith('Add Submission')?'Submitted':'Saved');
   }}catch(err){alert(nxAppText('Save failed')+': '+nxAppText(err.message))}
   finally{button.disabled=false;window.NexuraWorkspaceGuard?.saving(form,false);}
  };
@@ -576,10 +626,11 @@ function bindTabs(){
  $$('[data-tab]').forEach(b=>b.onclick=()=>{
   const next=b.dataset.tab;
   if(tile===5&&next==='User Management'&&document.body.dataset.nxRole!=='super_admin'){alert('Unauthorized: only Super Admin may manage accounts.');return;}
-  nxRouteChange(()=>{tab=tab===next?null:next;subtab='';if(tile===3)selectedBook='';render();nxFocusFunctionTile('tab',next);
-   if(tile===6&&tab==='Premium Calculator')window.NexuraClientProfile?.premiumCalculator();});
+  nxRouteChange(()=>{tab=tab===next?null:next;subtab=tile===6&&tab==="To-Do's"?'today':'';if(tile===3)selectedBook='';render();nxFocusFunctionTile('tab',next);
+   if(tile===6&&tab==='Premium Calculator')window.NexuraClientProfile?.premiumCalculator();
+   if(tile===5&&tab==='D1 Storage')$('#nx-storage-check')?.click();});
  });
- $$('[data-todo-view]').forEach(b=>b.onclick=()=>{const next=b.dataset.todoView;subtab=subtab===next?'':next;render();nxFocusFunctionTile('todo-view',next);});
+ $$('[data-todo-view]').forEach(b=>b.onclick=()=>{const next=b.dataset.todoView;subtab=next;render();nxFocusFunctionTile('todo-view',next);});
  $$('[data-dashboard-view]').forEach(b=>b.onclick=()=>{const next=b.dataset.dashboardView;subtab=subtab===next?'':next;render();nxFocusFunctionTile('dashboard-view',next);});
 }
 // Keep creation controls with the currently selected function, not the module title.
@@ -593,7 +644,7 @@ function nxPlaceSectionActions(content,actions){
 }
 function main(title,actions='',content=''){
  const view=nxPlaceSectionActions(content,actions);
- return `<div class="row nx-module-header"><h2>${esc(nxAppText(title))}</h2><div class="row start">${view.remaining}<details class="nx-module-actions"><summary>Find / Related Records</summary><div class="panel nx-module-action-list"><div id="nx-workflow-records"></div></div></details></div></div>${view.content}`;
+ return `<div class="row nx-module-header"><h2>${esc(nxAppText(title))}</h2><div class="row start">${view.remaining}</div></div>${view.content}`;
 }
 function render(){
  window.NexuraWorkPerf?.consumed();
@@ -665,9 +716,9 @@ function nxMyPerformance(){
  $('#modal').classList.remove('hidden');$('#closeModal').onclick=closeModal;
 }
 function dashboardTodos(){
+ if(!subtab)subtab='today';
  const pending=subtab==='office-pending';
  const views=nxFunctionTiles([['today',"Today's To-Do's"],['office-pending',"Pending Office To-Do's"]],subtab,'todo-view',true);
- if(!subtab)return main('Dashboard','',dashboardTabs()+views);
  return main('Dashboard',pending?'':'<button class="primary" data-open-task="">+ Add Diary / Task</button>',
   dashboardTabs()+views+(pending?
    '<section class="panel" aria-labelledby="nx-pending-office-heading"><h3 id="nx-pending-office-heading">Pending Office To-Do’s</h3><div id="nx-pending-office-actions"></div></section>':
@@ -680,7 +731,7 @@ function adminTile(){const names=nxAdminTiles();if(!names.includes(tab)){tab=nul
 'D1 Storage':'<section class="panel"><h3>D1 Database Storage</h3><p>Live database size and estimated remaining capacity on the Cloudflare Free plan.</p><button type="button" class="primary" id="nx-storage-check">Check Storage</button><div id="nx-storage-result" role="status"></div></section>',
 'Custom Fields & Form Designer':'<section class="panel" id="nx-custom-field-designer"></section>',
 'Language Settings':`<section class="panel"><h3>${esc(nxAppText('Language Settings'))}</h3><form id="nx-language-form">${select('language','Language Settings',option('en','English')+option('ur','اردو'))}</form></section>`,
-'User Management':'<div class="panel"><h3>Account Management</h3><p class="muted">Super Admin links each Google account to a verified staff designation and its permitted team. Use Access Settings to set an office position, block access or archive an account.</p><div id="nx-account-management"><button type="button" class="secondary" id="nx-load-accounts">Manage Accounts</button></div></div>'};return main('Admin Tools','',tabs(names)+panels[tab])}
+'User Management':'<div class="panel"><h3>Account Management</h3><p class="muted">Super Admin links each Google account to a verified staff designation and its permitted team. Use Access Settings to set an office position, block access or archive an account.</p><div id="nx-account-management">Loading accounts…</div></div>'};return main('Admin Tools','',tabs(names)+panels[tab])}
 function bindGlobal(){window.NexuraCustomFields?.renderDesigner();const storageButton=$('#nx-storage-check');if(storageButton)storageButton.onclick=async()=>{storageButton.disabled=true;const output=$('#nx-storage-result');try{const response=await fetch('/api/admin/storage',{cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.error||'Storage check failed');output.textContent=data.usedBytes===null?'Live size unavailable. Check Cloudflare Dashboard → D1 → nexura-db.':'Database used: '+(data.usedBytes/1e6).toFixed(2)+' MB. Estimated free-plan space remaining: '+(Math.max(0,data.freePlanDatabaseLimitBytes-data.usedBytes)/1e6).toFixed(2)+' MB.';}catch(e){output.textContent=e.message;}finally{storageButton.disabled=false;}};const backup=$('#nx-own-backup');if(backup)backup.onclick=()=>modal('My Workspace Backup',`<p>Only records available to your permitted team and personal task scope are included.</p><button type="button" class="secondary" onclick="document.querySelector('#backup').click()">Export Backup</button> <button type="button" class="secondary" onclick="document.querySelector('#import').click()">Import Backup</button>`,()=>false);const my=$('#nx-my-performance');if(my)my.onclick=nxMyPerformance;const ct=$('#nx-criteria-targets');if(ct)ct.onclick=()=>nxOpenCriteriaTargets();const calculator=$('#nx-premium-calculator');if(calculator)calculator.onclick=()=>window.NexuraClientProfile?.premiumCalculator(); $$('[data-open-task]').forEach(b=>b.onclick=()=>b.dataset.openTask?taskView(b.dataset.openTask):taskForm());$$('[data-open-staff]').forEach(b=>b.onclick=()=>staffForm(b.dataset.openStaff||''));$$('[data-open-customer]').forEach(b=>b.onclick=()=>customerForm(b.dataset.openCustomer||''));$$('[data-open-policy]').forEach(b=>b.onclick=()=>policyForm(b.dataset.openPolicy||''));$$('[data-open-file]').forEach(b=>b.onclick=()=>fileForm());$$('[data-staff-profile]').forEach(b=>b.onclick=()=>staffProfile(b.dataset.staffProfile));$$('[data-client-profile]').forEach(b=>b.onclick=()=>clientProfile(b.dataset.clientProfile))}
 // Tile 1: diary, tasks and to-dos
 function diary(){return main('Diary / Tasks','<button class="primary" data-open-task="">+ Add Diary / Task</button>',tabs(['Diary / Tasks','Premium Reminders','Archived Tasks'])+taskPanel())}
@@ -815,7 +866,7 @@ function taskView(recordId){
  ${info('Due Date',nxTaskDue(r))}${info('Reminder Date & Time',r.reminder)}${r.expiryManaged?'<p class="muted">Expiry reminder comes from the staff profile. Update the registration expiry date in that profile after renewal.</p>':''}${r.expirySuperseded?'<p class="muted">This older or duplicate expiry reminder has been archived.</p>':''}${info('NOTE',r.note)}<details><summary>Linked Files (${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).length})</summary>${db.files.filter(f=>f.taskId===r.id&&!f.deletedAt).map(f=>'<button type="button" class="secondary" data-linked-file="'+esc(f.id)+'">'+esc((f.number||'Pending number')+' — '+f.title)+'</button>').join('')||'<p>No linked files</p>'}</details><details><summary>Linked Dispatches (${linkedDispatches.length})</summary>${linkedDispatches.map(d=>'<button type="button" class="secondary" data-linked-dispatch="'+esc(d.id)+'">'+esc(d.title+' - '+d.date+(d.archivedAt?' (Archived)':''))+'</button>').join('')||'<p>No linked dispatches</p>'}</details><details><summary>Repeat history (${repeatHistory.length})</summary>${repeatHistory.map(h=>'<p>'+esc(h.due+' — completed '+h.completedAt)+'</p>'+((h.subtasks||[]).length?'<ul>'+h.subtasks.map(step=>'<li>'+esc((step.done?'✓ ':'☐ ')+step.text)+'</li>').join('')+'</ul>':'')).join('')}</details>
  <div class="task-info"><strong>Status</strong><select id="viewTaskStatus">${['Planned','In process','Completed'].map(x=>`<option ${x===r.status?'selected':''}>${x}</option>`).join('')}</select></div>
  <details><summary>Details</summary>${info('Assigned Staff',staffName(r.staff))}${info('Attachment',r.attachmentName||r.attachment)}${r.attachmentId?`<div class="row start"><button class="secondary small" data-file-action="preview">Preview</button><button class="secondary small" data-file-action="download">Download</button><button class="secondary small" data-file-action="share">Share</button><button class="secondary small" data-file-action="delete">Delete</button></div>`:''}${info('Personal Note (private)',r.personalNote)}</details>
- <div class="row start">${editable&&r.repeatUnit&&r.repeatUnit!=='none'&&!r.repeatEnded?'<button type="button" class="secondary" id="nx-end-repeat">End Repetition & Archive</button>':''}${editable?'<button type="button" class="secondary" id="nx-linked-file">Create Linked File</button>':''}${canEditWorkflow()?'<button type="button" class="secondary" data-workflow="actions" data-key="tasks:'+esc(r.id)+'">Record Actions</button>':''}${canEditWorkflow()&&customer&&r.status!=='Completed'&&(!r.repeatUnit||r.repeatUnit==='none')&&sub.some(step=>!step.done)?'<button type="button" class="secondary" id="nx-task-policy-step">Complete Policy Subtask</button>':''}${canRemoveTask(r)?'<button type="button" class="danger" id="nx-delete-task">Delete Task</button>':''}<button type="button" class="primary" id="editTaskDetails">Edit Task Details</button><button type="button" class="secondary" id="closeTaskView">Close</button></div></div>`;
+ <div class="row start">${editable&&r.repeatUnit&&r.repeatUnit!=='none'&&!r.repeatEnded?'<button type="button" class="secondary" id="nx-end-repeat">End Repetition & Archive</button>':''}${editable?'<button type="button" class="secondary" id="nx-linked-file">Create Linked File</button>':''}${canEditWorkflow()&&customer&&r.status!=='Completed'&&(!r.repeatUnit||r.repeatUnit==='none')&&sub.some(step=>!step.done)?'<button type="button" class="secondary" id="nx-task-policy-step">Complete Policy Subtask</button>':''}${canRemoveTask(r)?'<button type="button" class="danger" id="nx-delete-task">Delete Task</button>':''}<button type="button" class="primary" id="editTaskDetails">Edit Task Details</button><button type="button" class="secondary" id="closeTaskView">Close</button></div></div>`;
  $('#modalBody').innerHTML=`<div class="row"><h2>Diary / Task Details</h2><button class="secondary small" id="closeModal">Close</button></div>${content}${window.NexuraCustomFields?.display('tasks',r)||''}`;
  $('#modal').classList.remove('hidden');
  $('#closeModal').onclick=closeModal;$('#closeTaskView').onclick=closeModal;
@@ -1239,14 +1290,7 @@ function fileForm(recordId='',seed={}){const r=get('files',recordId)||seed,numbe
  report.textContent='File Report';
  report.onclick=()=>fileReport(r);
  $('#editForm').prepend(summary,report);
- if(canEditWorkflow()){
-  const actions=document.createElement('button');
-  actions.type='button';
-  actions.className='secondary';
-  actions.textContent='Record Actions';
-  actions.onclick=()=>window.NexuraWorkflow?.showActions('files',r.id);
-  $('#editForm').prepend(actions);
- }
+
  const task=get('tasks',r.taskId);
  if(task){
   const openTask=document.createElement('button');
@@ -1260,7 +1304,7 @@ function fileForm(recordId='',seed={}){const r=get('files',recordId)||seed,numbe
   openSource.type='button';
   openSource.className='secondary';
   openSource.textContent='Open Linked Record';
-  openSource.onclick=()=>window.NexuraWorkflow?.openRecord(r.workflowSource.collection,r.workflowSource.recordId);
+  openSource.onclick=()=>window.NexuraGlobalSearch?.go(r.workflowSource.collection,r.workflowSource.recordId);
   $('#editForm').prepend(openSource);
  }
 }}
@@ -1448,7 +1492,7 @@ function nxFileDispatchDates(fileId){
   .map(dispatch=>dispatch.date))].sort().reverse().map(nxDateDisplay);
 }
 function renderFiles(){if(tile!==4)return;if(tab==='Reference Library'){window.NexuraReferenceLibrary?.render();return;}if(!['File Records','Archived Files'].includes(tab)){window.NexuraOfficeTools?.render();return;}const search=$('#fileSearch'),status=$('#fileStatus');const draw=()=>{const q=search.value.toLowerCase(),st=status?.value||'All';const types={'Policy Holder Files':'Policy Holder','Staff / Team Files':'Staff / Team','Office Files':'Office'};const arr=nxRecentRecords(db.files.filter(f=>!f.deletedAt&&f.type!=='Reference Document'&&(tab==='Archived Files'?f.status==='Archived':f.status!=='Archived')&&(st==='All'||f.status===st)&&JSON.stringify(f).toLowerCase().includes(q)));$('#fileTable').innerHTML=nxExpandedTable(['File Number','File Title','Name/Father/Spouse Name','Phone / WhatsApp','Address','Code Number / Policy Number','File Status','Date','Due Date','Linked Record','Details'],arr,f=>`<tr><td>${esc(f.number||"Pending cloud sync")}</td><td>${esc(f.title)}</td><td>${esc(f.name)}</td><td>${esc(f.phone||'—')}</td><td>${esc(f.address||'—')}</td><td>${esc(f.code)}</td><td>${esc(f.status)}</td><td>${esc(f.date)}</td><td>${esc(f.due||"—")}</td><td>${esc(fileSourceLabel(f)||"—")}</td><td><button class="secondary small" data-edit-file="${esc(f.id)}">View / Edit</button> <button class="secondary small" data-move="${esc(f.id)}">Issue / Return / Transfer</button> <button class="secondary small" data-dispatch-file="${esc(f.id)}">Dispatch</button> <span class="nx-file-dispatch-dates">${esc(nxFileDispatchDates(f.id).join(", "))}</span> <button class="secondary small" data-archive-file="${esc(f.id)}">${f.status==='Archived'?'Restore':'Archive'}</button></td></tr>`,[...nxPickColumns('files'),{label:'Dispatch Dates',read:f=>nxFileDispatchDates(f.id).join(', ')}]);const visibleIds=new Set(arr.map(f=>f.id));const moves=(db.movements||[]).filter(m=>!m.deletedAt&&visibleIds.has(m.file));$('#fileTable').insertAdjacentHTML('beforeend','<details><summary>File Movement History ('+moves.length+')</summary>'+nxFullRecordTable('movements',nxRecentRecords(moves))+'</details>');$$('[data-archive-file]').forEach(b=>b.onclick=()=>{const f=get('files',b.dataset.archiveFile);if(f&&confirm(f.status==='Archived'?'Restore file?':'Archive file and retain all details?')){const archived=f.status==='Archived';update('files',f.id,{status:archived?(f.previousFileStatus||'Available'):'Archived',previousFileStatus:archived?'':f.status});render();}});$$('[data-dispatch-file]').forEach(b=>b.onclick=()=>window.NexuraOfficeTools?.dispatchFile(b.dataset.dispatchFile));$$('[data-edit-file]').forEach(b=>b.onclick=()=>fileForm(b.dataset.editFile));$$('[data-move]').forEach(b=>b.onclick=()=>movementForm(b.dataset.move))};search.oninput=window.NexuraWorkPerf.debounce(draw);if(status)status.onchange=draw;draw()}
-const originalRender=render;render=function(){originalRender();if(document.body.dataset.nxRole==='unlinked'||tab===null)return;const inbox=$('#nx-report-inbox');if(inbox)window.NexuraOfficeOperations?.renderReports(inbox);renderTaskFilter();renderStaff();renderCustomers();renderFinance();renderFiles();window.NexuraGlobalSearch?.render();window.NexuraWorkflow?.render();window.NexuraOfficeAccounts?.loadAssignments();window.NexuraManual?.render()};
+const originalRender=render;render=function(){originalRender();if(document.body.dataset.nxRole==='unlinked'||tab===null)return;const inbox=$('#nx-report-inbox');if(inbox)window.NexuraOfficeOperations?.renderReports(inbox);renderTaskFilter();renderStaff();renderCustomers();renderFinance();renderFiles();window.NexuraGlobalSearch?.render();window.NexuraOfficeAccounts?.loadAccounts();window.NexuraOfficeAccounts?.loadAssignments();window.NexuraManual?.render()};
 
 // NEXURA+ Security Patch 03
 function validateNexuraBackup(payload) {

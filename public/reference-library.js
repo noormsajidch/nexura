@@ -7,9 +7,10 @@ function form(key=''){
  if(!allowed())return;const old=get('files',key);if(old&&(!isRef(old)||old.deletedAt))return;const r=old||{};
  modal(old?'Edit Reference Document':'Add Reference Document',field('title','Document Title','text','required maxlength="200"')+select('category','Category',categories.map(x=>option(x,x)).join(''))+field('version','Version / Year')+field('date','Effective Date','date')+field('tags','Search Tags')+note('note','Description / Notes')+attachmentControls(r,'files')+'<p class="muted">PDF or image up to 50 MB. Documents are stored privately in your workspace.</p>',async d=>{
  if(!allowed())return false;const file=$('#recordFile')?.files?.[0];delete d.recordFile;if(!file&&!old?.attachmentId){alert('Select a document');return false;}if(file&&!await attachmentAllowed(file,'files'))return false;
- let fid='';try{if(file){const type=await attachmentType(file);fid=await storeAttachment(new File([file],file.name,{type}));}}catch(e){alert('Upload failed: '+e.message);return false;}
- const next={...r,...d,id:r.id||id(),type:'Reference Document',status:'Available',number:r.number||nextFileNumber(),createdAt:r.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),uploadedBy:r.uploadedBy||String(nxAccount.userId||''),...(fid?{attachmentId:fid,attachmentName:file.name,attachment:file.name}:{})};
- const before=db.files;db.files=old?before.map(x=>x.id===r.id?next:x):[...before,next];if(!save()){db.files=before;return false;}return true;
+ const fields={...d,type:'Reference Document',status:'Available',number:r.number||'',numberPending:!r.number,updatedAt:new Date().toISOString(),uploadedBy:r.uploadedBy||String(nxAccount.userId||'')};
+ const saved=old?update('files',old.id,fields):add('files',fields);
+ return !file||await saveRecordAttachment('files',saved.id,file);
+
  });
  const f=$('#editForm');for(const [k,v] of Object.entries(r))if(f.elements[k]&&typeof v==='string')f.elements[k].value=v;
  if(old){attachFileButtons('files',old.id);f.querySelector('[data-file-action="delete"]')?.remove();}

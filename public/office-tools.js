@@ -10,7 +10,7 @@ function persist(collection,record,old){if(!writable()||old?.deletedAt)return fa
  const fields=({dispatches:['title','date','items'],customLists:['title','staff','customer'],customRows:['listId','values']})[collection];
  if(fields&&prev.some(item=>!item.deletedAt&&fields.every(field=>JSON.stringify(item[field])===JSON.stringify(record[field])))&&!confirm('A similar record already exists. Save this entry anyway?'))return false;
  if(collection==='dispatches')record={...record,createdAt:new Date().toISOString()};
-}db[collection]=old?prev.map(x=>x.id===old.id?record:x):[...prev,record];if(!save()){db[collection]=prev;return false;}nxShowSuccess('Record saved on this device.');return true;}
+}db[collection]=old?prev.map(x=>x.id===old.id?record:x):[...prev,record];if(!save()){db[collection]=prev;return false;}nxShowSuccess('Saved');return true;}
 const dispatchTypes=['Fresh Proposal','PS','Full Late Fee','Policy Band','Maturity','Loan','Surrender','Claim','New Registration','Agency Renewal','Attachment','Others'];
 function dispatchEntries(record){
  if(Array.isArray(record.entries))return record.entries;

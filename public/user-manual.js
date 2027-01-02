@@ -3,11 +3,11 @@
 
  const sections = [
   ['Getting started','آغاز کیسے کریں',
-   'Use Menu to open a module. Select a function tile to show its content; select it again to collapse. Dashboard → To-Do’s → Today’s To-Do’s shows current work. Search before adding a record.',
-   'ماڈیول کھولنے کے لیے Menu استعمال کریں۔ ٹائل منتخب کریں؛ دوبارہ منتخب کرنے سے بند ہو جائے گی۔ Dashboard → To-Do’s → Today’s To-Do’s میں موجودہ کام دیکھیں۔ نیا ریکارڈ شامل کرنے سے پہلے تلاش کریں۔'],
+   'Use Menu to open a module. Select a function tile to show its content; select it again to collapse. Dashboard → To-Do’s shows current work. Search before adding a record.',
+   'ماڈیول کھولنے کے لیے Menu استعمال کریں۔ ٹائل منتخب کریں؛ دوبارہ منتخب کرنے سے بند ہو جائے گی۔ Dashboard → To-Do’s میں موجودہ کام دیکھیں۔ نیا ریکارڈ شامل کرنے سے پہلے تلاش کریں۔'],
   ['Tasks and linked records','کام اور منسلک ریکارڈز',
-   'Use Add Diary / Task to enter work, a due date, a reminder and subtasks. Use Linked Records for related records, and Create Linked File to carry task details into File Management.',
-   'کام، آخری تاریخ، یاد دہانی اور ذیلی کام درج کرنے کے لیے Add Diary / Task استعمال کریں۔ متعلقہ ریکارڈز Linked Records میں دیکھیں۔ کام کی تفصیل فائل میں منتقل کرنے کے لیے Create Linked File دبائیں۔'],
+   'Use Add Diary / Task to enter work, a due date, a reminder and subtasks. Use Dashboard Live Search to find and open records across modules. Related data remains in its profile; Create Linked File carries task details into File Management.',
+   'کام، آخری تاریخ، یاد دہانی اور ذیلی کام درج کرنے کے لیے Add Diary / Task استعمال کریں۔ تمام ماڈیولز کے ریکارڈز Dashboard Live Search سے تلاش کریں۔ متعلقہ ریکارڈز پروفائل میں دیکھیں۔ کام کی تفصیل فائل میں منتقل کرنے کے لیے Create Linked File دبائیں۔'],
   ['Files, dispatch and policies','فائلیں، ڈسپیچ اور پالیسیاں',
    'File Management issues a numeric file number after cloud sync. Open the file to view its source or print a report. Use Head Office Dispatch to record dispatches and Policy Records to review issued policies.',
    'کلاؤڈ سنک کے بعد File Management فائل کو عددی نمبر دیتا ہے۔ اصل ریکارڈ دیکھنے یا رپورٹ پرنٹ کرنے کے لیے فائل کھولیں۔ ڈسپیچ کے لیے Head Office Dispatch اور جاری شدہ پالیسیوں کے لیے Policy Records کھولیں۔'],
@@ -36,8 +36,8 @@
    'A manager creates a finance item, reviews it, and records an approved settlement against a synced cashbook. Recurring schedules create pending items for review. Budgets compare the selected category and date range. Finance Audit shows changes captured by the server.',
    'منیجر مالیاتی اندراج بناتا اور جائزہ لیتا ہے، پھر منظور شدہ تصفیہ سنک شدہ کیش بک میں درج کرتا ہے۔ بار بار ہونے والے اندراجات جائزے کے لیے بنتے ہیں۔ بجٹ میں منتخب زمرہ اور مدت کے اخراجات دکھتے ہیں۔ مالیاتی آڈٹ سرور پر درج تبدیلیاں دکھاتا ہے۔'],
   ['Sync, reports and backup','سنک، رپورٹس اور بیک اپ',
-   'Changes synchronize automatically while online. Check the D1 status; use Sync Now to retry and review any sync warnings. Use Actions for reports where available. If your role permits it, open Admin Tools → Workspace Backup to export a backup.',
-   'انٹرنیٹ دستیاب ہو تو Sync Now دبائیں اور سنک کی اطلاع دیکھیں۔ جہاں دستیاب ہو، رپورٹس کے لیے Actions استعمال کریں۔ اجازت ہو تو Admin Tools → Workspace Backup سے بیک اپ ایکسپورٹ کریں۔']
+   'Changes synchronize automatically while online. Attachments upload directly to D1; wait for the Saved message before closing the form. Check the D1 status; use Sync Now to retry and review any sync warnings. Use Actions for reports where available. If your role permits it, open Admin Tools → Workspace Backup to export a backup.',
+   'انٹرنیٹ دستیاب ہو تو ریکارڈ خودکار سنک ہوتے ہیں۔ فائلیں D1 میں اپ لوڈ ہوتی ہیں؛ محفوظ ہونے کی اطلاع کا انتظار کریں۔ جہاں دستیاب ہو، رپورٹس کے لیے Actions استعمال کریں۔ اجازت ہو تو Admin Tools → Workspace Backup سے بیک اپ ایکسپورٹ کریں۔']
  ];
  const key='nexura-user-manual:'+encodeURIComponent(nxAccount.userId)+':v1';
  let dismissed=false;

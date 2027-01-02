@@ -48,7 +48,7 @@ test('select and reselect toggle primary and nested tiles, preserving Staff List
  buttons[1].onclick();
  assert.equal(ctx.tab,'');assert.equal(ctx.subtab,'');assert.equal(renders,2);assert.equal(focused,'');
  buttons[1].onclick();assert.equal(ctx.tab,null);
- ctx.tile=6;ctx.tab="To-Do's";todo.onclick();assert.equal(ctx.subtab,'today');todo.onclick();assert.equal(ctx.subtab,'');
+ ctx.tile=6;ctx.tab="To-Do's";todo.onclick();assert.equal(ctx.subtab,'today');todo.onclick();assert.equal(ctx.subtab,'today');
  ctx.tab='Dashboard';report.onclick();assert.equal(ctx.subtab,'Reports');report.onclick();assert.equal(ctx.subtab,'');
 });
 test('all modules start collapsed; Dashboard order, nested Reports and calculator route are correct',()=>{
@@ -68,7 +68,7 @@ test('all modules start collapsed; Dashboard order, nested Reports and calculato
  ctx.subtab='Reports';const reports=vm.runInContext('dashboardTile()',ctx);
  assert.match(reports,/data-dashboard-view="Reports" aria-pressed="true"/);assert.match(reports,/id="nx-report-inbox"/);assert.doesNotMatch(reports,/nx-dashboard-sync/);
  ctx.subtab='';ctx.tab='Premium Calculator';assert.match(vm.runInContext('dashboardTile()',ctx),/id="nx-premium-calculator"/);
- ctx.tab="To-Do's";assert.doesNotMatch(vm.runInContext('dashboardTodos()',ctx),/data-todo-view="[^"]+" aria-pressed="true"|data-open-task|nx-pending-office-actions/);
+ ctx.taskPanel=()=>'<div id="taskTable"></div>';ctx.tab="To-Do's";const todos=vm.runInContext('dashboardTodos()',ctx);assert.match(todos,/data-todo-view="today" aria-pressed="true"/);assert.match(todos,/id="taskTable"/);assert.doesNotMatch(todos,/nx-pending-office-actions/);
  assert.match(app,/let tile=6,tab=null/);
 });
 test('premium calculator tile opens once, then collapses on reselect',()=>{
@@ -126,7 +126,7 @@ test('main positions creation actions with the selected section heading before s
  const header=html.indexOf('nx-module-header'),tiles=html.indexOf('nx-function-tiles'),toolbar=html.indexOf('nx-section-toolbar'),heading=html.indexOf('data-nx-current-section'),add=html.indexOf('id="addStaff"'),search=html.indexOf('id="staffSearch"');
  assert.ok(header<tiles&&tiles<toolbar&&toolbar<heading&&heading<add&&add<search);
  assert.equal((html.match(/id="addStaff"/g)||[]).length,1);
- assert.equal((html.match(/id="nx-workflow-records"/g)||[]).length,1);
+ assert.doesNotMatch(html,/Find \/ Related Records|nx-workflow-records/);
  assert.match(html,/data-nx-current-section>Staff Listing<\/h3>/);
  ctx.tile=6;ctx.tab="To-Do's";ctx.subtab='today';
  const nested=vm.runInContext(`main('Dashboard','<button id="addTask">Add Task</button>',nxFunctionTiles(["To-Do's"],tab)+nxFunctionTiles([['today',"Today's To-Do's"]],subtab,'todo-view',true)+'<input type="search">')`,ctx);

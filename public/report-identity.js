@@ -107,7 +107,7 @@ function setUser(value){
    if(!next.office){status.textContent='Enter your office name.';office.focus();return;}
    if(next.phone&&!/^\+[1-9]\d{6,14}$/.test(next.phone)){status.textContent='Enter international phone number.';phone.focus();return;}
    const change={...next,base:revision};nxAccount.write('reportIdentity',{...next,revision,pending:change});pending=change;profile=next;setupShown=true;brand();
-   guard()?.clean(form);collapse(true);nxShowSuccess('Office profile saved on this device. Synchronizing…');sync();
+   guard()?.clean(form);collapse(true);nxShowSuccess('Office profile saved');sync();
   }catch{status.textContent='Could not save profile. Please retry.';}
  };
  panel.append(form);guard()?.track(form);sync();
